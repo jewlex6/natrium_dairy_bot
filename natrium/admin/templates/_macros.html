@@ -1,0 +1,53 @@
+{% macro pager(path, query, page, pages, param="page") %}
+{% if pages > 1 %}
+<nav class="pager" aria-label="Страницы">
+  {% if page > 1 %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page - 1 }}">← Назад</a>{% endif %}
+  <span>Страница {{ page }} из {{ pages }}</span>
+  {% if page < pages %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page + 1 }}">Дальше →</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro notices(notice, error) %}
+{% if notice %}<p class="alert ok" role="status">{{ notice.text if notice is mapping else notice }}</p>{% endif %}
+{% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+{% endmacro %}
+
+{% macro access_status(status, timezone) %}
+{% if status.state == "active" %}<span class="badge active">активен</span> до {{ status.ends_at | access_time(timezone) }}
+{% elif status.state == "expired" %}<span class="badge expired">истёк</span> {{ status.ends_at | access_time(timezone) }}
+{% else %}<span class="badge none">не выдан</span>{% endif %}
+{% endmacro %}
+
+{% macro access_action(status, days) %}
+{% if status.state == "active" %}Продлить{% elif status.state == "expired" %}Возобновить{% else %}Выдать{% endif %} на {{ days }} дн.
+{% endmacro %}
+
+{% macro access_explanation() %}
+<details class="access-help">
+<summary>Как работает доступ</summary>
+<p>Срок доступа считают сутками по UTC, время окончания показывают в часовом поясе ученика.
+  При сохранении операции учитывается текущий статус доступа. При продлении срок добавляется к действующему доступу,
+  при возобновлении начинается новый срок с момента операции.</p>
+<p>Программные дни идут по выданным чек-листам. После окончания доступа новые чек-листы
+  не выдаются, выданные можно заполнить до их дедлайна. После возобновления программа продолжится
+  со следующего программного дня в ближайший допустимый слот. Итог четырёх недель и опрос идут после закрытия 28-го дня.</p>
+</details>
+{% endmacro %}
+
+{% macro mobile_label(label) -%}
+<span class="mobile-label" aria-hidden="true">{{ label }}</span>
+{%- endmacro %}
+
+{% macro field(name, label, values, errors, kind="text", rows=4, hint=None, readonly=False) %}
+<label class="field{% if errors.get(name) %} invalid{% endif %}">
+  <span class="label">{{ label }}</span>
+  {% if kind == "textarea" %}
+  <textarea name="{{ name }}" rows="{{ rows }}"{% if errors.get(name) %} aria-invalid="true"{% endif %}>{{ values.get(name, '') }}</textarea>
+  {% else %}
+  <input name="{{ name }}" type="text" value="{{ values.get(name, '') }}"{% if kind == "number" %} inputmode="numeric"{% endif %}{% if errors.get(name) %} aria-invalid="true"{% endif %}>
+  {% endif %}
+  {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+  {% if errors.get(name) %}<span class="field-error" role="alert">{{ errors[name] }}</span>{% endif %}
+</label>
+{% endmacro %}

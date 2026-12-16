@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Уровни · Натриум{% endblock %}
+{% block content %}
+<h1>Уровни <span class="muted">{{ rows | length }}</span></h1>
+<form method="get" action="/catalog/levels" class="filters">
+  <label>Направление
+    <select name="direction">
+      <option value="">все</option>
+      {% for d in directions %}<option value="{{ d.code }}"{% if d.code == direction %} selected{% endif %}>{{ d.emoji }} {{ d.title }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Готовность
+    <select name="readiness">
+      {% for code, title in tabs %}<option value="{{ code }}"{% if code == readiness %} selected{% endif %}>{{ title }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Показать</button>
+</form>
+{{ m.notices(none, error) }}
+{% if not rows %}
+<p class="empty">Уровней по такому фильтру нет.</p>
+{% else %}
+<div class="scroll">
+<table class="plain stackable">
+  <thead><tr><th>Направление</th><th>№</th><th>Уровень</th><th>Материалы</th><th>Назначения</th><th>Порядок</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set l = r.level %}
+    <tr id="level-{{ l.id }}" class="{{ 'highlight' if moved == l.id }}">
+      <td data-label="Направление">{{ r.direction_title }}</td>
+      <td data-label="№">{{ l.position }}</td>
+      <td data-label="Уровень"><a href="/catalog/levels/{{ l.id }}">{{ l.title }}</a> <span class="muted">{{ 'основной' if l.tier == 'main' else 'продвинутый' }} · сложность {{ l.difficulty }}</span>
+        {% if r.alternative_title %}<br><span class="muted">На выбор также «{{ r.alternative_title }}»</span>{% endif %}
+      </td>
+      <td data-label="Материалы">{{ r.ready_items }} готово{% if r.preparing_items %}, <span class="badge warn">{{ r.preparing_items }} готовится</span>{% endif %}</td>
+      <td data-label="Назначения">{{ r.active_assignments }} активных · {{ r.total_assignments }} всего</td>
+      <td data-label="Порядок">
+        {% for flag, delta, arrow, label in ((r.can_move_up, -1, "↑", "Выше"), (r.can_move_down, 1, "↓", "Ниже")) %}
+        {% if flag %}
+        <form method="post" action="/catalog/levels/{{ l.id }}/move" class="inline-form" data-confirm="Переставить уровень «{{ l.title }}»: {{ label | lower }}?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="target_position" value="{{ l.position + delta }}">
+          <input type="hidden" name="expected_position" value="{{ l.position }}">
+          <input type="hidden" name="direction" value="{{ direction }}">
+          <input type="hidden" name="readiness" value="{{ readiness }}">
+          <button type="submit" class="secondary" aria-label="{{ label }}" title="{{ label }}">{{ arrow }}</button>
+        </form>
+        {% endif %}
+        {% endfor %}
+        {% if not r.can_move_up and not r.can_move_down %}<span class="muted" title="Порядок можно менять только у уровней, которые ещё никому не назначены">—</span>{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">Порядок меняется только у уровней, которые ещё никому не назначены, и только внутри основных или продвинутых.</p>
+{% endif %}
+{% endblock %}

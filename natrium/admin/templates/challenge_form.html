@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Челлендж {{ ch.position }} · Натриум{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/catalog/challenges">← Челленджи</a></p>
+<h1>Челлендж недели {{ ch.position }}</h1>
+{{ m.notices(notice, error) }}
+<form method="post" action="/catalog/challenges/{{ ch.id }}" class="card edit stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">
+  {{ m.field("text", "Текст", values, errors, "textarea", 4, "Номер недели не меняется: на него завязаны отметки учеников") }}
+  <button type="submit">Сохранить</button>
+</form>
+{% endblock %}

@@ -1,0 +1,104 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 5,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 6,
+    "steps": 9,
+    "label": "Первые шаги",
+    "title": "Маленький шаг",
+    "text": "Перед стартом — один простой шаг. Не обязательно, но с ним первая неделя пойдёт легче."
+  },
+  "cards": [
+    {
+      "title": "🥦 Овощи в 2 приёма пищи",
+      "text": "Овощи: порция размером с кулак в 2 приёмах пищи\n\nКлетчатка и сытость. Начинаем с того, что добавить, а не убрать.",
+      "metrics": [
+        {
+          "label": "Цель в неделю",
+          "value": "6"
+        }
+      ],
+      "view": {
+        "type": "setup",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Овощи в 2 приёма пищи",
+        "level": 1,
+        "difficulty": 1,
+        "state": "open",
+        "step": "prep",
+        "text": "Овощи: порция размером с кулак в 2 приёмах пищи"
+      }
+    },
+    {
+      "title": "Подготовительный шаг",
+      "text": "Решить, в какие два приёма пищи добавить овощи, и купить их на 2–3 дня.",
+      "metrics": [
+        {
+          "label": "За выполнение",
+          "value": "+20 очков"
+        }
+      ],
+      "actions": [
+        {
+          "label": "Сделано",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTU5MTI1KzAwOjAwOnByZXA6VHJ1ZSIsIjIwMjYtMTItMTVUMjA6MTY6MDEuMTU2MDQ4KzAwOjAwIl0=.fbf3f653bbe25f437dd72aa38bbc52349ef09f916b8cc1b57b16519fefe37e57",
+          "primary": true
+        },
+        {
+          "label": "Пропустить",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTU5MTI1KzAwOjAwOnByZXA6RmFsc2UiLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjE1NjA0OCswMDowMCJd.970362b0e90c12a38dbbd830e38ab970db3622bf8434109984a014cefe7324ac"
+        }
+      ],
+      "view": {
+        "type": "coupons",
+        "items": [
+          {
+            "emoji": "🥦",
+            "task": "Овощи в 2 приёма пищи",
+            "title": "Подготовительный шаг",
+            "text": "Решить, в какие два приёма пищи добавить овощи, и купить их на 2–3 дня.",
+            "points": 20,
+            "done": false,
+            "action": {
+              "label": "Сделано",
+              "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTU5MTI1KzAwOjAwOnByZXA6VHJ1ZSIsIjIwMjYtMTItMTVUMjA6MTY6MDEuMTU2MDQ4KzAwOjAwIl0=.fbf3f653bbe25f437dd72aa38bbc52349ef09f916b8cc1b57b16519fefe37e57",
+              "primary": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "😴 Подъём в окне 2 часа",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "view": {
+        "type": "setup",
+        "emoji": "😴",
+        "direction": "Сон",
+        "title": "Подъём в окне 2 часа",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    },
+    {
+      "title": "🚶 Прогулка 20 минут",
+      "text": "Прогулка 20 минут",
+      "view": {
+        "type": "setup",
+        "emoji": "🚶",
+        "direction": "Активность",
+        "title": "Прогулка 20 минут",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    }
+  ]
+}

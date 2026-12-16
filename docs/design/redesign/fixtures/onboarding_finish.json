@@ -1,0 +1,55 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 8,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 9,
+    "steps": 9,
+    "label": "Готово",
+    "title": "Регистрация окончена!",
+    "text": "Штанга собрана — дальше только подходы. Чек-лист придёт в Telegram в 8:30."
+  },
+  "cards": [
+    {
+      "title": "Твой план",
+      "text": "🥦 Овощи в 2 приёма пищи · 6 раз в неделю · Пн Вт Ср Чт Пт Сб Вс\n😴 Подъём в окне 2 часа · 6 раз в неделю · Пн Вт Ср Чт Пт Сб Вс\n🚶 Прогулка 20 минут · 6 раз в неделю · Пн Вт Ср Чт Пт Сб Вс\n⏰ Чек-лист в Telegram · утром в 8:30",
+      "actions": [
+        {
+          "label": "Начать программу",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJjb21wbGV0ZS1vbmJvYXJkaW5nIiwiMjAyNi0xMi0xNVQyMDoxNjowMi43MTAxNzQrMDA6MDAiXQ==.dfeaae041fad2e6f373e7cee609cc61ce7c2b9aa8529162b7ce536ab5cab8e8e",
+          "primary": true
+        }
+      ],
+      "view": {
+        "type": "finish",
+        "plan": [
+          {
+            "emoji": "🥦",
+            "text": "Овощи в 2 приёма пищи · 6 раз в неделю · Пн Вт Ср Чт Пт Сб Вс"
+          },
+          {
+            "emoji": "😴",
+            "text": "Подъём в окне 2 часа · 6 раз в неделю · Пн Вт Ср Чт Пт Сб Вс"
+          },
+          {
+            "emoji": "🚶",
+            "text": "Прогулка 20 минут · 6 раз в неделю · Пн Вт Ср Чт Пт Сб Вс"
+          },
+          {
+            "emoji": "⏰",
+            "text": "Чек-лист в Telegram · утром в 8:30"
+          }
+        ],
+        "start": {
+          "label": "Начать программу",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJjb21wbGV0ZS1vbmJvYXJkaW5nIiwiMjAyNi0xMi0xNVQyMDoxNjowMi43MTAxNzQrMDA6MDAiXQ==.dfeaae041fad2e6f373e7cee609cc61ce7c2b9aa8529162b7ce536ab5cab8e8e",
+          "primary": true
+        }
+      }
+    }
+  ]
+}

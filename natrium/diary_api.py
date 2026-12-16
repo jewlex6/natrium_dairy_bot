@@ -1,0 +1,275 @@
+"""HTTP-приложение привычек для Telegram Mini App."""
+
+import hashlib
+import hmac
+import json
+import logging
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import parse_qsl
+
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import ClientDisconnect
+from starlette.staticfiles import StaticFiles
+
+from natrium.bot.checklist_message import redraw_checklist
+from natrium.bot.client import make_bot
+from natrium.clock import SystemClock
+from natrium.config import Settings, get_settings
+from natrium.db import make_engine, make_session_factory
+from natrium.models import TelegramUser, UserProfile
+from natrium.runtime_guard import ServiceNotReady, assert_service_ready
+from natrium.runtime_logging import protect_runtime_logs
+from natrium.services.access import get_access_status
+from natrium.services.assignments import AssignmentError
+from natrium.services.habit_actions import HabitAction, HabitContext, HabitError, Screen, STALE
+from natrium.services.habit_screens import habit_screen
+from natrium.services.users import get_profile, lock_telegram_user
+
+INIT_DATA_MAX_AGE = 3600
+INIT_DATA_FUTURE_SKEW = 30
+JSON_BODY_LIMIT = 4096
+DIST = Path("/app/diary_dist")
+log = logging.getLogger(__name__)
+
+
+def telegram_auth_from_header(header: str, token: str, now: datetime) -> tuple[int, int]:
+    scheme, _, data = header.partition(" ")
+    if scheme.lower() != "tma" or not 0 < len(data) <= 16_384:
+        raise ValueError
+    pairs = parse_qsl(data, strict_parsing=True, errors="strict", max_num_fields=32)
+    fields = dict(pairs)
+    if len(fields) != len(pairs) or any(
+        not re.fullmatch(r"[a-zA-Z0-9_]+", key) or "\n" in value or "\r" in value
+        for key, value in pairs
+    ):
+        raise ValueError
+    received = fields.pop("hash", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", received):
+        raise ValueError
+    check = "\n".join(f"{key}={fields[key]}" for key in sorted(fields))
+    secret = hmac.digest(b"WebAppData", token.encode(), hashlib.sha256)
+    expected = hmac.digest(secret, check.encode(), hashlib.sha256).hex()
+    if not hmac.compare_digest(expected, received):
+        raise ValueError
+
+    timestamp = fields.get("auth_date", "")
+    if not re.fullmatch(r"[0-9]{1,12}", timestamp):
+        raise ValueError
+    auth_date = int(timestamp)
+    age = now.timestamp() - auth_date
+    if not -INIT_DATA_FUTURE_SKEW <= age <= INIT_DATA_MAX_AGE:
+        raise ValueError
+    user = json.loads(fields.get("user", "null"))
+    user_id = user.get("id") if isinstance(user, dict) else None
+    if type(user_id) is not int or not 0 < user_id < 2**63:
+        raise ValueError
+    return user_id, auth_date
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    protect_runtime_logs()
+    try:
+        app.state.settings = get_settings()
+        engine = make_engine(app.state.settings.database_url, hide_parameters=True)
+    except Exception:
+        log.error("Сбой конфигурации Mini App")
+        raise ServiceNotReady("Сбой конфигурации Mini App") from None
+    app.state.clock = SystemClock()
+    try:
+        await assert_service_ready(engine)
+        app.state.sessions = make_session_factory(engine)
+        yield
+    except ServiceNotReady as error:
+        log.error("%s", error)
+        raise
+    finally:
+        await engine.dispose()
+
+
+@dataclass(frozen=True)
+class DiaryRequest:
+    session: AsyncSession
+    user_id: int
+    settings: Settings
+    auth_date: int
+    revoked_at: datetime | None
+    session_key: str
+
+
+def check_diary_session(revoked_at: datetime | None, auth_date: int) -> None:
+    if revoked_at is not None and auth_date <= revoked_at.timestamp():
+        raise HTTPException(401, "Откройте приложение заново из Telegram")
+
+
+async def lock_diary_session(ctx: DiaryRequest) -> UserProfile:
+    # Строка пользователя сохраняется при сбросе, профиль читается после взятия блокировки.
+    user = await lock_telegram_user(ctx.session, ctx.user_id)
+    if user is None:
+        raise HTTPException(403, "Доступ к Натриуму закрыт")
+    profile = await get_profile(ctx.session, ctx.user_id, lock=True)
+    revoked_at = profile.diary_sessions_revoked_at if profile is not None else None
+    if revoked_at != ctx.revoked_at:
+        raise HTTPException(401, "Откройте приложение заново из Telegram")
+    check_diary_session(revoked_at, ctx.auth_date)
+    if profile is None:
+        raise HTTPException(403, "Доступ к Натриуму закрыт")
+    return profile
+
+
+async def require_diary_access(session: AsyncSession, user_id: int, now: datetime) -> None:
+    if not (await get_access_status(session, user_id, now=now)).is_active:
+        raise HTTPException(403, "Доступ к Натриуму закрыт")
+
+
+async def check_locked_diary(request: Request, ctx: DiaryRequest) -> datetime:
+    # Запрос мог ждать блокировку до истечения сессии.
+    now = request.app.state.clock.now()
+    if not -INIT_DATA_FUTURE_SKEW <= now.timestamp() - ctx.auth_date <= INIT_DATA_MAX_AGE:
+        raise HTTPException(401, "Откройте приложение заново из Telegram")
+    await require_diary_access(ctx.session, ctx.user_id, now)
+    return now
+
+
+async def authorized(request: Request) -> AsyncIterator[DiaryRequest]:
+    settings: Settings = request.app.state.settings
+    if settings.bot_token is None or not settings.bot_token.get_secret_value():
+        raise HTTPException(503, "Приложение временно недоступно")
+    now = request.app.state.clock.now()
+    headers = request.headers.getlist("authorization")
+    try:
+        if len(headers) != 1:
+            raise ValueError
+        telegram_id, auth_date = telegram_auth_from_header(headers[0], settings.bot_token.get_secret_value(), now)
+    except (ValueError, RecursionError):
+        raise HTTPException(401, "Откройте приложение заново из Telegram") from None
+    async with request.app.state.sessions() as session:
+        user_id = await session.scalar(select(TelegramUser.id).where(TelegramUser.telegram_id == telegram_id))
+        if user_id is None:
+            raise HTTPException(403, "Доступ к Натриуму закрыт")
+        profile = await get_profile(session, user_id)
+        revoked_at = profile.diary_sessions_revoked_at if profile is not None else None
+        check_diary_session(revoked_at, auth_date)
+        await require_diary_access(session, user_id, now)
+        await session.rollback()
+        session_key = hashlib.sha256(headers[0].encode()).hexdigest()
+        yield DiaryRequest(session, user_id, settings, auth_date, revoked_at, session_key)
+
+
+Authorized = Annotated[DiaryRequest, Depends(authorized)]
+
+
+async def bounded_body(request: Request, limit: int) -> bytes:
+    body = bytearray()
+    try:
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > limit:
+                raise HTTPException(422, "Запрос слишком большой")
+            body.extend(chunk)
+    except ClientDisconnect:
+        raise HTTPException(422, "Запрос прерван") from None
+    return bytes(body)
+
+
+async def habit_context(
+    request: Request, ctx: DiaryRequest, page: str, target: str | None,
+) -> HabitContext:
+    profile = await lock_diary_session(ctx)
+    now = await check_locked_diary(request, ctx)
+    token = ctx.settings.bot_token
+    assert token is not None
+    return HabitContext(ctx.session, profile, now, token.get_secret_value(), ctx.session_key, page, target)
+
+
+async def redraw_updated_checklists(request: Request, settings: Settings, checklist_ids: list[int]) -> None:
+    # Повторно читаем актуальное состояние после commit. Telegram I/O не держит блокировки API.
+    try:
+        async with make_bot(settings, timeout=5).context() as bot, request.app.state.sessions() as session:
+            for checklist_id in checklist_ids:
+                await redraw_checklist(bot, session, checklist_id, request.app.state.clock.now())
+    except (SQLAlchemyError, ValueError):
+        log.warning("Не удалось обновить сообщения чек-листов после настройки")
+
+
+def create_app(dist: Path = DIST) -> FastAPI:
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def prevent_api_caching(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_unavailable(_request: Request, _error: SQLAlchemyError):
+        return JSONResponse({"detail": "Приложение временно недоступно"}, status_code=503)
+
+    @app.exception_handler(HabitError)
+    async def habit_error(_request: Request, error: HabitError):
+        return JSONResponse({"detail": str(error)}, status_code=error.status)
+
+    @app.exception_handler(AssignmentError)
+    async def assignment_error(_request: Request, error: AssignmentError):
+        if error.code in {"not_found", "wrong_step", "not_setup", "direction_busy"}:
+            return JSONResponse({"detail": STALE}, status_code=409)
+        return JSONResponse({"detail": str(error)}, status_code=422)
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz():
+        return {"ok": True}
+
+    @app.get("/api/habits", response_model_exclude_none=True)
+    async def get_habits(request: Request, ctx: Authorized, page: str = "home", target: str | None = None) -> Screen:
+        if len(page) > 32 or (target is not None and len(target) > 128):
+            raise HabitError("Некорректный адрес раздела")
+        current = await habit_context(request, ctx, page, target)
+        return await habit_screen(current)
+
+    @app.post("/api/habits", response_model_exclude_none=True)
+    async def post_habits(request: Request, ctx: Authorized, background: BackgroundTasks) -> Screen:
+        body = await bounded_body(request, JSON_BODY_LIMIT)
+        try:
+            data = HabitAction.model_validate_json(body)
+        except ValidationError:
+            raise HabitError("Проверьте действие и значение") from None
+        current = await habit_context(request, ctx, "home", None)
+        current.locate(data.action)
+        try:
+            await habit_screen(current)
+        except HabitError as error:
+            if error.status == 404:
+                raise HabitError(STALE, 409) from None
+            raise
+        await current.apply(data)
+        screen = await habit_screen(current)
+        await ctx.session.commit()
+        if current.redraw_ids:
+            background.add_task(redraw_updated_checklists, request, ctx.settings, current.redraw_ids)
+        return screen
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def index():
+        file = dist / "index.html"
+        if not file.is_file() or file.is_symlink():
+            raise HTTPException(503, "Сборка Mini App недоступна")
+        return FileResponse(file, headers={"Cache-Control": "no-cache"})
+
+    assets = dist / "assets"
+    if assets.is_dir() and not assets.is_symlink():
+        app.mount("/assets", StaticFiles(directory=assets))
+    return app
+
+
+app = create_app()

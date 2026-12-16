@@ -1,0 +1,43 @@
+import { createContext, useContext } from 'react'
+import { httpsLink, type Action } from '../api'
+
+export type ViewEnv = {
+  disabled: boolean
+  page: string
+  onAction: (action: string, value?: string) => void
+  onNavigate: (route: { page: string; target?: string }) => void
+  onExternal: (url: string) => void
+  /** Закрыть Mini App: пользователь вернётся в чат с ботом. */
+  onClose: () => void
+  /** Фоновая отправка `study`: ошибка не показывается, экран не меняется. */
+  onStudy: (action: string) => void
+  studied: ReadonlySet<string>
+}
+
+export const ViewContext = createContext<ViewEnv>({
+  disabled: false,
+  page: 'home',
+  onAction: () => {},
+  onNavigate: () => {},
+  onExternal: () => {},
+  onClose: () => {},
+  onStudy: () => {},
+  studied: new Set(),
+})
+
+export function useEnv() {
+  return useContext(ViewContext)
+}
+
+export function useActivate() {
+  const env = useEnv()
+  return (item: Action) => {
+    if (item.action !== undefined) env.onAction(item.action)
+    else if (item.page !== undefined) env.onNavigate({ page: item.page, target: item.target })
+    else if (item.url !== undefined) env.onExternal(item.url)
+  }
+}
+
+export function actionBlocked(item: Action | undefined, disabled: boolean) {
+  return disabled || !item || (item.url !== undefined && !httpsLink(item.url))
+}

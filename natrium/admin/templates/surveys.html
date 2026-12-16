@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Опросы · Натриум{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Опросы <span class="muted">{{ items | length }}</span></h1>
+  <form method="get" action="/surveys" class="search">
+    <label class="inline-label">Этап
+      <select name="stage">
+        <option value="">все</option>
+        {% for n in range(1, 5) %}<option value="{{ n }}"{% if stage == n %} selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Показать</button>
+  </form>
+</div>
+{% if not items %}
+<p class="empty">Опрос не проходил: ответов пока нет.</p>
+{% else %}
+<div class="scroll">
+<table class="plain stackable">
+  <thead><tr><th>Ученик</th><th>Этап</th><th>Статус</th><th>Когда</th><th>Ответы</th></tr></thead>
+  <tbody>
+  {% for it in items %}{% set r = it.row %}
+    <tr>
+      <td data-label="Ученик"><a href="/users/{{ r.user_id }}">{{ r.first_name or "" }}{% if r.username %} <span class="muted">@{{ r.username }}</span>{% elif not r.first_name %}#{{ r.user_id }}{% endif %}</a></td>
+      <td data-label="Этап">{{ r.stage }}</td>
+      <td data-label="Статус">{{ 'пройден' if r.status == 'completed' else 'не завершён' }}</td>
+      <td data-label="Когда">{{ (r.completed_at or r.created_at) | dt }}</td>
+      <td data-label="Ответы">{% if it.answers %}{% for q, a in it.answers %}<div><span class="muted">{{ q }}</span> {{ a }}</div>{% endfor %}{% else %}<span class="muted">ответов нет</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

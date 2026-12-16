@@ -1,0 +1,49 @@
+# Демо-окружение поверх docker-compose.yml: отдельная база natrium_demo и DEMO_MODE=true.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+#
+# Бот, дневник, админка и миграции работают с natrium_demo, которую создаёт шаг demo-db.
+# Токен бота берётся из .env (нужен отдельный тестовый бот). Бот на токен может быть только один: этот стек
+# заменяет контейнер bot обычного стека. Вернуться к обычному стеку: docker compose up -d --build (без -f demo).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-demo-env: &demo-env
+  DATABASE_URL: postgresql+asyncpg://natrium:${POSTGRES_PASSWORD:-natrium}@postgres:5432/natrium_demo
+  DEMO_MODE: "true"
+
+services:
+  # Одноразовый шаг: создать базу natrium_demo, если её ещё нет (повторный запуск ничего не меняет).
+  demo-db:
+    image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    logging: *logging
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-natrium}
+    command:
+      - sh
+      - -c
+      - >-
+        psql -h postgres -U natrium -d natrium -tAc "SELECT 1 FROM pg_database WHERE datname = 'natrium_demo'" | grep -q 1
+        || createdb -h postgres -U natrium natrium_demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  migrate:
+    environment: *demo-env
+    depends_on:
+      demo-db:
+        condition: service_completed_successfully
+
+  bot:
+    environment: *demo-env
+
+  diary:
+    environment: *demo-env
+
+  admin:
+    environment: *demo-env

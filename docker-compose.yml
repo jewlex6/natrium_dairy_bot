@@ -1,0 +1,85 @@
+name: natrium
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  build: .
+  image: ${NATRIUM_APP_IMAGE:-natrium-app:local}
+  logging: *logging
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+asyncpg://natrium:${POSTGRES_PASSWORD:-natrium}@postgres:5432/natrium
+
+services:
+  postgres:
+    image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    logging: *logging
+    # Без политики перезапуска база не поднимается после рестарта Docker/WSL,
+    # а бот и админка (unless-stopped) уходят в цикл падений.
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: natrium
+      POSTGRES_USER: natrium
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-natrium}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5442}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U natrium -d natrium"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Одноразовый шаг: миграции + загрузка каталога и текстов. Бот и админка ждут его успеха.
+  migrate:
+    <<: *app
+    command: ["natrium", "migrate", "--seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Единственный процесс обработки Telegram-обновлений и фоновых задач. Не масштабировать.
+  bot:
+    <<: *app
+    command: ["natrium-bot"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  diary:
+    <<: *app
+    command: ["uvicorn", "natrium.diary_api:app", "--host", "0.0.0.0", "--port", "5175", "--no-access-log"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DIARY_PORT:-5175}:5175"
+    volumes:
+      - type: bind
+        source: ${NATRIUM_DIARY_DIST:-./miniapp/dist}
+        target: /app/diary_dist
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  admin:
+    <<: *app
+    command: ["natrium-admin", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-8010}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

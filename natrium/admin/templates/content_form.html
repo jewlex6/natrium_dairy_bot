@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ item.title }} · Материал · Натриум{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/catalog/content">← Материалы</a></p>
+<h1>{{ item.title }}</h1>
+{{ m.notices(notice, error) }}
+<form method="post" action="/catalog/content/{{ item.id }}" class="card edit stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">
+  {{ m.field("title", "Название", values, errors) }}
+  {{ m.field("url", "Ссылка", values, errors, hint="http(s)://…; для поста Telegram — https://t.me/канал/123") }}
+  {{ m.field("body", "Текст", values, errors, "textarea", 5, "Можно оставить пустым, если есть ссылка") }}
+  <label class="field{% if errors.get('status') %} invalid{% endif %}">
+    <span class="label">Статус</span>
+    <select name="status">
+      {% for s in statuses %}<option value="{{ s }}"{% if values.get('status') == s %} selected{% endif %}>{{ status_title[s] }}</option>{% endfor %}
+    </select>
+    {% if errors.get('status') %}<span class="field-error" role="alert">{{ errors['status'] }}</span>{% endif %}
+  </label>
+  {{ m.field("position", "Позиция", values, errors, "number", hint="от 0 до 999") }}
+  <button type="submit">Сохранить</button>
+</form>
+<section class="card block">
+  <h2>Только чтение</h2>
+  <dl class="kv">
+    <div><dt>Ключ</dt><dd><code>{{ item.key }}</code></dd></div>
+    <div><dt>Тема</dt><dd>{{ topic_title.get(item.topic, item.topic) }}</dd></div>
+    <div><dt>Роль</dt><dd>{{ role_title.get(item.role, item.role) }}</dd></div>
+    <div><dt>Тип</dt><dd>{{ item.source_type }}</dd></div>
+    <div><dt>Уровень</dt><dd>{% if level %}<a href="/catalog/levels/{{ level.id }}">{{ level.title }}</a>{% else %}—{% endif %}</dd></div>
+  </dl>
+</section>
+{% endblock %}

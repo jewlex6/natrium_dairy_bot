@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Челленджи · Натриум{% endblock %}
+{% block content %}
+<h1>Мини-челленджи <span class="muted">{{ rows | length }}</span></h1>
+{% if not rows %}
+<p class="empty">Челленджей пока нет.</p>
+{% else %}
+<div class="scroll">
+<table class="plain stackable">
+  <thead><tr><th>Неделя</th><th>Текст</th></tr></thead>
+  <tbody>
+  {% for ch in rows %}
+    <tr><td data-label="Неделя">{{ ch.position }}</td><td data-label="Текст"><a href="/catalog/challenges/{{ ch.id }}">{{ ch.text }}</a></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

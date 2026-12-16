@@ -1,0 +1,133 @@
+{
+  "page": "library",
+  "title": "Питание",
+  "hero": {
+    "type": "shelf",
+    "emoji": "🥦",
+    "title": "Питание",
+    "text": "Материалы к заданиям по питанию",
+    "studied": 2,
+    "total": 7,
+    "hint": "Ещё 2 материала — и полка «Питание» дойдёт до половины"
+  },
+  "cards": [
+    {
+      "title": "Мои уровни",
+      "actions": [
+        {
+          "label": "Овощи в 2 приёма пищи",
+          "page": "library",
+          "target": "nutrition:level:1"
+        }
+      ],
+      "view": {
+        "type": "levels_row",
+        "items": [
+          {
+            "level": 1,
+            "title": "Овощи в 2 приёма пищи",
+            "difficulty": 1,
+            "state": "current",
+            "open": {
+              "label": "Овощи в 2 приёма пищи",
+              "page": "library",
+              "target": "nutrition:level:1"
+            }
+          },
+          {
+            "level": 3,
+            "title": "Белок в каждом приёме пищи",
+            "difficulty": 2,
+            "state": "locked"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Тип материала",
+      "actions": [
+        {
+          "label": "Все",
+          "page": "library",
+          "target": "nutrition:0"
+        },
+        {
+          "label": "📝 Посты",
+          "page": "library",
+          "target": "nutrition:0:post"
+        },
+        {
+          "label": "🎧 Подкасты",
+          "page": "library",
+          "target": "nutrition:0:podcast"
+        }
+      ],
+      "view": {
+        "type": "filter",
+        "items": [
+          {
+            "label": "Все",
+            "count": 7,
+            "selected": false,
+            "open": {
+              "label": "Все",
+              "page": "library",
+              "target": "nutrition:0"
+            }
+          },
+          {
+            "label": "📝 Посты",
+            "count": 6,
+            "selected": false,
+            "open": {
+              "label": "📝 Посты",
+              "page": "library",
+              "target": "nutrition:0:post"
+            }
+          },
+          {
+            "label": "🎧 Подкасты",
+            "count": 1,
+            "selected": true,
+            "open": {
+              "label": "🎧 Подкасты",
+              "page": "library",
+              "target": "nutrition:0:podcast"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 9: добавки, витамины, минералы",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/FAdnSw8Orwk"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Добавки, витамины, минералы",
+        "meta": "Подкаст",
+        "source": "YouTube · Спорт и торт · выпуск 9",
+        "url": "https://youtu.be/FAdnSw8Orwk",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjA6cG9kY2FzdCIsInN0dWR5OjgxIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.7575b39d7479a68c370ebbd30811fba58bd51dd152ddd20d3b644a5cae37482a"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "view": {
+        "type": "pager",
+        "shown": 1,
+        "total": 1
+      }
+    }
+  ]
+}

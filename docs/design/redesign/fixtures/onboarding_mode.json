@@ -1,0 +1,45 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 1,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 2,
+    "steps": 9,
+    "label": "Утро или вечер",
+    "title": "Когда удобнее отмечать день?",
+    "text": "Чек-лист придёт в выбранное время, отметки займут минуту."
+  },
+  "cards": [
+    {
+      "title": "Когда получать чек-лист",
+      "actions": [
+        {
+          "label": "Утром за вчера",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJtb2RlOm1vcm5pbmdfeWVzdGVyZGF5IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4wMzYwMjQrMDA6MDAiXQ==.f6f797ccf5cf673d76b62e9ac85d8db5146c47dd6a5f78b60f5d644a672d7ce1"
+        },
+        {
+          "label": "Вечером за сегодня",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJtb2RlOmV2ZW5pbmdfdG9kYXkiLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjAzNjAyNCswMDowMCJd.2abcb02f5fb22e646c2a09fa4cc6fa64f78c6a89317940677fd5a7813058376b"
+        }
+      ],
+      "view": {
+        "type": "mode",
+        "value": "morning",
+        "morning": {
+          "label": "Утром за вчера",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJtb2RlOm1vcm5pbmdfeWVzdGVyZGF5IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4wMzYwMjQrMDA6MDAiXQ==.f6f797ccf5cf673d76b62e9ac85d8db5146c47dd6a5f78b60f5d644a672d7ce1"
+        },
+        "evening": {
+          "label": "Вечером за сегодня",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJtb2RlOmV2ZW5pbmdfdG9kYXkiLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjAzNjAyNCswMDowMCJd.2abcb02f5fb22e646c2a09fa4cc6fa64f78c6a89317940677fd5a7813058376b"
+        },
+        "hint_morning": "Отмечаю вчерашний день, пока он свеж в памяти",
+        "hint_evening": "Подвожу итог сегодняшнего дня перед сном"
+      }
+    }
+  ]
+}

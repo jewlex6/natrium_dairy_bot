@@ -1,0 +1,122 @@
+"""Прогрессия (этап 03): ответы на предложения, карточка нового уровня, проверка привычек, мини-челлендж.
+
+Callback-и (формат — services/progression_messages):
+  po:<offer_id>:<option>   ответ на предложение (f:<n> | keep | stay | plan_b | main | tips | return)
+  pc:<assignment_id>       старый переход к настройке задания (обрабатывается в navigation)
+  hc:<check_id>:y|s|n      проверка закреплённой привычки
+  mc:<week>                мини-челлендж недели выполнен
+
+Порядок везде один: сервис → commit → только потом Telegram. Чужие и устаревшие кнопки не дают ошибок.
+"""
+
+from aiogram import Bot, F, Router
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from natrium.bot.checklist_message import redraw_checklist
+from natrium.bot.handlers.navigation import send_page
+from natrium.bot.menu_screens import is_tasks_message
+from natrium.bot.miniapp import with_task_links
+from natrium.bot.outbox_sender import flush_user_outbox, send_outbox_message
+from natrium.bot.telegram_io import edit_markup, edit_text, send_text
+from natrium.clock import Clock
+from natrium.config import Settings
+from natrium.models import BotOutbox, TelegramUser
+from natrium.services.progression import answer_habit_check, answer_offer, complete_challenge
+from natrium.services.progression_messages import CB_CHALLENGE
+from natrium.services.rewards import choose_praise
+from natrium.services.texts import text
+
+OFFER_CB = r"^po:\d+:[a-z_:0-9]+$"
+HABIT_CB = r"^hc:\d+:[ysn]$"
+CHALLENGE_CB = r"^mc:\d+$"
+
+
+async def on_offer(
+    callback: CallbackQuery, bot: Bot, session: AsyncSession, db_user: TelegramUser, clock: Clock, settings: Settings,
+) -> None:
+    _, raw_id, option = (callback.data or "").split(":", 2)
+    now = clock.now()
+    result = await answer_offer(session, db_user.id, int(raw_id), option, now)
+    phrase = None
+    if result.status == "ok" and option.startswith("f:"):
+        phrase = await choose_praise(session, db_user.id, "raise_frequency")  # повышение частоты: toast-похвала
+    await session.commit()  # состояние зафиксировано до любых вызовов Telegram
+    message = callback.message
+    if result.status == "ok":
+        if message is not None and result.settle_text:
+            await edit_text(bot, message.chat.id, message.message_id, result.settle_text,
+                            with_task_links(result.reply_markup, settings.diary_url))
+        for checklist_id in result.redraw_checklist_ids:
+            await redraw_checklist(bot, session, checklist_id, now)
+        for followup in result.followups:
+            await send_text(bot, message.chat.id if message is not None else db_user.telegram_id,
+                            followup.body, with_task_links(followup.reply_markup, settings.diary_url))
+        await callback.answer(phrase)
+    elif result.status == "already":
+        await callback.answer(await text(session, "progress.cb_already"))
+    elif result.status == "expired":
+        notice = await text(session, "progress.cb_expired")
+        if message is not None and getattr(message, "html_text", None):
+            await edit_text(bot, message.chat.id, message.message_id, f"{message.html_text}\n\n{notice}")
+        await callback.answer(notice)
+    else:
+        await callback.answer()
+
+
+async def _send_queued(
+    bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession], clock: Clock,
+    ref_key: str, settings: Settings,
+) -> None:
+    """Сообщение очереди, которого пользователь ждёт сразу, уходит тем же механизмом, что у планировщика."""
+    outbox_id = await session.scalar(select(BotOutbox.id).where(BotOutbox.ref_key == ref_key))
+    if outbox_id is not None:
+        await send_outbox_message(bot, session_factory, clock, outbox_id, settings=settings, habits_only=True)
+
+
+async def on_habit(
+    callback: CallbackQuery, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
+    db_user: TelegramUser, clock: Clock, settings: Settings,
+) -> None:
+    _, raw_id, code = (callback.data or "").split(":")
+    result = await answer_habit_check(session, db_user.id, int(raw_id), code, clock.now())
+    await session.commit()
+    message = callback.message
+    if result.status != "denied" and message is not None and result.text:
+        await edit_text(bot, message.chat.id, message.message_id, result.text, result.reply_markup)
+    if result.offer_id is not None:
+        await _send_queued(bot, session, session_factory, clock, f"offer:{result.offer_id}", settings)
+    await callback.answer(await text(session, "progress.cb_already") if result.status == "already" else None)
+
+
+async def on_challenge(
+    callback: CallbackQuery, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
+    db_user: TelegramUser, clock: Clock, settings: Settings,
+) -> None:
+    if isinstance(callback.message, Message) and is_tasks_message(callback.message):
+        await callback.answer()
+        await send_page(callback.message, "tasks", session, db_user, clock, settings)
+        return
+    week = int((callback.data or "").removeprefix(CB_CHALLENGE))
+    now = clock.now()
+    result = await complete_challenge(session, db_user.id, week, now)
+    await session.commit()
+    message = callback.message
+    if result.status in ("ok", "already") and message is not None:
+        done = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=await text(session, "progress.btn.challenge_done"), callback_data=f"{CB_CHALLENGE}{week}")]])
+        await edit_markup(bot, message.chat.id, message.message_id, done)
+    if result.status == "ok":
+        await flush_user_outbox(bot, session_factory, clock, db_user.id, settings=settings, habits_only=True)
+    key = {"ok": "progress.cb_challenge_done", "already": "progress.cb_challenge_already"}.get(
+        result.status, "progress.cb_challenge_unavailable")
+    await callback.answer(await text(session, key))
+
+
+def make_router() -> Router:
+    router = Router(name="progress")
+    router.callback_query.register(on_offer, F.data.regexp(OFFER_CB))
+    router.callback_query.register(on_habit, F.data.regexp(HABIT_CB))
+    router.callback_query.register(on_challenge, F.data.regexp(CHALLENGE_CB))
+    return router

@@ -1,0 +1,125 @@
+import type { Card, Hero, Screen, View } from './api.ts'
+
+/** Поля-массивы, без которых компонент типа не может отрисоваться. Иначе карточка падает в универсальный вид. */
+const requiredArrays: Record<View['type'], string[]> = {
+  checklist: ['rows'],
+  next_checklist: [],
+  sections: ['links'],
+  challenge: [],
+  task: [],
+  task_what: ['chips'],
+  why: [],
+  prep: [],
+  material: [],
+  heading: [],
+  rope: [],
+  ladder: ['levels'],
+  transition: ['steps'],
+  points: ['ladder'],
+  plates: ['rows'],
+  donuts: ['items'],
+  explain: [],
+  medal: [],
+  topic: [],
+  levels_row: ['items'],
+  filter: ['items'],
+  pager: [],
+  mode: [],
+  time: [],
+  timezone: [],
+  reminders: [],
+  goal: [],
+  setup: [],
+  coupons: ['items'],
+  finish: ['plan'],
+}
+
+const requiredObjects: Partial<Record<View['type'], string[]>> = {
+  rope: ['open'],
+  topic: ['open'],
+  points: ['calendar'],
+  mode: ['morning', 'evening'],
+  time: ['field'],
+  timezone: ['field'],
+  reminders: ['toggle'],
+  goal: ['field'],
+  finish: ['start'],
+}
+
+const heroTypes: Hero['type'][] = ['title', 'streak', 'task', 'direction', 'shelf', 'onboarding']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function isKnownViewType(type: unknown): type is View['type'] {
+  return typeof type === 'string' && Object.hasOwn(requiredArrays, type)
+}
+
+/** Типизированное представление карточки либо undefined: тогда рисуется прежняя универсальная карточка. */
+export function viewOf(card: Pick<Card, 'view'>): View | undefined {
+  const view: unknown = card.view
+  if (!isRecord(view) || !isKnownViewType(view.type)) return undefined
+  const type = view.type
+  if (requiredArrays[type].some(key => !Array.isArray(view[key]))) return undefined
+  if (requiredObjects[type]?.some(key => !isRecord(view[key]))) return undefined
+  return view as View
+}
+
+/** Типизированная шапка экрана либо undefined: тогда рисуются прежние title/subtitle/progress. */
+export function heroOf(screen: Pick<Screen, 'hero'>): Hero | undefined {
+  const hero: unknown = screen.hero
+  if (!isRecord(hero) || !heroTypes.includes(hero.type as Hero['type'])) return undefined
+  if (hero.type === 'streak' && !Array.isArray(hero.days)) return undefined
+  return hero as Hero
+}
+
+/** Идущие подряд карточки одного типа, которые макет рисует единым блоком (канаты, медали). */
+export function groupCards<T extends Card>(cards: T[], groupTypes: readonly View['type'][]) {
+  const groups: { type?: View['type']; cards: T[] }[] = []
+  for (const card of cards) {
+    const type = viewOf(card)?.type
+    const grouped = type !== undefined && groupTypes.includes(type)
+    const last = groups[groups.length - 1]
+    if (grouped && last?.type === type) last.cards.push(card)
+    else groups.push({ type: grouped ? type : undefined, cards: [card] })
+  }
+  return groups
+}
+
+/** Имя фикстуры из `?fixture=` (только режим разработки, имя — безопасный файловый токен). */
+export function fixtureName(search: string, dev: boolean): string | undefined {
+  if (!dev) return undefined
+  const name = new URLSearchParams(search).get('fixture')
+  return name && /^[\w-]{1,64}$/.test(name) ? name : undefined
+}
+
+type Path = (string | number)[]
+
+/** Путь к объекту с полем `action === token` внутри экрана (кнопка или поле ввода) либо undefined. */
+export function actionPath(value: unknown, token: string, path: Path = []): Path | undefined {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const found = actionPath(value[i], token, [...path, i])
+      if (found) return found
+    }
+  } else if (isRecord(value)) {
+    if (value.action === token) return path
+    for (const [key, child] of Object.entries(value)) {
+      const found = actionPath(child, token, [...path, key])
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+/** Токен действия по тому же пути на новом экране: после POST сервер выдаёт новые токены для всех кнопок. */
+export function actionAt(screen: unknown, path: Path): string | undefined {
+  let node: unknown = screen
+  for (const key of path) {
+    if (Array.isArray(node) && typeof key === 'number') node = node[key]
+    else if (isRecord(node) && typeof key === 'string') node = node[key]
+    else return undefined
+  }
+  return isRecord(node) && typeof node.action === 'string' ? node.action : undefined
+}

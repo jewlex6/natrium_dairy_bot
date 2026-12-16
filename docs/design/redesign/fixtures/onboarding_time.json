@@ -1,0 +1,44 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 2,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 3,
+    "steps": 9,
+    "label": "Время чек-листа",
+    "title": "Во сколько присылать чек-лист?",
+    "text": "Утром за вчера: выберите время между 3:00 и 13:59."
+  },
+  "cards": [
+    {
+      "title": "Время чек-листа",
+      "text": "Утром за вчера\nДопустимое время: 3:00–13:59",
+      "field": {
+        "action": "WyJvbmJvYXJkaW5nIixudWxsLCJ0aW1lOm1vcm5pbmdfeWVzdGVyZGF5IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4wNjU3MTUrMDA6MDAiXQ==.c00960e4700ca5b1788148334fc58af34cc1881d1f9a0bde4d546b51cf6ae8d5",
+        "label": "Местное время",
+        "type": "time",
+        "value": "08:30",
+        "placeholder": "08:30",
+        "submit": "Сохранить"
+      },
+      "view": {
+        "type": "time",
+        "value": "08:30",
+        "from": "03:00",
+        "to": "13:59",
+        "field": {
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJ0aW1lOm1vcm5pbmdfeWVzdGVyZGF5IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4wNjU3MTUrMDA6MDAiXQ==.c00960e4700ca5b1788148334fc58af34cc1881d1f9a0bde4d546b51cf6ae8d5",
+          "label": "Местное время",
+          "type": "time",
+          "value": "08:30",
+          "placeholder": "08:30",
+          "submit": "Сохранить"
+        }
+      }
+    }
+  ]
+}

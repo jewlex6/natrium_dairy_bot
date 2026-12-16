@@ -1,0 +1,108 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 5,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 6,
+    "steps": 9,
+    "label": "Задания",
+    "title": "Твои первые задания",
+    "text": "По одному на направление. Раскрой задание и настрой под себя."
+  },
+  "cards": [
+    {
+      "title": "🥦 Овощи в 2 приёма пищи",
+      "text": "Овощи: порция размером с кулак в 2 приёмах пищи\n\nКлетчатка и сытость. Начинаем с того, что добавить, а не убрать.\n\nДни задания\n\nВыберите не менее 4 дн.",
+      "metrics": [
+        {
+          "label": "Цель в неделю",
+          "value": "6"
+        }
+      ],
+      "actions": [
+        {
+          "label": "Пн",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheTowIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.7ba41e5be3adb48dba855c2cc5b20527c93a44db2f6af50e6fa1c5c8cfe40a90",
+          "selected": true
+        },
+        {
+          "label": "Вт",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheToxIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.fd199098d8a04292d1d5cdaa610ad28ba53001573d3ce09750b9e44673b12944",
+          "selected": true
+        },
+        {
+          "label": "Ср",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheToyIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.b1b961192775e73e77a9cca1cd6fe1576e15f329fadd9cb2bfabc080b9213881",
+          "selected": true
+        },
+        {
+          "label": "Чт",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheTozIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.f3e7aa1ce91190061a2e25ac38774b79954ba5d7c9cb168b76f877e4b3137f53",
+          "selected": true
+        },
+        {
+          "label": "Пт",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheTo0IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.d6ed00a390ae8750851457c413318d859e243f9f02e3451789d42dacec38a0b1",
+          "selected": false
+        },
+        {
+          "label": "Сб",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheTo1IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.80698529fc5fdb36464655efd33ebd85637ac8724317461cfc042a8a430eb125",
+          "selected": false
+        },
+        {
+          "label": "Вс",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmRheTo2IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDcrMDA6MDAiXQ==.e4290f238ef865d55ec1ec8a2b1675b70c7c1b30a493be1f6ee7f67c0cdaf6db",
+          "selected": false
+        },
+        {
+          "label": "Подтвердить дни",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuNTAxNTk3KzAwOjAwOmNvbmZpcm06Tm9uZSIsIjIwMjYtMTItMTVUMjA6MTY6MDEuMTU2MDQ3KzAwOjAwIl0=.99f55e490345598a64534cdeda4981842908fa25bf1aa86c3b3cb694ee37c9e4",
+          "primary": true
+        }
+      ],
+      "view": {
+        "type": "setup",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Овощи в 2 приёма пищи",
+        "level": 1,
+        "difficulty": 1,
+        "state": "open",
+        "step": "days",
+        "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+        "note": "Выберите не менее 4 дн."
+      }
+    },
+    {
+      "title": "😴 Подъём в окне 2 часа",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "view": {
+        "type": "setup",
+        "emoji": "😴",
+        "direction": "Сон",
+        "title": "Подъём в окне 2 часа",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    },
+    {
+      "title": "🚶 Прогулка 20 минут",
+      "text": "Прогулка 20 минут",
+      "view": {
+        "type": "setup",
+        "emoji": "🚶",
+        "direction": "Активность",
+        "title": "Прогулка 20 минут",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    }
+  ]
+}

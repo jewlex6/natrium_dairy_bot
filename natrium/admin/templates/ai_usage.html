@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Использование AI · Натриум{% endblock %}
+{% block content %}
+<section class="card block">
+  <h1>Использование AI</h1>
+  <form method="get" action="/ai-usage" class="filters date-filter">
+    <label>Дата (UTC) <input name="day" type="date" value="{{ day.isoformat() }}" required></label>
+    <button type="submit">Показать</button>
+  </form>
+  <dl class="kv">
+    <div><dt>Попытки по квоте</dt><dd>{{ report.attempts }}</dd></div>
+    <div><dt>Зарегистрированные успешные вызовы</dt><dd>{{ report.successes if report.successes is not none else "нет данных" }}</dd></div>
+    <div><dt>Подтверждённые расходы</dt><dd>{{ "{:f}".format(report.known_cost) ~ " USD" if report.known_cost is not none else "нет данных" }}</dd></div>
+    <div><dt>Суточный бюджет</dt><dd>{{ "{:f}".format(report.budget) ~ " USD" if report.budget is not none else "не задан" }}</dd></div>
+  </dl>
+  {% if report.budget_reached %}
+  <p class="alert error" role="alert">Подтверждённые расходы достигли суточного бюджета.</p>
+  {% elif report.budget is not none %}
+  <p>Для проверки суточного бюджета нужны полные данные о расходах.</p>
+  {% endif %}
+  {% if report.rows %}
+  <p>Вызовы с неизвестной стоимостью — {{ report.unpriced_calls }}.</p>
+  {% set columns = ("Тип", "Состояние", "Модель", "Вызовы", "Подтверждённые расходы") %}
+  <table class="plain responsive-rows" role="table" aria-label="Вызовы AI">
+    <thead role="rowgroup"><tr role="row">{% for label in columns %}<th scope="col" role="columnheader">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody role="rowgroup">
+    {% set kinds = {"recognition": "Распознавание", "addition": "Добавление позиции", "transcription": "Транскрибация"} %}
+    {% set states = {"succeeded": "Успешен", "refused": "Отказ модели", "failed": "Ошибка", "timeout": "Тайм-аут", "cancelled": "Отменён"} %}
+    {% for row in report.rows %}
+    {% set cost = "{:f}".format(row.known_cost) ~ " USD" if row.known_cost is not none else "нет данных" %}
+    <tr role="row">
+      {% for value in (kinds[row.kind], states[row.state], row.model, row.calls, cost) %}
+      <td role="cell">{{ m.mobile_label(columns[loop.index0]) }}{{ value }}</td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">За эту дату доступны только данные квоты.</p>
+  {% endif %}
+</section>
+{% endblock %}

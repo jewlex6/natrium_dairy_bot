@@ -1,0 +1,56 @@
+{
+  "page": "home",
+  "title": "Привычки",
+  "subtitle": "Неизвестный view рисуется прежней карточкой",
+  "progress": {
+    "current": 2,
+    "total": 5
+  },
+  "cards": [
+    {
+      "title": "Старая карточка",
+      "text": "Тут нет view",
+      "metrics": [
+        {
+          "label": "Серия",
+          "value": "12"
+        },
+        {
+          "label": "Очки",
+          "value": "640"
+        }
+      ],
+      "actions": [
+        {
+          "label": "Действие",
+          "action": "x",
+          "primary": true
+        },
+        {
+          "label": "Выбрано",
+          "action": "y",
+          "selected": true
+        }
+      ]
+    },
+    {
+      "title": "Будущий тип",
+      "text": "Этот view фронтенд ещё не знает",
+      "view": {
+        "type": "from_the_future",
+        "x": 1
+      }
+    },
+    {
+      "title": "Поле",
+      "text": "Время",
+      "field": {
+        "action": "f",
+        "label": "Время",
+        "type": "time",
+        "value": "08:00",
+        "submit": "Сохранить"
+      }
+    }
+  ]
+}

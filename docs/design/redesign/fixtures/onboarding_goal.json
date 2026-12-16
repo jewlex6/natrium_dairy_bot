@@ -1,0 +1,49 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 3,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 4,
+    "steps": 9,
+    "label": "Цель на год",
+    "title": "Ради чего всё это?",
+    "text": "Цель на год будет на виду, когда захочется всё бросить."
+  },
+  "cards": [
+    {
+      "title": "Долгосрочная цель",
+      "text": "Что вы хотите изменить за год?",
+      "actions": [
+        {
+          "label": "Пропустить",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJza2lwOmdvYWxfbG9uZyIsIjIwMjYtMTItMTVUMjA6MTY6MDEuMDk1MzczKzAwOjAwIl0=.43e47e004daa31bdd4087ac98ccc9be5026fca27e8edce6e3b2bcc41a1461ea2"
+        }
+      ],
+      "field": {
+        "action": "WyJvbmJvYXJkaW5nIixudWxsLCJnb2FsX2xvbmciLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjA5NTM3MyswMDowMCJd.bcb1693510e3903b24ee27ea437c357712021790a3a35fa7fc0b658684eea9b0",
+        "label": "Долгосрочная цель",
+        "type": "text",
+        "submit": "Сохранить"
+      },
+      "view": {
+        "type": "goal",
+        "style": "bib",
+        "label": "Моя цель на год",
+        "field": {
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJnb2FsX2xvbmciLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjA5NTM3MyswMDowMCJd.bcb1693510e3903b24ee27ea437c357712021790a3a35fa7fc0b658684eea9b0",
+          "label": "Долгосрочная цель",
+          "type": "text",
+          "submit": "Сохранить"
+        },
+        "skip": {
+          "label": "Пропустить",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJza2lwOmdvYWxfbG9uZyIsIjIwMjYtMTItMTVUMjA6MTY6MDEuMDk1MzczKzAwOjAwIl0=.43e47e004daa31bdd4087ac98ccc9be5026fca27e8edce6e3b2bcc41a1461ea2"
+        }
+      }
+    }
+  ]
+}

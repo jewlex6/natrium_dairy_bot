@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Натриум{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ title }}</h1>
+  <p class="alert error" role="alert">{{ message }}</p>
+  <p><a href="/users">К списку учеников</a> · <a href="/login">Вход</a></p>
+</section>
+{% endblock %}

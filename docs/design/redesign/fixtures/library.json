@@ -1,0 +1,134 @@
+{
+  "page": "library",
+  "title": "Библиотека",
+  "hero": {
+    "type": "title",
+    "title": "Библиотека",
+    "text": "Посты и видео от тренеров зала. Собирай полку: каждый изученный материал — новый корешок."
+  },
+  "cards": [
+    {
+      "title": "К твоим заданиям",
+      "view": {
+        "type": "heading",
+        "text": "К твоим заданиям"
+      }
+    },
+    {
+      "title": "🥦 Питание",
+      "text": "Изучено 2 из 7",
+      "actions": [
+        {
+          "label": "Питание",
+          "page": "library",
+          "target": "nutrition:0"
+        }
+      ],
+      "view": {
+        "type": "topic",
+        "emoji": "🥦",
+        "title": "Питание",
+        "studied": 2,
+        "total": 7,
+        "new_count": 5,
+        "separate": false,
+        "open": {
+          "label": "Питание",
+          "page": "library",
+          "target": "nutrition:0"
+        }
+      }
+    },
+    {
+      "title": "😴 Сон",
+      "text": "Изучено 0 из 0",
+      "actions": [
+        {
+          "label": "Сон",
+          "page": "library",
+          "target": "sleep:0"
+        }
+      ],
+      "view": {
+        "type": "topic",
+        "emoji": "😴",
+        "title": "Сон",
+        "studied": 0,
+        "total": 0,
+        "new_count": 0,
+        "separate": false,
+        "open": {
+          "label": "Сон",
+          "page": "library",
+          "target": "sleep:0"
+        }
+      }
+    },
+    {
+      "title": "🚶 Активность",
+      "text": "Изучено 0 из 4",
+      "actions": [
+        {
+          "label": "Активность",
+          "page": "library",
+          "target": "activity:0"
+        }
+      ],
+      "view": {
+        "type": "topic",
+        "emoji": "🚶",
+        "title": "Активность",
+        "studied": 0,
+        "total": 4,
+        "new_count": 4,
+        "separate": false,
+        "open": {
+          "label": "Активность",
+          "page": "library",
+          "target": "activity:0"
+        }
+      }
+    },
+    {
+      "title": "Отдельно от заданий",
+      "view": {
+        "type": "heading",
+        "text": "Отдельно от заданий"
+      }
+    },
+    {
+      "title": "🧠 Привычки",
+      "text": "Изучено 0 из 6",
+      "actions": [
+        {
+          "label": "Привычки",
+          "page": "library",
+          "target": "habits:0"
+        }
+      ],
+      "view": {
+        "type": "topic",
+        "emoji": "🧠",
+        "title": "Привычки",
+        "studied": 0,
+        "total": 6,
+        "new_count": 4,
+        "separate": true,
+        "open": {
+          "label": "Привычки",
+          "page": "library",
+          "target": "habits:0"
+        }
+      }
+    },
+    {
+      "title": "О разделе",
+      "text": "Как привычки появляются, почему срываются и как вернуться. Эти материалы не привязаны к уровням — читай в любое время.",
+      "view": {
+        "type": "explain",
+        "title": "О разделе",
+        "text": "Как привычки появляются, почему срываются и как вернуться. Эти материалы не привязаны к уровням — читай в любое время."
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{% macro nav_link(path, label) -%}
+  <a href="{{ path }}"{% if request.url.path == path %} aria-current="page"{% elif request.url.path.startswith(path ~ "/") %} aria-current="location"{% endif %}>{{ label }}</a>
+{%- endmacro %}
+{% macro navigation() -%}
+  <nav aria-label="Основная навигация">
+    {% if "students.read" in permissions %}
+    {{ nav_link("/users", "Ученики") }}
+    {{ nav_link("/surveys", "Опросы") }}
+    {% endif %}
+    {% if "catalog.read" in permissions %}
+    <div class="menu" role="group" aria-label="Каталог">
+      <span class="menu-label">Каталог</span>
+      {{ nav_link("/catalog/levels", "Уровни") }}
+      {{ nav_link("/catalog/content", "Материалы") }}
+      {{ nav_link("/catalog/challenges", "Челленджи") }}
+      {{ nav_link("/catalog/texts", "Шаблоны") }}
+    </div>
+    {% endif %}
+    {% if "ai_usage.read" in permissions %}{{ nav_link("/ai-usage", "Использование AI") }}{% endif %}
+    <div class="account">
+      <span class="muted">{{ admin.username }}</span>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="link">Выйти</button>
+      </form>
+    </div>
+  </nav>
+{%- endmacro %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Натриум · админка{% endblock %}</title>
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">Натриум · админка</a>
+    {% if admin %}
+    <div class="desktop-nav">{{ navigation() }}</div>
+    <details class="mobile-nav">
+      <summary>Меню</summary>
+      {{ navigation() }}
+    </details>
+    {% endif %}
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/admin.js" defer></script>
+</body>
+</html>

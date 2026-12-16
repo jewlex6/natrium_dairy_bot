@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ level.title }} · Уровень · Натриум{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/catalog/levels?direction={{ level.direction_code }}">← Уровни</a></p>
+<h1>{{ direction.emoji }} {{ level.title }} <span class="muted">#{{ level.position }} · {{ level.key }}</span></h1>
+{{ m.notices(notice, error) }}
+<form method="post" action="/catalog/levels/{{ level.id }}" class="card edit stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">
+  <p class="hint">В обычных открытых назначениях тексты обновятся. Частоты, варианты и тексты заданий с выбором или фиксированным составом применятся к новым назначениям.</p>
+  {{ m.field("title", "Название", values, errors) }}
+  {{ m.field("task_text", "Задание", values, errors, "textarea", 4) }}
+  {{ m.field("checklist_template", "Строка чек-листа", values, errors, "textarea", 2, "Подстановки: {wake_window}, {bedtime} — только если они есть у уровня") }}
+  {{ m.field("why_text", "Зачем", values, errors, "textarea", 4) }}
+  {{ m.field("plan_b_text", "План Б", values, errors, "textarea", 3) }}
+  {{ m.field("materials_text", "Материалы", values, errors, "textarea", 3, "Можно оставить пустым") }}
+  {{ m.field("prep_step_text", "Подготовительный шаг", values, errors, "textarea", 3, "Можно оставить пустым") }}
+  <label class="field">
+    <span class="label">Сложность (для новых назначений)</span>
+    <select name="difficulty">
+      {% for number, title in difficulties.items() %}
+      <option value="{{ number }}"{% if values.get("difficulty") == number | string %} selected{% endif %}>{{ number }} · {{ title }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.get("difficulty") %}<span class="field-error" role="alert">{{ errors.difficulty }}</span>{% endif %}
+  </label>
+  <fieldset>
+    <legend>Частоты (для новых назначений)</legend>
+    {{ m.field("target_per_week", "Цель в неделю", values, errors, "number", hint="от 1 до 7") }}
+    {{ m.field("min_start_per_week", "Минимум для старта", values, errors, "number", hint="пусто или от 1 до цели") }}
+    {{ m.field("plan_b_target_per_week", "Цель Плана Б", values, errors, "number", hint="пусто или от 1 до 7") }}
+    {{ m.field("target_choices", "Варианты цели", values, errors, "number", hint="пусто или список через запятую, например «1, 2»; наименьший равен цели") }}
+  </fieldset>
+  {% if supports_alternative %}
+  <fieldset>
+    <legend>Альтернативное задание</legend>
+    <label class="field">
+      <span class="label">Выбор при настройке уровня</span>
+      <select name="alt_enabled">
+        <option value="0"{% if values.get("alt_enabled") != "1" %} selected{% endif %}>Только основное задание</option>
+        <option value="1"{% if values.get("alt_enabled") == "1" %} selected{% endif %}>Основное или альтернативное задание</option>
+      </select>
+      {% if errors.get("alt_enabled") %}<span class="field-error" role="alert">{{ errors.alt_enabled }}</span>{% endif %}
+    </label>
+    {{ m.field("alt_title", "Название", values, errors) }}
+    {{ m.field("alt_task_text", "Задание", values, errors, "textarea", 4) }}
+    {{ m.field("alt_checklist_template", "Строка чек-листа", values, errors, "textarea", 2, "Обычный текст без подстановок") }}
+    {{ m.field("alt_why_text", "Зачем", values, errors, "textarea", 3) }}
+    {{ m.field("alt_plan_b_text", "План Б", values, errors, "textarea", 3) }}
+    <label class="field">
+      <span class="label">Ритм</span>
+      <select name="alt_cadence">
+        <option value="daily"{% if values.get("alt_cadence") == "daily" %} selected{% endif %}>Ежедневно</option>
+        <option value="weekly"{% if values.get("alt_cadence") == "weekly" %} selected{% endif %}>Раз или несколько раз в неделю</option>
+      </select>
+      {% if errors.get("alt_cadence") %}<span class="field-error" role="alert">{{ errors.alt_cadence }}</span>{% endif %}
+    </label>
+    <label class="field">
+      <span class="label">За какой период отмечаться</span>
+      <select name="alt_report_scope">
+        <option value="day"{% if values.get("alt_report_scope") == "day" %} selected{% endif %}>День</option>
+        <option value="night"{% if values.get("alt_report_scope") == "night" %} selected{% endif %}>Прошлая ночь (для ежедневных задач)</option>
+      </select>
+      {% if errors.get("alt_report_scope") %}<span class="field-error" role="alert">{{ errors.alt_report_scope }}</span>{% endif %}
+    </label>
+    {{ m.field("alt_target_per_week", "Цель в неделю", values, errors, "number", hint="От 1 до 7") }}
+    {{ m.field("alt_min_start_per_week", "Минимум для старта", values, errors, "number", hint="Для ежедневного ритма. Пусто, если начинать сразу с цели") }}
+    {{ m.field("alt_target_choices", "Варианты цели", values, errors, hint="Для недельного ритма. Например, «1, 2». Первое число равно цели") }}
+    {{ m.field("alt_plan_b_target_per_week", "Цель Плана Б", values, errors, "number", hint="Пусто, если частота та же") }}
+  </fieldset>
+  {% endif %}
+  <button type="submit">Сохранить</button>
+</form>
+<section class="card block">
+  <h2>Только чтение</h2>
+  <dl class="kv">
+    <div><dt>Ключ</dt><dd><code>{{ level.key }}</code></dd></div>
+    <div><dt>Ступень</dt><dd>{{ 'основной' if level.tier == 'main' else 'продвинутый' }}</dd></div>
+    <div><dt>Ритм</dt><dd>{{ level.cadence }}</dd></div>
+    <div><dt>Режим дней</dt><dd>{{ level.day_mode }}</dd></div>
+    <div><dt>Охват отчёта</dt><dd>{{ level.report_scope }}</dd></div>
+    <div><dt>Параметры</dt><dd><code>{{ level.required_params | tojson }}</code></dd></div>
+    <div><dt>Правила</dt><dd><code>{{ level.rules | tojson }}</code></dd></div>
+  </dl>
+</section>
+{% endblock %}

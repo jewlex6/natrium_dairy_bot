@@ -1,0 +1,121 @@
+{
+  "page": "tasks",
+  "title": "Прогулка 20 минут",
+  "hero": {
+    "type": "task",
+    "emoji": "🚶",
+    "title": "Прогулка 20 минут",
+    "direction": "Активность",
+    "level": 1,
+    "difficulty": 1,
+    "week_done": 0,
+    "week_total": 6
+  },
+  "cards": [
+    {
+      "title": "Задание",
+      "text": "Прогулка 20 минут",
+      "view": {
+        "type": "task_what",
+        "text": "Прогулка 20 минут",
+        "chips": [
+          "✅ 6 в неделю"
+        ]
+      }
+    },
+    {
+      "title": "Зачем",
+      "text": "Повседневное движение влияет на расход энергии сильнее, чем тренировки, и улучшает настроение.",
+      "view": {
+        "type": "why",
+        "text": "Повседневное движение влияет на расход энергии сильнее, чем тренировки, и улучшает настроение."
+      }
+    },
+    {
+      "title": "Подготовка",
+      "text": "Выбрать маршрут прогулки.",
+      "view": {
+        "type": "prep",
+        "points": 20,
+        "title": "Подготовительный шаг",
+        "text": "Выбрать маршрут прогулки.",
+        "done": true
+      }
+    },
+    {
+      "title": "Посмотреть",
+      "view": {
+        "type": "heading",
+        "text": "Посмотреть"
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 24: физическая активность и ментальное здоровье",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/9su8CiQIwFI"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Физическая активность и ментальное здоровье",
+        "meta": "Подкаст · уровень 1",
+        "source": "YouTube · Спорт и торт · выпуск 24",
+        "url": "https://youtu.be/9su8CiQIwFI",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MyIsInN0dWR5OjQ3IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.cbca9fa17f338b969631842e631d2dca6b7c11e114d0c9964ebebf28f3c1ea7d"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "Почитать глубже",
+      "view": {
+        "type": "heading",
+        "text": "Почитать глубже"
+      }
+    },
+    {
+      "title": "📖 Руководство челленджа: неделя 1, прогулки",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Руководство челленджа: неделя 1, прогулки",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка · уровень 1",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    },
+    {
+      "title": "📝 Из чего складывается расход энергии",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3040"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Из чего складывается расход энергии",
+        "meta": "Пост · уровень 1",
+        "url": "https://t.me/natriumcf/3040",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MyIsInN0dWR5OjQ2IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.3fb70ee942d6b15545a1b20b9c9fa51fc0d43d0f4c5ac1c18a85fc0790764185"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    }
+  ]
+}

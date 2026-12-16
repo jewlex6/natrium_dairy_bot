@@ -1,0 +1,105 @@
+{
+  "page": "path",
+  "title": "Путь",
+  "progress": {
+    "current": 1,
+    "total": 24
+  },
+  "hero": {
+    "type": "title",
+    "title": "Путь",
+    "text": "Три каната по 8 узлов. Каждый узел — закреплённая привычка."
+  },
+  "cards": [
+    {
+      "title": "🥦 Питание",
+      "metrics": [
+        {
+          "label": "Пройдено уровней",
+          "value": "1 / 8"
+        }
+      ],
+      "actions": [
+        {
+          "label": "Уровни",
+          "page": "path",
+          "target": "nutrition"
+        }
+      ],
+      "view": {
+        "type": "rope",
+        "emoji": "🥦",
+        "title": "Питание",
+        "done": 1,
+        "total": 8,
+        "current": "Закупка по списку",
+        "maintenance": false,
+        "open": {
+          "label": "Уровни",
+          "page": "path",
+          "target": "nutrition"
+        }
+      }
+    },
+    {
+      "title": "😴 Сон",
+      "metrics": [
+        {
+          "label": "Пройдено уровней",
+          "value": "0 / 8"
+        }
+      ],
+      "actions": [
+        {
+          "label": "Уровни",
+          "page": "path",
+          "target": "sleep"
+        }
+      ],
+      "view": {
+        "type": "rope",
+        "emoji": "😴",
+        "title": "Сон",
+        "done": 0,
+        "total": 8,
+        "current": "Подъём в окне 2 часа",
+        "maintenance": false,
+        "open": {
+          "label": "Уровни",
+          "page": "path",
+          "target": "sleep"
+        }
+      }
+    },
+    {
+      "title": "🚶 Активность",
+      "metrics": [
+        {
+          "label": "Пройдено уровней",
+          "value": "0 / 8"
+        }
+      ],
+      "actions": [
+        {
+          "label": "Уровни",
+          "page": "path",
+          "target": "activity"
+        }
+      ],
+      "view": {
+        "type": "rope",
+        "emoji": "🚶",
+        "title": "Активность",
+        "done": 0,
+        "total": 8,
+        "current": "Прогулка 20 минут",
+        "maintenance": false,
+        "open": {
+          "label": "Уровни",
+          "page": "path",
+          "target": "activity"
+        }
+      }
+    }
+  ]
+}

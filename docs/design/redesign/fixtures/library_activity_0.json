@@ -1,0 +1,202 @@
+{
+  "page": "library",
+  "title": "Активность",
+  "hero": {
+    "type": "shelf",
+    "emoji": "🚶",
+    "title": "Активность",
+    "text": "Материалы к заданиям по активности",
+    "studied": 0,
+    "total": 4,
+    "hint": "Ещё 2 материала — и полка «Активность» дойдёт до половины"
+  },
+  "cards": [
+    {
+      "title": "Мои уровни",
+      "actions": [
+        {
+          "label": "Прогулка 20 минут",
+          "page": "library",
+          "target": "activity:level:3"
+        }
+      ],
+      "view": {
+        "type": "levels_row",
+        "items": [
+          {
+            "level": 1,
+            "title": "Прогулка 20 минут",
+            "difficulty": 1,
+            "state": "current",
+            "open": {
+              "label": "Прогулка 20 минут",
+              "page": "library",
+              "target": "activity:level:3"
+            }
+          },
+          {
+            "level": 2,
+            "title": "Прогулка 30 минут",
+            "difficulty": 1,
+            "state": "locked"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Тип материала",
+      "actions": [
+        {
+          "label": "Все",
+          "page": "library",
+          "target": "activity:0"
+        },
+        {
+          "label": "📝 Посты",
+          "page": "library",
+          "target": "activity:0:post"
+        },
+        {
+          "label": "🎧 Подкасты",
+          "page": "library",
+          "target": "activity:0:podcast"
+        }
+      ],
+      "view": {
+        "type": "filter",
+        "items": [
+          {
+            "label": "Все",
+            "count": 4,
+            "selected": true,
+            "open": {
+              "label": "Все",
+              "page": "library",
+              "target": "activity:0"
+            }
+          },
+          {
+            "label": "📝 Посты",
+            "count": 3,
+            "selected": false,
+            "open": {
+              "label": "📝 Посты",
+              "page": "library",
+              "target": "activity:0:post"
+            }
+          },
+          {
+            "label": "🎧 Подкасты",
+            "count": 1,
+            "selected": false,
+            "open": {
+              "label": "🎧 Подкасты",
+              "page": "library",
+              "target": "activity:0:podcast"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "📝 Еда до и после тренировки",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3111"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Еда до и после тренировки",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3111",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5OjcyIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.d6a840f337682ab573784aa8b97f1303f1a7bc999c6b538a4aafe01bc5af2cfe"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📝 Тренировки в жару",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3028"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Тренировки в жару",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3028",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5OjczIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.c00b08966a3be4dee8219fd8a46863e6e43e87833cffe8156e6b3926b3370ffd"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📝 «Закисление» мышц",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3236"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "«Закисление» мышц",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3236",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5Ojc0IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.b8e788403e78236ce072b054c40949e38cb33dad931962c566dc7e628507d5ba"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 40: массаж, растяжка, боль",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/ooagM1sLaRg"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Массаж, растяжка, боль",
+        "meta": "Подкаст",
+        "source": "YouTube · Спорт и торт · выпуск 40",
+        "url": "https://youtu.be/ooagM1sLaRg",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5Ojg0IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.551585b0143fb53274ac9471dd7967f9e457fc2bfca22268bbdefcd4365659b8"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "view": {
+        "type": "pager",
+        "shown": 4,
+        "total": 4
+      }
+    }
+  ]
+}

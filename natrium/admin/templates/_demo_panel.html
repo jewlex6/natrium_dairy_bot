@@ -1,0 +1,30 @@
+<section class="card block" id="demo">
+  <h2>Демо-панель</h2>
+  {% if demo_state %}
+  <div class="demo-state">
+    <h3>Состояние</h3>
+    <dl class="kv">
+      <dt>Сценарий</dt><dd>{% if demo_state.scenario %}{{ demo_state.scenario }}, подготовлен {{ demo_state.prepared_at|dt }}{% else %}не подготовлен{% endif %}</dd>
+      <dt>Программа</dt><dd>{% if demo_state.program_week %}неделя {{ demo_state.program_week }}, день {{ demo_state.program_day }}{% else %}чек-листов ещё не было{% endif %}</dd>
+      <dt>Открытый чек-лист</dt><dd>{% if demo_state.open_report_date %}за {{ demo_state.open_report_date.strftime("%d.%m.%Y") }}{% else %}нет{% endif %}</dd>
+      {% if demo_state.next_day_requested_at %}<dt>Следующий день</dt><dd>запрошен {{ demo_state.next_day_requested_at|dt }}, придёт при ближайшем тике</dd>{% endif %}
+      {% if demo_state.last_note %}<dt>Последняя заметка</dt><dd>{{ demo_state.last_note }}</dd>{% endif %}
+    </dl>
+  </div>
+  {% endif %}
+  {% if demo_actions %}
+  <div class="demo-actions">
+    {% for a in demo_actions %}
+    <div class="demo-action">
+      <form method="post" action="/users/{{ u.id }}/demo/{{ a.key }}"{% if a.confirm %} data-confirm="{{ a.confirm }}"{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" title="{{ a.description }}">{{ a.title }}</button>
+      </form>
+      {% if a.expect %}<p class="hint">{{ a.expect }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">Сценариев нет.</p>
+  {% endif %}
+</section>

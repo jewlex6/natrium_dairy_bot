@@ -1,0 +1,70 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 6,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 7,
+    "steps": 9,
+    "label": "Задания",
+    "title": "Твои первые задания",
+    "text": "По одному на направление. Раскрой задание и настрой под себя."
+  },
+  "cards": [
+    {
+      "title": "🥦 Овощи в 2 приёма пищи",
+      "text": "4 раза в неделю · Пн Вт Ср Чт",
+      "view": {
+        "type": "setup",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Овощи в 2 приёма пищи",
+        "level": 1,
+        "difficulty": 1,
+        "state": "done",
+        "summary": "4 раза в неделю · Пн Вт Ср Чт"
+      }
+    },
+    {
+      "title": "😴 Подъём в окне 2 часа",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "actions": [
+        {
+          "label": "Настроить задание",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJzdGFydDo5OjIwMjYtMTItMTVUMjA6MTU6NTMuMzE5NDI0KzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDkrMDA6MDAiXQ==.b669e0f6db3e2092b7ffb8122bcc24c4bf329d53b3ae2aa45ee0a47c8fc6f1de",
+          "primary": true
+        }
+      ],
+      "view": {
+        "type": "setup",
+        "emoji": "😴",
+        "direction": "Сон",
+        "title": "Подъём в окне 2 часа",
+        "level": 1,
+        "difficulty": 1,
+        "state": "open",
+        "open": {
+          "label": "Настроить задание",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJzdGFydDo5OjIwMjYtMTItMTVUMjA6MTU6NTMuMzE5NDI0KzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDkrMDA6MDAiXQ==.b669e0f6db3e2092b7ffb8122bcc24c4bf329d53b3ae2aa45ee0a47c8fc6f1de",
+          "primary": true
+        }
+      }
+    },
+    {
+      "title": "🚶 Прогулка 20 минут",
+      "text": "Прогулка 20 минут",
+      "view": {
+        "type": "setup",
+        "emoji": "🚶",
+        "direction": "Активность",
+        "title": "Прогулка 20 минут",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    }
+  ]
+}

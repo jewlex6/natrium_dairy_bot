@@ -1,0 +1,128 @@
+{
+  "page": "tasks",
+  "title": "Подъём в окне 2 часа",
+  "hero": {
+    "type": "task",
+    "emoji": "😴",
+    "title": "Подъём в окне 2 часа",
+    "direction": "Сон",
+    "level": 1,
+    "difficulty": 1,
+    "week_done": 0,
+    "week_total": 6
+  },
+  "cards": [
+    {
+      "title": "Задание",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "view": {
+        "type": "task_what",
+        "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+        "chips": [
+          "⏰ Окно 2 ч",
+          "✅ 6 в неделю",
+          "🌙 Отметка за ночь"
+        ],
+        "window": {
+          "from": "07:00",
+          "to": "09:00"
+        }
+      }
+    },
+    {
+      "title": "Зачем",
+      "text": "Постоянный подъём держит ритм всего дня.",
+      "view": {
+        "type": "why",
+        "text": "Постоянный подъём держит ритм всего дня."
+      }
+    },
+    {
+      "title": "Подготовка",
+      "text": "Поставить будильник на начало своего окна подъёма на все 7 дней.",
+      "actions": [
+        {
+          "label": "Сделано",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MiIsInByZXAtbGF0ZXI6MzoyOjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzg5KzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.817ed960f6af3182604114c81d0910fe3bd2aa4a9b3c2ba1e34d16f98036cf49"
+        }
+      ],
+      "view": {
+        "type": "prep",
+        "points": 20,
+        "title": "Подготовительный шаг",
+        "text": "Поставить будильник на начало своего окна подъёма на все 7 дней.",
+        "done": false,
+        "action": {
+          "label": "Сделано",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MiIsInByZXAtbGF0ZXI6MzoyOjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzg5KzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.817ed960f6af3182604114c81d0910fe3bd2aa4a9b3c2ba1e34d16f98036cf49"
+        }
+      }
+    },
+    {
+      "title": "Посмотреть",
+      "view": {
+        "type": "heading",
+        "text": "Посмотреть"
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 11: зачем спим, сколько надо, какие мы птицы",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/3Kxj6vn507U"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Зачем спим, сколько надо, какие мы птицы",
+        "meta": "Подкаст · уровень 1",
+        "source": "YouTube · Спорт и торт · выпуск 11",
+        "url": "https://youtu.be/3Kxj6vn507U",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MiIsInN0dWR5OjI3IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.71fcacd20b86019b29083048cf9c9e321eb89b21f1911dc9f8d7dcbfe9ce2338"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "Почитать глубже",
+      "view": {
+        "type": "heading",
+        "text": "Почитать глубже"
+      }
+    },
+    {
+      "title": "📖 Руководство челленджа: неделя 1, подъём",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Руководство челленджа: неделя 1, подъём",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка · уровень 1",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    },
+    {
+      "title": "🗂 Окно подъёма",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Окно подъёма",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка · уровень 1",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    }
+  ]
+}

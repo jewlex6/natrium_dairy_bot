@@ -1,0 +1,215 @@
+{
+  "page": "library",
+  "title": "Привычки",
+  "hero": {
+    "type": "shelf",
+    "emoji": "🧠",
+    "title": "Привычки",
+    "text": "Как привычки появляются, почему срываются и как вернуться",
+    "studied": 0,
+    "total": 6,
+    "hint": "Ещё 3 материала — и полка «Привычки» дойдёт до половины"
+  },
+  "cards": [
+    {
+      "title": "Тип материала",
+      "actions": [
+        {
+          "label": "Все",
+          "page": "library",
+          "target": "habits:0"
+        },
+        {
+          "label": "📝 Посты",
+          "page": "library",
+          "target": "habits:0:post"
+        },
+        {
+          "label": "🎧 Подкасты",
+          "page": "library",
+          "target": "habits:0:podcast"
+        },
+        {
+          "label": "🗂 Карточки",
+          "page": "library",
+          "target": "habits:0:card"
+        }
+      ],
+      "view": {
+        "type": "filter",
+        "items": [
+          {
+            "label": "Все",
+            "count": 6,
+            "selected": true,
+            "open": {
+              "label": "Все",
+              "page": "library",
+              "target": "habits:0"
+            }
+          },
+          {
+            "label": "📝 Посты",
+            "count": 1,
+            "selected": false,
+            "open": {
+              "label": "📝 Посты",
+              "page": "library",
+              "target": "habits:0:post"
+            }
+          },
+          {
+            "label": "🎧 Подкасты",
+            "count": 3,
+            "selected": false,
+            "open": {
+              "label": "🎧 Подкасты",
+              "page": "library",
+              "target": "habits:0:podcast"
+            }
+          },
+          {
+            "label": "🗂 Карточки",
+            "count": 2,
+            "selected": false,
+            "open": {
+              "label": "🗂 Карточки",
+              "page": "library",
+              "target": "habits:0:card"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 13: что такое привычки и как они формируются",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/VpTu1Eit7UQ"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Что такое привычки и как они формируются",
+        "meta": "Подкаст",
+        "source": "YouTube · Спорт и торт · выпуск 13",
+        "url": "https://youtu.be/VpTu1Eit7UQ",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiaGFiaXRzOjAiLCJzdHVkeTo4MCIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.e8b46b8099f9265c62163c9ea176a8815b180fe5457759aa26192b61fc7cd1d0"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 12: вредные привычки и как от них избавиться",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/zt7kD8sY4ZE"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Вредные привычки и как от них избавиться",
+        "meta": "Подкаст",
+        "source": "YouTube · Спорт и торт · выпуск 12",
+        "url": "https://youtu.be/zt7kD8sY4ZE",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiaGFiaXRzOjAiLCJzdHVkeTo4MiIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.3a8957a71a0f0925ca25b34dc48800a8e2c9d7bf135cefb279480e6059ff74e2"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 22: режим в отпуске, на каникулах и в праздники",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/xk5FjzDWues"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Режим в отпуске, на каникулах и в праздники",
+        "meta": "Подкаст",
+        "source": "YouTube · Спорт и торт · выпуск 22",
+        "url": "https://youtu.be/xk5FjzDWues",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiaGFiaXRzOjAiLCJzdHVkeTo4MyIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.0ac88573d3faf8e4fbc69671c5730f21372fec93008c0dc6daa529144eb6aeac"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📄 Lally et al., 2010 — как формируются привычки",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://doi.org/10.1002/ejsp.674"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Lally et al., 2010 — как формируются привычки",
+        "meta": "Пост",
+        "url": "https://doi.org/10.1002/ejsp.674",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwiaGFiaXRzOjAiLCJzdHVkeTo4NSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.8e2d76214c35fd309a8d03090e0959bb82c3b49757b9f94e7f056a5ef772d966"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🗂 Что делать после пропуска",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Что делать после пропуска",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    },
+    {
+      "title": "🗂 Как работает привычка",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Как работает привычка",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    },
+    {
+      "view": {
+        "type": "pager",
+        "shown": 6,
+        "total": 6
+      }
+    }
+  ]
+}

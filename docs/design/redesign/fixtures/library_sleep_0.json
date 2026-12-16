@@ -1,0 +1,49 @@
+{
+  "page": "library",
+  "title": "Сон",
+  "hero": {
+    "type": "shelf",
+    "emoji": "😴",
+    "title": "Сон",
+    "text": "Материалы к заданиям по сну",
+    "studied": 0,
+    "total": 0
+  },
+  "cards": [
+    {
+      "title": "Мои уровни",
+      "actions": [
+        {
+          "label": "Подъём в окне 2 часа",
+          "page": "library",
+          "target": "sleep:level:2"
+        }
+      ],
+      "view": {
+        "type": "levels_row",
+        "items": [
+          {
+            "level": 1,
+            "title": "Подъём в окне 2 часа",
+            "difficulty": 1,
+            "state": "current",
+            "open": {
+              "label": "Подъём в окне 2 часа",
+              "page": "library",
+              "target": "sleep:level:2"
+            }
+          },
+          {
+            "level": 2,
+            "title": "Сон 7+ часов",
+            "difficulty": 1,
+            "state": "locked"
+          }
+        ]
+      }
+    },
+    {
+      "text": "В этой теме пока нет материалов"
+    }
+  ]
+}

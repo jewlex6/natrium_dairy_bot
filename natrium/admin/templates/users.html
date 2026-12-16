@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Ученики · Натриум{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Ученики <span class="count">{{ total }}</span></h1>
+  <form method="get" action="/users" class="search" role="search">
+    <label for="student-query">Имя, @username или Telegram ID</label>
+    <input id="student-query" name="q" type="search" value="{{ q }}">
+    {% if access != "all" %}<input type="hidden" name="access" value="{{ access }}">{% endif %}
+    <button type="submit">Найти</button>
+  </form>
+</div>
+
+<nav class="tabs" aria-label="Фильтр по доступу">
+  {% for code, title in tabs %}
+  <a href="/users?{{ ('q=' ~ (q | urlencode) ~ '&') if q }}access={{ code }}"{% if code == access %} class="on" aria-current="page"{% endif %}>{{ title }}</a>
+  {% endfor %}
+</nav>
+
+{{ m.notices(notice, error) }}
+{{ m.access_explanation() }}
+
+{% if not rows %}
+  <p class="empty">{% if q %}Никого не нашли по запросу «{{ q }}».{% elif access != "all" %}В этой группе пока никого нет.{% else %}Пока никто не написал боту /start. Ученик появится здесь после первого входа.{% endif %}</p>
+{% else %}
+<table class="users" role="table" aria-label="Список учеников">
+  <thead role="rowgroup">
+    <tr role="row"><th scope="col" role="columnheader">Ученик</th><th scope="col" role="columnheader">Telegram ID</th><th scope="col" role="columnheader">Доступ</th><th scope="col" role="columnheader">Последняя отметка</th><th scope="col" role="columnheader">Неделя</th>{% if "access.write" in permissions %}<th scope="col" role="columnheader">Действие</th>{% endif %}</tr>
+  </thead>
+  <tbody role="rowgroup">
+  {% for row in rows %}
+    {% set u = row.user %}{% set st = row.status %}
+    <tr id="user-{{ u.id }}" role="row" class="{% if notice and notice.user_id == u.id %}highlight{% endif %}">
+      <td class="student-name" role="cell">
+        <a href="/users/{{ u.id }}"><strong>{{ u.display_name }}</strong></a>
+        {% if u.username %}<span class="muted">@{{ u.username }}</span>{% endif %}
+        {% if row.is_demo %}<span class="badge demo">демо</span>{% endif %}
+      </td>
+      <td class="telegram-id" role="cell">{{ m.mobile_label("Telegram ID") }}<code>{{ u.telegram_id }}</code></td>
+      <td role="cell">{{ m.mobile_label("Доступ") }}
+        {{ m.access_status(st, row.timezone) }}
+      </td>
+      <td role="cell">{{ m.mobile_label("Последняя отметка") }}{% if row.last_answer_at %}{{ row.last_answer_at | dt }}{% else %}<span class="muted">ещё не отмечал</span>{% endif %}</td>
+      <td role="cell">{{ m.mobile_label("Неделя") }}{{ row.week }}</td>
+      {% if "access.write" in permissions %}
+      <td class="user-action" role="cell">
+        <form method="post" action="/users/{{ u.id }}/access" class="grant" data-confirm="Изменить доступ ученика {{ u.display_name }} на {{ period_days }} дн.?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="request_key" value="{{ row.request_key }}">
+          <input type="hidden" name="q" value="{{ q }}">
+          <input type="hidden" name="access" value="{{ access }}">
+          <input type="hidden" name="page" value="{{ page }}">
+          <button type="submit">{{ m.access_action(st, period_days) }}</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{{ m.pager("/users", (("q=" ~ (q | urlencode)) if q else "") ~ ("&" if q and access != "all" else "") ~ (("access=" ~ access) if access != "all" else ""), page, pages) }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,131 @@
+{
+  "page": "tasks",
+  "title": "Овощи в 2 приёма пищи",
+  "hero": {
+    "type": "task",
+    "emoji": "🥦",
+    "title": "Овощи в 2 приёма пищи",
+    "direction": "Питание",
+    "level": 1,
+    "difficulty": 1,
+    "week_done": 1,
+    "week_total": 6
+  },
+  "cards": [
+    {
+      "title": "Задание",
+      "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+      "view": {
+        "type": "task_what",
+        "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+        "chips": [
+          "✅ 6 в неделю"
+        ]
+      }
+    },
+    {
+      "title": "Зачем",
+      "text": "Клетчатка и сытость. Начинаем с того, что добавить, а не убрать.",
+      "view": {
+        "type": "why",
+        "text": "Клетчатка и сытость. Начинаем с того, что добавить, а не убрать."
+      }
+    },
+    {
+      "title": "Подготовка",
+      "text": "Решить, в какие два приёма пищи добавить овощи, и купить их на 2–3 дня.",
+      "actions": [
+        {
+          "label": "Сделано",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MSIsInByZXAtbGF0ZXI6MzoxOjIwMjYtMTItMTVUMjA6MTU6NTkuMDI5NjgzKzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.a4e9f10b22ec49b49b38d26956aff2e2aad504b5e9210f0c116a9a9779c542f7"
+        }
+      ],
+      "view": {
+        "type": "prep",
+        "points": 20,
+        "title": "Подготовительный шаг",
+        "text": "Решить, в какие два приёма пищи добавить овощи, и купить их на 2–3 дня.",
+        "done": false,
+        "action": {
+          "label": "Сделано",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MSIsInByZXAtbGF0ZXI6MzoxOjIwMjYtMTItMTVUMjA6MTU6NTkuMDI5NjgzKzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiXQ==.a4e9f10b22ec49b49b38d26956aff2e2aad504b5e9210f0c116a9a9779c542f7"
+        }
+      }
+    },
+    {
+      "title": "Посмотреть",
+      "view": {
+        "type": "heading",
+        "text": "Посмотреть"
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 3: активность, вред ограничений, простой подход к питанию",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/aEkzZvVy9nM"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Активность, вред ограничений, простой подход к питанию",
+        "meta": "Подкаст · уровень 1",
+        "source": "YouTube · Спорт и торт · выпуск 3",
+        "url": "https://youtu.be/aEkzZvVy9nM",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MSIsInN0dWR5OjMiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.183175baa2d203ba224e57edaacd290700dd4d9af8d9fa11efc1a0d97f03ddc3"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "Почитать глубже",
+      "view": {
+        "type": "heading",
+        "text": "Почитать глубже"
+      }
+    },
+    {
+      "title": "📖 Руководство челленджа: неделя 1, 5 советов про овощи",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Руководство челленджа: неделя 1, 5 советов про овощи",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка · уровень 1",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    },
+    {
+      "title": "📝 Витамины в свежих и замороженных овощах",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3262"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Витамины в свежих и замороженных овощах",
+        "meta": "Пост · уровень 1",
+        "url": "https://t.me/natriumcf/3262",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJ0YXNrcyIsImNhcmQ6MSIsInN0dWR5OjIiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.3e99c29fba019db05e91fcb26155932f34aa7c811d6374b4910e3993f1a5b5ef"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    }
+  ]
+}

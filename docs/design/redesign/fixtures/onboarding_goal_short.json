@@ -1,0 +1,48 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 4,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 5,
+    "steps": 9,
+    "label": "Цель на недели",
+    "title": "Что ближе всего?",
+    "text": "Цель на ближайшие недели: маленький шаг, который можно удержать."
+  },
+  "cards": [
+    {
+      "title": "Цель на ближайшие недели",
+      "actions": [
+        {
+          "label": "Пропустить",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJza2lwOmdvYWxfc2hvcnQiLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjEyNTI5NyswMDowMCJd.1d7bb53c56bab28f47858fbc174b1d0f5b6945f27abd171a2d3fcfa89a7c6501"
+        }
+      ],
+      "field": {
+        "action": "WyJvbmJvYXJkaW5nIixudWxsLCJnb2FsX3Nob3J0IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xMjUyOTcrMDA6MDAiXQ==.1b4ccb26a3ed1f77cf9ac85bb32342b5e6aa607ceeec82173999657a2598f605",
+        "label": "Цель на ближайшие недели",
+        "type": "text",
+        "submit": "Сохранить"
+      },
+      "view": {
+        "type": "goal",
+        "style": "note",
+        "label": "На ближайшие недели",
+        "field": {
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJnb2FsX3Nob3J0IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xMjUyOTcrMDA6MDAiXQ==.1b4ccb26a3ed1f77cf9ac85bb32342b5e6aa607ceeec82173999657a2598f605",
+          "label": "Цель на ближайшие недели",
+          "type": "text",
+          "submit": "Сохранить"
+        },
+        "skip": {
+          "label": "Пропустить",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJza2lwOmdvYWxfc2hvcnQiLCIyMDI2LTEyLTE1VDIwOjE2OjAxLjEyNTI5NyswMDowMCJd.1d7bb53c56bab28f47858fbc174b1d0f5b6945f27abd171a2d3fcfa89a7c6501"
+        }
+      }
+    }
+  ]
+}

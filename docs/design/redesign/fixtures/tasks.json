@@ -1,0 +1,217 @@
+{
+  "page": "tasks",
+  "title": "Мои задания",
+  "subtitle": "Неделя 3",
+  "hero": {
+    "type": "title",
+    "title": "Мои задания",
+    "text": "Неделя 3"
+  },
+  "cards": [
+    {
+      "title": "Мини-челлендж",
+      "text": "Попробовать новый вид физической активности.",
+      "metrics": [
+        {
+          "label": "Статус",
+          "value": "Отметка в Telegram"
+        }
+      ],
+      "view": {
+        "type": "challenge",
+        "title": "Попробовать новый вид физической активности.",
+        "text": "Бонус вне основных заданий: отметить выполнение можно в Telegram.",
+        "points": 50,
+        "completed": false
+      }
+    },
+    {
+      "title": "Основные задания",
+      "view": {
+        "type": "heading",
+        "text": "Основные задания"
+      }
+    },
+    {
+      "title": "🥦 Закупка по списку",
+      "text": "Следующий уровень ждёт настройки",
+      "actions": [
+        {
+          "label": "Настроить задание",
+          "page": "tasks",
+          "target": "setup:4"
+        }
+      ],
+      "view": {
+        "type": "task",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Закупка по списку",
+        "level": 2,
+        "difficulty": 1,
+        "text": "Предыдущий уровень закреплён. Настрой задание: оно появится в чек-листе со следующей недели.",
+        "is_new": true,
+        "primary": {
+          "label": "Настроить задание",
+          "page": "tasks",
+          "target": "setup:4"
+        }
+      }
+    },
+    {
+      "title": "🥦 Овощи в 2 приёма пищи",
+      "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+      "metrics": [
+        {
+          "label": "Зачтено за неделю",
+          "value": "1 / 6"
+        },
+        {
+          "label": "Полная цель в неделю",
+          "value": "6"
+        }
+      ],
+      "actions": [
+        {
+          "label": "О задании",
+          "page": "tasks",
+          "target": "card:1"
+        },
+        {
+          "label": "Сделано",
+          "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjE6MjAyNi0xMi0xNVQyMDoxNTo1OS4wMjk2ODMrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.21d607c53385b40c6a00d341c64d857392fc69c3c02b1d2d54551d21a1aa0840"
+        }
+      ],
+      "view": {
+        "type": "task",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Овощи в 2 приёма пищи",
+        "level": 1,
+        "difficulty": 1,
+        "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+        "week_done": 1,
+        "week_total": 6,
+        "goal": "6 в неделю",
+        "prep": {
+          "state": "available",
+          "points": 20,
+          "action": {
+            "label": "Сделано",
+            "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjE6MjAyNi0xMi0xNVQyMDoxNTo1OS4wMjk2ODMrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.21d607c53385b40c6a00d341c64d857392fc69c3c02b1d2d54551d21a1aa0840"
+          },
+          "text": "Решить, в какие два приёма пищи добавить овощи, и купить их на 2–3 дня."
+        },
+        "about": {
+          "label": "О задании",
+          "page": "tasks",
+          "target": "card:1"
+        }
+      }
+    },
+    {
+      "title": "😴 Подъём в окне 2 часа",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "metrics": [
+        {
+          "label": "Зачтено за неделю",
+          "value": "0 / 6"
+        },
+        {
+          "label": "Полная цель в неделю",
+          "value": "6"
+        },
+        {
+          "label": "Недель до чек-пойнта",
+          "value": "2"
+        }
+      ],
+      "actions": [
+        {
+          "label": "О задании",
+          "page": "tasks",
+          "target": "card:2"
+        },
+        {
+          "label": "Сделано",
+          "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjI6MjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.3d1eb00821ee2a9b87570e4159c2dc5ebffab7bbc59a8c0d12681ecf45c6312d"
+        }
+      ],
+      "view": {
+        "type": "task",
+        "emoji": "😴",
+        "direction": "Сон",
+        "title": "Подъём в окне 2 часа",
+        "level": 1,
+        "difficulty": 1,
+        "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+        "week_done": 0,
+        "week_total": 6,
+        "goal": "6 в неделю",
+        "checkpoint_weeks": 2,
+        "prep": {
+          "state": "available",
+          "points": 20,
+          "action": {
+            "label": "Сделано",
+            "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjI6MjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.3d1eb00821ee2a9b87570e4159c2dc5ebffab7bbc59a8c0d12681ecf45c6312d"
+          },
+          "text": "Поставить будильник на начало своего окна подъёма на все 7 дней."
+        },
+        "about": {
+          "label": "О задании",
+          "page": "tasks",
+          "target": "card:2"
+        }
+      }
+    },
+    {
+      "title": "🚶 Прогулка 20 минут",
+      "text": "Прогулка 20 минут",
+      "metrics": [
+        {
+          "label": "Зачтено за неделю",
+          "value": "0 / 6"
+        },
+        {
+          "label": "Полная цель в неделю",
+          "value": "6"
+        },
+        {
+          "label": "Недель до чек-пойнта",
+          "value": "2"
+        }
+      ],
+      "actions": [
+        {
+          "label": "О задании",
+          "page": "tasks",
+          "target": "card:3"
+        }
+      ],
+      "view": {
+        "type": "task",
+        "emoji": "🚶",
+        "direction": "Активность",
+        "title": "Прогулка 20 минут",
+        "level": 1,
+        "difficulty": 1,
+        "text": "Прогулка 20 минут",
+        "week_done": 0,
+        "week_total": 6,
+        "goal": "6 в неделю",
+        "checkpoint_weeks": 2,
+        "prep": {
+          "state": "done",
+          "points": 20,
+          "text": "Выбрать маршрут прогулки."
+        },
+        "about": {
+          "label": "О задании",
+          "page": "tasks",
+          "target": "card:3"
+        }
+      }
+    }
+  ]
+}

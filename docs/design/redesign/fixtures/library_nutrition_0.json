@@ -1,0 +1,271 @@
+{
+  "page": "library",
+  "title": "Питание",
+  "hero": {
+    "type": "shelf",
+    "emoji": "🥦",
+    "title": "Питание",
+    "text": "Материалы к заданиям по питанию",
+    "studied": 2,
+    "total": 7,
+    "hint": "Ещё 2 материала — и полка «Питание» дойдёт до половины"
+  },
+  "cards": [
+    {
+      "title": "Мои уровни",
+      "actions": [
+        {
+          "label": "Овощи в 2 приёма пищи",
+          "page": "library",
+          "target": "nutrition:level:1"
+        }
+      ],
+      "view": {
+        "type": "levels_row",
+        "items": [
+          {
+            "level": 1,
+            "title": "Овощи в 2 приёма пищи",
+            "difficulty": 1,
+            "state": "current",
+            "open": {
+              "label": "Овощи в 2 приёма пищи",
+              "page": "library",
+              "target": "nutrition:level:1"
+            }
+          },
+          {
+            "level": 3,
+            "title": "Белок в каждом приёме пищи",
+            "difficulty": 2,
+            "state": "locked"
+          }
+        ]
+      }
+    },
+    {
+      "title": "Тип материала",
+      "actions": [
+        {
+          "label": "Все",
+          "page": "library",
+          "target": "nutrition:0"
+        },
+        {
+          "label": "📝 Посты",
+          "page": "library",
+          "target": "nutrition:0:post"
+        },
+        {
+          "label": "🎧 Подкасты",
+          "page": "library",
+          "target": "nutrition:0:podcast"
+        }
+      ],
+      "view": {
+        "type": "filter",
+        "items": [
+          {
+            "label": "Все",
+            "count": 7,
+            "selected": true,
+            "open": {
+              "label": "Все",
+              "page": "library",
+              "target": "nutrition:0"
+            }
+          },
+          {
+            "label": "📝 Посты",
+            "count": 6,
+            "selected": false,
+            "open": {
+              "label": "📝 Посты",
+              "page": "library",
+              "target": "nutrition:0:post"
+            }
+          },
+          {
+            "label": "🎧 Подкасты",
+            "count": 1,
+            "selected": false,
+            "open": {
+              "label": "🎧 Подкасты",
+              "page": "library",
+              "target": "nutrition:0:podcast"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "📝 Цельные продукты",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3077"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Цельные продукты",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3077",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3MCIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.6e47160770d35c2b92a2b81ca53551cb272d227e315d7fea734f50d7fa7314cb"
+        },
+        "ready": true,
+        "studied": true,
+        "is_new": false
+      }
+    },
+    {
+      "title": "📝 Регулярное питание",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3053"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Регулярное питание",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3053",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3MSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.8c8dbfe92cbe864959601d71f423a786316af9ce56eb348b5d598c7eb206ce28"
+        },
+        "ready": true,
+        "studied": true,
+        "is_new": false
+      }
+    },
+    {
+      "title": "📝 Дефицит витаминов",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3308"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Дефицит витаминов",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3308",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3NSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.63aac60aca406f5cf1cd2b58d30ad337fe9343577cf767b846fbfb8f28c77f59"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📝 Витамин D",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3331"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Витамин D",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3331",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3NiIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.6f701e2c2e7bd84fab800d491b6260dfb72231d0598ee6e6e81316210d5207fd"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📝 Омега-3",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3349"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Омега-3",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3349",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3NyIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.44547b3cd96140823ecf905199e77328e434b08d7b6b140c91cc684ef28c5e17"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📝 Разнообразие продуктов",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3092"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Разнообразие продуктов",
+        "meta": "Пост",
+        "url": "https://t.me/natriumcf/3092",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3OCIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.a3f2a3ea7e05ad223041bc25a3042277ac8d0a4b9f19e994b8b562bc8401a5d2"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 9: добавки, витамины, минералы",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/FAdnSw8Orwk"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Добавки, витамины, минералы",
+        "meta": "Подкаст",
+        "source": "YouTube · Спорт и торт · выпуск 9",
+        "url": "https://youtu.be/FAdnSw8Orwk",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo4MSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.af4ea1d16557e9aa83773f7e20500f465de4b4bc0cc86c9399dbd4995397ab4a"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "view": {
+        "type": "pager",
+        "shown": 7,
+        "total": 7
+      }
+    }
+  ]
+}

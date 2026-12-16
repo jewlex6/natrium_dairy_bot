@@ -1,0 +1,89 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 5,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 6,
+    "steps": 9,
+    "label": "Задания",
+    "title": "Твои первые задания",
+    "text": "По одному на направление. Раскрой задание и настрой под себя."
+  },
+  "cards": [
+    {
+      "title": "🥦 Овощи в 2 приёма пищи",
+      "text": "Овощи: порция размером с кулак в 2 приёмах пищи\n\nКлетчатка и сытость. Начинаем с того, что добавить, а не убрать.\n\nЧастота в неделю",
+      "metrics": [
+        {
+          "label": "Цель в неделю",
+          "value": "6"
+        }
+      ],
+      "actions": [
+        {
+          "label": "3",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuMjExNTU0KzAwOjAwOmZyZXF1ZW5jeTozIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDIrMDA6MDAiXQ==.d835a5fe6f575d213fc5bf00e7c16a99250872f2ec96e4b9fc830271035880e2"
+        },
+        {
+          "label": "4",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuMjExNTU0KzAwOjAwOmZyZXF1ZW5jeTo0IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDIrMDA6MDAiXQ==.9fdafbf5f553f2b75da9812e19990f107d868b3065908f1aa4bf5d99dcc2a22b"
+        },
+        {
+          "label": "5",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuMjExNTU0KzAwOjAwOmZyZXF1ZW5jeTo1IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDIrMDA6MDAiXQ==.ca338507e057003d0dfa832f0e40931be3a57c1902ffbfb7cfce23c12a15765c"
+        },
+        {
+          "label": "6",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuMjExNTU0KzAwOjAwOmZyZXF1ZW5jeTo2IiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDIrMDA6MDAiXQ==.f383f13edbf0da4397bc87ed7076e8f0eb8bbd1c33f1adc6c2e5dc210ff3aa27"
+        },
+        {
+          "label": "Уже делаю это",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCI1OjIwMjYtMTItMTVUMjA6MTY6MDEuMjExNTU0KzAwOjAwOmFscmVhZHk6Tm9uZSIsIjIwMjYtMTItMTVUMjA6MTY6MDEuMTU2MDQyKzAwOjAwIl0=.84100dfddcc16ed0e0ca76671385512e543915425426502251d435450de5f184",
+          "selected": false
+        }
+      ],
+      "view": {
+        "type": "setup",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Овощи в 2 приёма пищи",
+        "level": 1,
+        "difficulty": 1,
+        "state": "open",
+        "step": "frequency",
+        "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+        "target": 6
+      }
+    },
+    {
+      "title": "😴 Подъём в окне 2 часа",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "view": {
+        "type": "setup",
+        "emoji": "😴",
+        "direction": "Сон",
+        "title": "Подъём в окне 2 часа",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    },
+    {
+      "title": "🚶 Прогулка 20 минут",
+      "text": "Прогулка 20 минут",
+      "view": {
+        "type": "setup",
+        "emoji": "🚶",
+        "direction": "Активность",
+        "title": "Прогулка 20 минут",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    }
+  ]
+}

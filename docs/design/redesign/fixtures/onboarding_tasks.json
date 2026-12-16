@@ -1,0 +1,69 @@
+{
+  "page": "onboarding",
+  "title": "Настройка программы",
+  "progress": {
+    "current": 5,
+    "total": 8
+  },
+  "hero": {
+    "type": "onboarding",
+    "step": 6,
+    "steps": 9,
+    "label": "Задания",
+    "title": "Твои первые задания",
+    "text": "По одному на направление. Раскрой задание и настрой под себя."
+  },
+  "cards": [
+    {
+      "title": "🥦 Овощи в 2 приёма пищи",
+      "text": "Овощи: порция размером с кулак в 2 приёмах пищи",
+      "actions": [
+        {
+          "label": "Настроить задание",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJzdGFydDoxOjIwMjYtMTItMTVUMjA6MTU6NTMuMzE5NDI0KzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDErMDA6MDAiXQ==.ceac8490b1d3f1ba3d2b5ff75b8678d62158a4c5dd0e0b66577e65f661bbfce6",
+          "primary": true
+        }
+      ],
+      "view": {
+        "type": "setup",
+        "emoji": "🥦",
+        "direction": "Питание",
+        "title": "Овощи в 2 приёма пищи",
+        "level": 1,
+        "difficulty": 1,
+        "state": "open",
+        "open": {
+          "label": "Настроить задание",
+          "action": "WyJvbmJvYXJkaW5nIixudWxsLCJzdGFydDoxOjIwMjYtMTItMTVUMjA6MTU6NTMuMzE5NDI0KzAwOjAwIiwiMjAyNi0xMi0xNVQyMDoxNjowMS4xNTYwNDErMDA6MDAiXQ==.ceac8490b1d3f1ba3d2b5ff75b8678d62158a4c5dd0e0b66577e65f661bbfce6",
+          "primary": true
+        }
+      }
+    },
+    {
+      "title": "😴 Подъём в окне 2 часа",
+      "text": "Подъём в своём окне 2 часа, включая выходные (например, 7:00–9:00)",
+      "view": {
+        "type": "setup",
+        "emoji": "😴",
+        "direction": "Сон",
+        "title": "Подъём в окне 2 часа",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    },
+    {
+      "title": "🚶 Прогулка 20 минут",
+      "text": "Прогулка 20 минут",
+      "view": {
+        "type": "setup",
+        "emoji": "🚶",
+        "direction": "Активность",
+        "title": "Прогулка 20 минут",
+        "level": 1,
+        "difficulty": 1,
+        "state": "closed"
+      }
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+import { useMemo, type Ref } from 'react'
+import type { Card, Route, Screen, View } from './api'
+import { groupCards, heroOf, viewOf } from './contract'
+import { ViewContext, type ViewEnv } from './views/context'
+import { HeroBlock } from './views/heroes'
+import { LegacyCard } from './views/legacy'
+import { ChallengeView, ChecklistView, NextChecklistView, SectionsView } from './views/home'
+import { LadderView, RopeCurrent, RopeView, TransitionView } from './views/path'
+import { DonutsView, ExplainView, MedalView, PlatesView, PointsView } from './views/stats'
+import { FilterView, LevelsRowView, PagerView, TopicView } from './views/library'
+import { CouponsView, HeadingView, MaterialView, PrepView, TaskView, TaskWhatView, WhyView } from './views/tasks'
+import { FinishView, GoalView, ModeView, RemindersView, SetupView, TimeView, TimezoneView } from './views/settings'
+
+/** Компонент для известного типа `view`. */
+function CardView({ card, view }: { card: Card; view: View }) {
+  switch (view.type) {
+    case 'checklist': return <ChecklistView view={view} />
+    case 'next_checklist': return <NextChecklistView view={view} />
+    case 'sections': return <SectionsView view={view} />
+    case 'challenge': return <ChallengeView view={view} />
+    case 'task': return <TaskView view={view} />
+    case 'task_what': return <TaskWhatView view={view} />
+    case 'why': return <WhyView view={view} />
+    case 'prep': return <PrepView view={view} />
+    case 'material': return <MaterialView view={view} />
+    case 'heading': return <HeadingView view={view} />
+    case 'rope': return <RopeView view={view} />
+    case 'ladder': return <LadderView view={view} />
+    case 'transition': return <TransitionView view={view} />
+    case 'points': return <PointsView view={view} />
+    case 'plates': return <PlatesView view={view} />
+    case 'donuts': return <DonutsView view={view} />
+    case 'explain': return <ExplainView view={view} />
+    case 'medal': return <MedalView view={view} />
+    case 'topic': return <TopicView view={view} />
+    case 'levels_row': return <LevelsRowView view={view} />
+    case 'filter': return <FilterView view={view} />
+    case 'pager': return <PagerView view={view} />
+    case 'mode': return <ModeView view={view} card={card} />
+    case 'time': return <TimeView view={view} card={card} />
+    case 'timezone': return <TimezoneView view={view} card={card} />
+    case 'reminders': return <RemindersView view={view} card={card} />
+    case 'goal': return <GoalView view={view} card={card} />
+    case 'setup': return <SetupView view={view} card={card} />
+    case 'coupons': return <CouponsView view={view} card={card} />
+    case 'finish': return <FinishView view={view} />
+  }
+}
+
+/** Карточка по контракту: типизированный `view` либо прежняя универсальная карточка. */
+export function CardItem({ card }: { card: Card }) {
+  const view = viewOf(card)
+  return view ? <CardView card={card} view={view} /> : <LegacyCard card={card} />
+}
+
+export function ScreenContent({ screen, disabled, headingRef, studied, onNavigate, onAction, onExternal, onClose, onStudy }: {
+  screen: Screen
+  disabled: boolean
+  headingRef: Ref<HTMLHeadingElement>
+  studied: ReadonlySet<string>
+  onNavigate: (route: Route) => void
+  onAction: (action: string, value?: string) => void
+  onExternal: (url: string) => void
+  onClose: () => void
+  onStudy: (action: string) => void
+}) {
+  const env = useMemo<ViewEnv>(() => ({
+    disabled, page: screen.page, onAction, onNavigate, onExternal, onClose, onStudy, studied,
+  }), [disabled, screen.page, onAction, onNavigate, onExternal, onClose, onStudy, studied])
+  const groups = groupCards(screen.cards, screen.page === 'settings' ? ['rope', 'medal', 'goal'] : ['rope', 'medal'])
+  const hero = heroOf(screen)
+
+  return (
+    <ViewContext.Provider value={env}>
+      <HeroBlock hero={hero} screen={screen} headingRef={headingRef} />
+      <div className="content">
+        {screen.notice && <p className="notice" role="status">{screen.notice}</p>}
+        {screen.cards.length === 0 && !screen.notice && <p className="card empty">В этом разделе пока ничего нет.</p>}
+        {groups.map((group, index) => {
+          if (group.type === 'rope') {
+            const ropes = group.cards.map(card => viewOf(card)).filter((v): v is Extract<View, { type: 'rope' }> => v?.type === 'rope')
+            return (
+              <div key={index} className="stage">
+                <section className="ropes">{ropes.map((rope, i) => <RopeView key={i} view={rope} />)}</section>
+                <RopeCurrent ropes={ropes} />
+              </div>
+            )
+          }
+          if (group.type === 'medal') {
+            return (
+              <div key={index} className="medals">
+                {group.cards.map((card, i) => <CardItem key={i} card={card} />)}
+              </div>
+            )
+          }
+          if (group.type === 'goal') {
+            return (
+              <section key={index} className="setg">
+                <div className="k"><i aria-hidden="true">🏁</i>Цели</div>
+                {group.cards.map((card, i) => {
+                  const view = viewOf(card)
+                  return view?.type === 'goal' ? <GoalView key={i} view={view} card={card} bare /> : null
+                })}
+              </section>
+            )
+          }
+          return <CardItem key={index} card={group.cards[0]} />
+        })}
+      </div>
+    </ViewContext.Provider>
+  )
+}
