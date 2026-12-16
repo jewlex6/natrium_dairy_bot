@@ -13,11 +13,11 @@
 
 ```bash
 # 1. Сервер (из корня репозитория)
-.venv/bin/python -m tools.fake_telegram.server --port 8081 [--state-dir DIR]
+.venv/bin/python -m tools.fake_telegram.server --port 8081
 
-# 2. Бот против него (база — отдельная, не рабочая!)
-TELEGRAM_API_BASE=http://127.0.0.1:8081 BOT_TOKEN=123:fake \
-  DATABASE_URL=postgresql+asyncpg://natrium:natrium@localhost:5442/natrium_fake_smoke natrium-bot
+# 2. Укажите DATABASE_URL отдельной тестовой базы и примените миграции.
+natrium migrate --seed
+TELEGRAM_API_BASE=http://127.0.0.1:8081 BOT_TOKEN=123:fake natrium-bot
 ```
 
 `--state-dir` — куда складывать картинки из `sendPhoto` (по умолчанию временный каталог, путь пишется в лог
@@ -29,13 +29,17 @@ TELEGRAM_API_BASE=http://127.0.0.1:8081 BOT_TOKEN=123:fake \
 
 ```bash
 .venv/bin/python -m tools.fake_telegram.client text 777 /start --first-name Аня
-.venv/bin/python -m tools.fake_telegram.client wait 777 "Добро пожаловать" --timeout 20
+.venv/bin/python -m tools.fake_telegram.client wait 777 "Доступ к программе пока не открыт" --timeout 20
 .venv/bin/python -m tools.fake_telegram.client chat 777              # [--since N] [--all] [--json]
-.venv/bin/python -m tools.fake_telegram.client press 777 --button "Сделано"
-.venv/bin/python -m tools.fake_telegram.client press 777 --message-id 5 --data "task:done:3"
 .venv/bin/python -m tools.fake_telegram.client log [--since N]
 .venv/bin/python -m tools.fake_telegram.client reset
 ```
+
+Для 0021 сначала проверьте ответ до выдачи доступа и адрес кнопки «Проверить доступ».
+Fake Telegram сохраняет `web_app` в сообщении и не запускает WebView. Для теста чек-листа подготовьте
+отдельный профиль с доступом и завершённым онбордингом, затем отправьте `/checklist` и нажмите
+актуальную кнопку с `callback_data` из чата. Для сквозного онбординга используйте отдельную
+проверку Mini App с синтетическим SDK или запуск в Telegram на тестовом боте.
 
 ## Клиент (Python)
 
@@ -45,9 +49,9 @@ from tools.fake_telegram.client import FakeTelegramClient
 c = FakeTelegramClient("http://127.0.0.1:8081")
 cur = c.cursor(777)                       # позиция чата: ждать только новое
 c.send_text(777, "/start")
-m = c.wait_for(777, "Добро пожаловать", timeout=20, since=cur)   # опрос раз в 0.5 с
+m = c.wait_for(777, "Доступ к программе пока не открыт", timeout=20, since=cur)   # опрос раз в 0.5 с
 print(m["text"], m["buttons"], m["found_after"])                  # found_after — секунды ожидания
-c.press(777, button_text=m["buttons"][0][0]["text"])
+print(m["buttons"][0][0].get("web_app"))
 ```
 
 `wait_for` принимает подстроку (ищет в тексте/подписи и в тексте кнопок) или функцию от dict сообщения.
