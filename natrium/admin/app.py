@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from natrium.admin import demo, routes_ai_usage, routes_catalog, routes_students
+from natrium.admin import demo, routes_catalog, routes_students
 from natrium.admin.common import (
     BASE_DIR,
     DB,
@@ -146,7 +146,6 @@ def create_app(
             for permission, path in (
                 (admin_svc.Permission.STUDENTS_READ, "/users"),
                 (admin_svc.Permission.CATALOG_READ, "/catalog"),
-                (admin_svc.Permission.AI_USAGE_READ, "/ai-usage"),
             ):
                 if permission in permissions:
                     return RedirectResponse(path, status_code=303)
@@ -217,7 +216,6 @@ def create_app(
 
     app.include_router(routes_students.router)
     app.include_router(routes_catalog.router)
-    app.include_router(routes_ai_usage.router)
     if settings.demo_mode:  # демо-слот этапа 06 подключается только при DEMO_MODE
         app.include_router(demo.router)
 

@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% import "_catalog_macros.html" as c %}
 {% block title %}Челленджи · Натриум{% endblock %}
 {% block content %}
-<h1>Мини-челленджи <span class="muted">{{ rows | length }}</span></h1>
+<div class="catalog-page" data-catalog-list>
+{{ c.hero("Мини-челленджи", count=rows | length) }}
 {% if not rows %}
 <p class="empty">Челленджей пока нет.</p>
 {% else %}
+{{ c.search("Быстрый поиск") }}
 <div class="scroll">
 <table class="plain stackable">
   <thead><tr><th>Неделя</th><th>Текст</th></tr></thead>
@@ -16,4 +19,5 @@
 </table>
 </div>
 {% endif %}
+</div>
 {% endblock %}

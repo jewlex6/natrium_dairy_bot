@@ -1,59 +1,147 @@
 {% extends "base.html" %}
+{% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
 {% block title %}Уровни · Натриум{% endblock %}
 {% block content %}
-<h1>Уровни <span class="muted">{{ rows | length }}</span></h1>
+<div class="catalog-page catalog-levels" data-catalog-list>
+{% set selected = directions | selectattr("code", "equalto", direction) | first | default(none) %}
+{% if not selected %}
+{{ c.hero("Уровни", compact=true) }}
+<p class="empty">Направления пока не добавлены.</p>
+{% else %}
+{{ c.hero(selected.emoji ~ " " ~ selected.title, count=rows | length, subtitle="Вне программы" if removed else none, compact=true) }}
+<nav class="catalog-direction-switch" aria-label="Направления">
+  {% for d in directions %}
+  <a href="/catalog/levels?direction={{ d.code }}&amp;readiness={{ readiness }}{% if removed %}&amp;removed=1{% endif %}"{% if d.code == direction %} aria-current="page"{% endif %}><span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}</a>
+  {% endfor %}
+</nav>
+{% if activity_notice == "deleted" %}
+<p class="alert ok" role="status">{{ notice }} <a class="catalog-restore-notice-link" href="/catalog/levels?direction={{ direction }}&amp;removed=1">Перейти к восстановлению</a> в разделе «Вне программы».</p>
+{{ m.notices(none, error) }}
+{% else %}{{ m.notices(notice, error) }}{% endif %}
+{% if removed %}<a class="catalog-removed-link" href="/catalog/levels?direction={{ direction }}&amp;readiness={{ readiness }}">← Вернуться к программе · {{ selected.title }}</a>{% endif %}
+<div class="catalog-level-tools">
 <form method="get" action="/catalog/levels" class="filters">
-  <label>Направление
-    <select name="direction">
-      <option value="">все</option>
-      {% for d in directions %}<option value="{{ d.code }}"{% if d.code == direction %} selected{% endif %}>{{ d.emoji }} {{ d.title }}</option>{% endfor %}
-    </select>
-  </label>
-  <label>Готовность
+  <input type="hidden" name="direction" value="{{ direction }}">
+  {% if removed %}<input type="hidden" name="removed" value="1">{% endif %}
+  <label>Готовность материалов
     <select name="readiness">
       {% for code, title in tabs %}<option value="{{ code }}"{% if code == readiness %} selected{% endif %}>{{ title }}</option>{% endfor %}
     </select>
   </label>
-  <button type="submit">Показать</button>
+  <button type="submit" class="secondary">Показать</button>
 </form>
-{{ m.notices(none, error) }}
-{% if not rows %}
-<p class="empty">Уровней по такому фильтру нет.</p>
-{% else %}
-<div class="scroll">
-<table class="plain stackable">
-  <thead><tr><th>Направление</th><th>№</th><th>Уровень</th><th>Материалы</th><th>Назначения</th><th>Порядок</th></tr></thead>
-  <tbody>
-  {% for r in rows %}{% set l = r.level %}
-    <tr id="level-{{ l.id }}" class="{{ 'highlight' if moved == l.id }}">
-      <td data-label="Направление">{{ r.direction_title }}</td>
-      <td data-label="№">{{ l.position }}</td>
-      <td data-label="Уровень"><a href="/catalog/levels/{{ l.id }}">{{ l.title }}</a> <span class="muted">{{ 'основной' if l.tier == 'main' else 'продвинутый' }} · сложность {{ l.difficulty }}</span>
-        {% if r.alternative_title %}<br><span class="muted">На выбор также «{{ r.alternative_title }}»</span>{% endif %}
-      </td>
-      <td data-label="Материалы">{{ r.ready_items }} готово{% if r.preparing_items %}, <span class="badge warn">{{ r.preparing_items }} готовится</span>{% endif %}</td>
-      <td data-label="Назначения">{{ r.active_assignments }} активных · {{ r.total_assignments }} всего</td>
-      <td data-label="Порядок">
-        {% for flag, delta, arrow, label in ((r.can_move_up, -1, "↑", "Выше"), (r.can_move_down, 1, "↓", "Ниже")) %}
-        {% if flag %}
-        <form method="post" action="/catalog/levels/{{ l.id }}/move" class="inline-form" data-confirm="Переставить уровень «{{ l.title }}»: {{ label | lower }}?">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="target_position" value="{{ l.position + delta }}">
-          <input type="hidden" name="expected_position" value="{{ l.position }}">
-          <input type="hidden" name="direction" value="{{ direction }}">
-          <input type="hidden" name="readiness" value="{{ readiness }}">
-          <button type="submit" class="secondary" aria-label="{{ label }}" title="{{ label }}">{{ arrow }}</button>
-        </form>
-        {% endif %}
-        {% endfor %}
-        {% if not r.can_move_up and not r.can_move_down %}<span class="muted" title="Порядок можно менять только у уровней, которые ещё никому не назначены">—</span>{% endif %}
-      </td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-<p class="muted">Порядок меняется только у уровней, которые ещё никому не назначены, и только внутри основных или продвинутых.</p>
+{% if rows %}
+{{ c.search("Быстрый поиск", compact=true) }}
 {% endif %}
+</div>
+{% if not removed and readiness != "all" and active_count > 1 and "catalog.write" in permissions %}
+<a class="hint catalog-order-reset" href="/catalog/levels?direction={{ direction }}&amp;readiness=all">Показать все уровни, чтобы изменить порядок</a>
+{% endif %}
+{% if not removed and active_count == 1 and "catalog.write" in permissions %}
+<p class="hint" id="catalog-last-level-hint">Чтобы удалить последний уровень, сначала добавьте новый или восстановите один из снятых.</p>
+{% endif %}
+{% set can_reorder = not removed and "catalog.write" in permissions and readiness == "all" and rows | length > 1 %}
+{% if can_reorder %}<p class="hint" data-order-status role="status" hidden></p>{% endif %}
+{% if rows %}
+<div class="catalog-level-list" data-catalog-results{% if can_reorder %} data-level-reorder data-direction="{{ direction }}" data-csrf="{{ csrf_token }}"{% endif %}>
+  {% for r in rows %}{% set l = r.level %}
+  <div class="catalog-level-row{% if not removed and "catalog.write" in permissions %} catalog-level-row-actions{% endif %}" data-catalog-entry data-level-id="{{ l.id }}" data-level-title="{{ l.title }}" data-level-position="{{ l.position }}">
+  <details id="level-{{ l.id }}" class="catalog-level{% if not l.is_active %} catalog-level-archived{% endif %}{% if created is defined and created == l.id %} highlight{% endif %}">
+    <summary><span class="catalog-level-number">{{ l.position }}</span><strong>{{ l.title }}</strong><span class="catalog-chevron" aria-hidden="true"></span></summary>
+    <div class="catalog-level-body">
+      {% if not l.is_active %}<p class="alert">Снят с программы. Новые назначения не выдаются.</p>{% endif %}
+      <div class="catalog-level-toolbar">
+      <div class="catalog-level-facts">
+        {{ c.difficulty_tag(l.difficulty, difficulties) }}
+        <span>{{ "Ежедневно" if l.cadence == "daily" else "Еженедельно" }}</span>
+      </div>
+      {% if not removed %}
+      <a class="catalog-action" href="/catalog/levels/{{ l.id }}?direction={{ direction }}">{{ "Редактировать" if "catalog.write" in permissions else "Параметры уровня" }}</a>
+      {% elif l.key in retired_keys %}
+      <span class="muted">Снят системой · восстановление недоступно</span>
+      {% elif "catalog.write" in permissions %}
+      <form method="post" action="/catalog/levels/{{ l.id }}/restore">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="direction" value="{{ direction }}">
+        <input type="hidden" name="updated_at" value="{{ stamps[l.id] }}">
+        <input type="hidden" name="readiness" value="{{ readiness }}">
+        <button type="submit" class="secondary">Восстановить</button>
+      </form>
+      {% endif %}
+      </div>
+      <div class="catalog-level-overview">
+        <section><h3>Задание</h3><p>{{ l.task_text }}</p>{% if r.alternative_title %}<p class="muted">Альтернатива: {{ r.alternative_title }}</p>{% endif %}</section>
+        <section><h3>Условия</h3><p>Цель: {{ l.target_per_week }} из 7 в неделю{% if l.target_choices %} (на выбор: {{ l.target_choices | join(", ") }}){% endif %}</p>
+        {% if l.min_start_per_week %}<p>Минимум для старта: {{ l.min_start_per_week }}</p>{% endif %}
+        {% if l.plan_b_target_per_week %}<p>Цель плана Б: {{ l.plan_b_target_per_week }}</p>{% endif %}
+        <p>{{ "Отчёт за прошлую ночь" if l.report_scope == "night" else "Отчёт за день" }}</p></section>
+      </div>
+      {% set materials = materials_by_level.get(l.id, []) %}
+      <details class="catalog-materials">
+        <summary>
+          <strong>Материалы</strong>
+          <span class="muted catalog-material-count">{% if not r.ready_items and not r.preparing_items %}Материалы не добавлены{% else %}{{ r.ready_items }} готово{% if r.preparing_items %} · {{ r.preparing_items }} готовится{% endif %}{% endif %}</span>
+          <span class="catalog-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="catalog-material-body">
+          {% if l.materials_text %}<p class="catalog-material-note">{{ l.materials_text }}</p>{% endif %}
+          {% if materials %}
+          <ol class="catalog-material-list">
+            {% for item in materials %}
+            <li>
+              <a class="catalog-material-title" href="/catalog/content/{{ item.id }}">{{ item.title }}</a>
+              <div class="catalog-material-meta">
+                <span>{{ source_title.get(item.source_type, item.source_type) }}</span>
+                <span>{{ role_title.get(item.role, item.role) }}</span>
+                <span class="badge {{ 'active' if item.status == 'ready' else 'warn' }}">{{ 'Готов' if item.status == 'ready' else 'Готовится' }}</span>
+              </div>
+              {% if item.body and item.body | trim %}<p>{{ item.body | trim | truncate(300, true, '…', 0) }}</p>{% endif %}
+            </li>
+            {% endfor %}
+          </ol>
+          {% else %}<p class="muted">Карточки материалов пока не добавлены.</p>{% endif %}
+          {% if not removed and "catalog.write" in permissions %}<a href="/catalog/content/new?level={{ l.id }}">+ Добавить материал</a>{% endif %}
+        </div>
+      </details>
+      {% if "students.read" in permissions %}
+      {% set students = students_by_level.get(l.id, []) %}
+      <details class="catalog-students">
+        <summary><strong>Ученики <span class="muted">({{ students | length }})</span></strong><span class="catalog-chevron" aria-hidden="true"></span></summary>
+        {% if students %}
+        <ul>{% for student in students %}
+          <li><a href="/users/{{ student.id }}">{{ student.display_name }}{% if student.username and (student.first_name or student.last_name) %} <span class="muted">@{{ student.username }}</span>{% endif %}</a></li>
+        {% endfor %}</ul>
+        {% else %}<p class="muted">Пока нет учеников с активным назначением этого уровня.</p>{% endif %}
+      </details>
+      {% endif %}
+    </div>
+  </details>
+  {% if not removed and "catalog.write" in permissions %}
+  <form class="catalog-level-delete" data-level-delete method="post" action="/catalog/levels/{{ l.id }}/delete"
+        data-confirm="Удалить уровень {{ l.position }} «{{ l.title }}»? Он исчезнет из программы для новых назначений. Текущие задания и история сохранятся. Восстановить уровень можно в разделе «Вне программы»."
+        data-confirm-submit="Удалить" data-confirm-field="confirmed">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="direction" value="{{ direction }}">
+        <input type="hidden" name="updated_at" value="{{ stamps[l.id] }}">
+        <input type="hidden" name="readiness" value="{{ readiness }}">
+    <button type="submit" title="{{ 'Нельзя удалить последний активный уровень направления.' if active_count == 1 else 'Удалить уровень ' ~ l.position ~ ' «' ~ l.title ~ '»' }}" aria-label="Удалить уровень {{ l.position }} «{{ l.title }}»"{% if active_count == 1 %} disabled aria-describedby="catalog-last-level-hint"{% endif %}>
+      {{ c.trash_icon() }}
+    </button>
+  </form>
+  {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">{{ "В этом направлении нет снятых уровней." if removed and removed_count == 0 else "Уровней по такому фильтру нет." }}</p>
+{% endif %}
+{% if not removed and removed_count > 0 %}
+<a class="catalog-removed-link" href="/catalog/levels?direction={{ direction }}&amp;removed=1">Вне программы ({{ removed_count }})</a>
+{% endif %}
+{% if not removed and "catalog.write" in permissions %}
+<a class="catalog-action catalog-add" href="/catalog/levels/new?direction={{ direction }}">+ Добавить уровень</a>
+{% endif %}
+{% endif %}
+</div>
 {% endblock %}

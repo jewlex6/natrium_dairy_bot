@@ -1,14 +1,18 @@
 {% extends "base.html" %}
+{% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
 {% block title %}Челлендж {{ ch.position }} · Натриум{% endblock %}
 {% block content %}
+<div class="catalog-page catalog-editor">
 <p class="crumbs"><a href="/catalog/challenges">← Челленджи</a></p>
-<h1>Челлендж недели {{ ch.position }}</h1>
+{{ c.hero("Челлендж недели " ~ ch.position) }}
 {{ m.notices(notice, error) }}
-<form method="post" action="/catalog/challenges/{{ ch.id }}" class="card edit stack">
+<form method="post" action="/catalog/challenges/{{ ch.id }}" class="card edit stack" data-catalog-editor{% if errors or error %} data-catalog-unsaved{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">
+  {{ c.editor_status() }}
   {{ m.field("text", "Текст", values, errors, "textarea", 4, "Номер недели не меняется: на него завязаны отметки учеников") }}
-  <button type="submit">Сохранить</button>
+  {{ c.save_panel() }}
 </form>
+</div>
 {% endblock %}

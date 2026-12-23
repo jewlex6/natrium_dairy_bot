@@ -18,6 +18,7 @@ from natrium.models import (
     DirectionWeek,
     Level,
     TelegramUser,
+    Trainer,
     UserProfile,
 )
 from natrium.services.access import AccessStatus, GrantResult, access_status_columns, grant_access
@@ -43,6 +44,8 @@ class StudentRow:
     last_answer_at: datetime | None  # последняя отметка ученика (answered_by = 'user')
     week: int  # display_week — неделя из шапки бота
     timezone: str | None = None
+    trainer_username: str | None = None
+    is_trainer: bool = False  # сам подключён к боту как тренер
 
     @property
     def is_demo(self) -> bool:
@@ -117,13 +120,23 @@ async def list_students(
     )).all()
     user_ids = [row[0].id for row in found]
     last_answers = await last_user_answers(session, user_ids)
+    trainer_ids = {row[0].trainer_id for row in found if row[0].trainer_id is not None}
+    trainers = dict((await session.execute(
+        select(Trainer.id, Trainer.username).where(Trainer.id.in_(trainer_ids))
+    )).all()) if trainer_ids else {}
+    trainer_telegram_ids = set((await session.scalars(
+        select(Trainer.telegram_id).where(Trainer.telegram_id.in_([row[0].telegram_id for row in found]))
+    )).all()) if found else set()
     rows = []
     for user, active_now, last_end, timezone in found:
         if last_end is None:
             status = AccessStatus("none", None)
         else:
             status = AccessStatus("active" if active_now else "expired", last_end)
-        rows.append(StudentRow(user, status, last_answers.get(user.id), await display_week(session, user.id), timezone))
+        rows.append(StudentRow(
+            user, status, last_answers.get(user.id), await display_week(session, user.id), timezone,
+            trainers.get(user.trainer_id), user.telegram_id in trainer_telegram_ids,
+        ))
     return StudentList(rows, total, page, pages, page_size, q, access)
 
 

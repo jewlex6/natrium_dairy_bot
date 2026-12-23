@@ -1,7 +1,7 @@
 <section class="card block" id="demo">
   <h2>Демо-панель</h2>
   {% if demo_state %}
-  <div class="demo-state">
+  <section class="demo-state" aria-label="Состояние демо">
     <h3>Состояние</h3>
     <dl class="kv">
       <dt>Сценарий</dt><dd>{% if demo_state.scenario %}{{ demo_state.scenario }}, подготовлен {{ demo_state.prepared_at|dt }}{% else %}не подготовлен{% endif %}</dd>
@@ -10,7 +10,7 @@
       {% if demo_state.next_day_requested_at %}<dt>Следующий день</dt><dd>запрошен {{ demo_state.next_day_requested_at|dt }}, придёт при ближайшем тике</dd>{% endif %}
       {% if demo_state.last_note %}<dt>Последняя заметка</dt><dd>{{ demo_state.last_note }}</dd>{% endif %}
     </dl>
-  </div>
+  </section>
   {% endif %}
   {% if demo_actions %}
   <div class="demo-actions">

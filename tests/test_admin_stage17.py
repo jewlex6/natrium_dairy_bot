@@ -1,6 +1,4 @@
 from asyncio import gather
-from datetime import timedelta
-from decimal import Decimal
 
 import httpx
 import pytest
@@ -8,7 +6,6 @@ from sqlalchemy import func, select, update
 
 from natrium.admin.app import create_app
 from natrium.models import AccessPeriod, AdminAiCall, AdminAuditEvent, AdminUser, BotText, ContentItem, DiaryAnalysisUsage
-from natrium.services.admin_queries import ai_usage_report
 from natrium.services.admin_students import grant_student_access
 from natrium.services.admins import create_admin
 from natrium.services.delete_data import request_deletion, resolve_deletion
@@ -33,7 +30,6 @@ async def stage17(session_factory, settings, clock):
     settings = settings.model_copy(update={
         "admin_login_max_failures": 2,
         "admin_login_window_seconds": 60,
-        "admin_ai_daily_budget_usd": Decimal("1.25"),
         "demo_mode": True,
     })
     app = create_app(settings=settings, session_factory=session_factory, clock=clock)
@@ -75,7 +71,7 @@ async def test_login_limit_by_peer_and_account_and_secure_cookies(stage17, clock
     assert response.status_code == 303
     assert {"secure", "httponly", "samesite=lax"} <= {part.strip().lower() for part in cookie.split(";")}
     clock.advance(hours=12)
-    assert (await client.get("/ai-usage")).status_code == 303
+    assert (await client.get("/users")).status_code == 303
     assert (await client.post("/logout", data={"csrf_token": "expired"})).status_code == 401
 
 
@@ -93,7 +89,6 @@ async def test_parallel_failed_logins_share_limit_across_connections(stage17):
     ("future_role", set()),
     ("support", {"students"}),
     ("catalog_editor", {"catalog"}),
-    ("ai_observer", {"ai"}),
 ])
 async def test_permissions_for_existing_session(stage17, session_factory, role, allowed):
     _, client, _, students = stage17
@@ -104,15 +99,15 @@ async def test_permissions_for_existing_session(stage17, session_factory, role, 
     await set_role(session_factory, role)
     for permission, path in [
         ("students", "/users"), ("students", f"/users/{students[0]}"), ("students", "/surveys"),
-        ("catalog", "/catalog/levels"), ("catalog", "/catalog/texts/test.audit"), ("ai", "/ai-usage"),
+        ("catalog", "/catalog/levels"), ("catalog", "/catalog/texts/test.audit"),
     ]:
         assert (await client.get(path)).status_code == (200 if permission in allowed else 403), path
     for student in students:
         for path in (f"/users/{student}/access", f"/users/{student}/demo-flag", f"/users/{student}/demo/next_day"):
             response = await client.post(path, data={"csrf_token": token, "request_key": "synthetic-key-0001"})
             assert response.status_code == 403
-    catalog_write = await client.post("/catalog/levels/999999/move", data={"csrf_token": token})
-    assert catalog_write.status_code == (404 if "catalog" in allowed else 403)
+    catalog_write = await client.post("/catalog/levels/1", data={"csrf_token": token})
+    assert catalog_write.status_code == (422 if "catalog" in allowed else 403)
     async with session_factory() as session:
         assert await session.scalar(select(func.count()).select_from(AdminAuditEvent)) == 0
         assert await session.scalar(select(func.count()).select_from(AccessPeriod)) == 0
@@ -163,40 +158,12 @@ async def test_access_audit_rolls_back_and_deletion_keeps_only_technical_data(st
     assert "Синтетический профиль" in (await client.get(f"/users/{another}")).text
 
 
-async def test_ai_usage_separates_attempts_successes_and_known_cost(stage17, session_factory, clock):
+async def test_ai_usage_section_is_gone_and_student_diary_stays_private(stage17):
     _, client, _, (student, _) = stage17
-    day = clock.now().date()
-    async with session_factory() as session:
-        session.add_all([
-            DiaryAnalysisUsage(user_id=student, day=day, count=5),
-            DiaryAnalysisUsage(user_id=student, day=day - timedelta(days=1), count=99),
-            AdminAiCall(day=day, kind="recognition", state="succeeded", model="synthetic-a", cost_usd=Decimal("0.25")),
-            AdminAiCall(day=day, kind="transcription", state="failed", model="synthetic-b", cost_usd=Decimal("1")),
-            AdminAiCall(day=day, kind="transcription", state="failed", model="synthetic-b"),
-        ])
-        await session.commit()
-        report = await ai_usage_report(session, day, Decimal("1.25"))
-        assert (report.attempts, report.successes, report.known_cost, report.unpriced_calls) == (5, 1, Decimal("1.25"), 1)
-        assert [(row.kind, row.state, row.model, row.calls, row.priced_calls) for row in report.rows] == [
-            ("recognition", "succeeded", "synthetic-a", 1, 1),
-            ("transcription", "failed", "synthetic-b", 2, 1),
-        ]
-        assert report.budget_reached
-        historical = await ai_usage_report(session, day - timedelta(days=1), Decimal("1.25"))
-        assert historical.attempts == 99 and historical.successes is None and historical.known_cost is None
-        assert not historical.budget_reached
-
     assert (await sign_in(client)).status_code == 303
-    page = await client.get("/ai-usage")
-    assert page.status_code == 200 and "Подтверждённые расходы достигли суточного бюджета" in page.text
-    assert '<a href="/ai-usage" aria-current="page">Использование AI</a>' in page.text
-    assert 'role="table" aria-label="Вызовы AI"' in page.text
-    assert '<span class="mobile-label" aria-hidden="true">Модель</span>synthetic-b' in page.text
-    assert "synthetic-b" in page.text and "91001" not in page.text
-    quota_only = (await client.get("/ai-usage", params={"day": day - timedelta(days=1)})).text
-    assert "нет данных" in quota_only and "За эту дату доступны только данные квоты." in quota_only
-    assert 'aria-label="Вызовы AI"' not in quota_only
-    for path in (f"/users/{student}/diary", f"/users/{student}/nutrition", f"/api/diary/entries?user_id={student}"):
+    assert "Использование AI" not in (await client.get("/users")).text
+    for path in ("/ai-usage", f"/users/{student}/diary", f"/users/{student}/nutrition",
+                 f"/api/diary/entries?user_id={student}"):
         assert (await client.get(path)).status_code == 404
 
 

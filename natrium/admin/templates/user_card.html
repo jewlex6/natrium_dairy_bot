@@ -2,16 +2,17 @@
 {% import "_macros.html" as m %}
 {% block title %}{{ u.display_name }} · Натриум{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/users">← Ученики</a></p>
+<div class="students-page student-card-page">
+<p class="crumbs"><a href="/users{% if list_query %}?{{ list_query }}{% endif %}">← Ученики</a></p>
 {{ m.notices(notice, error) }}
 
-<header class="card block">
-  <h1>{{ u.display_name }}
+<header class="card block student-profile">
+  <div class="students-profile-heading">{{ m.student_avatar(u.display_name) }}<div><h1>{{ u.display_name }}
     {% if u.username %}<span class="muted">@{{ u.username }}</span>{% endif %}
     {% if u.is_demo %}<span class="badge demo">демо</span>{% endif %}
-  </h1>
+  </h1><p>{{ m.access_status(c.access, access_timezone) }}</p></div></div>
   <dl class="kv">
-    <div><dt>Telegram ID</dt><dd><code>{{ u.telegram_id }}</code></dd></div>
+    <div><dt>Telegram ID</dt><dd><code>{{ u.telegram_id }}</code> <button type="button" class="secondary students-copy" data-copy-id="{{ u.telegram_id }}" hidden>Копировать</button><span class="students-copy-status" role="status"></span></dd></div>
     <div><dt>Регистрация</dt><dd>{{ u.created_at | dt }}</dd></div>
     {% if c.profile %}
     <div><dt>Часовой пояс</dt><dd>{{ c.profile.timezone }}</dd></div>
@@ -24,18 +25,60 @@
         data-confirm="{{ 'Снять пометку «демо» с ученика?' if u.is_demo else 'Пометить ученика как демо?' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="value" value="{{ 0 if u.is_demo else 1 }}">
+    {{ m.list_context(q, access, page) }}
     <button type="submit" class="secondary">{{ 'Снять пометку «демо»' if u.is_demo else 'Пометить как демо' }}</button>
   </form>
   {% endif %}
 </header>
 
+<nav class="students-section-nav" aria-label="Разделы карточки">
+  {% for anchor, title in [('summary','Сводка'),('access','Доступ'),('trainer','Тренер'),('assignments','Задания'),('weeks','Недели'),('checklists','Чек-листы'),('points','Очки'),('surveys','Опросы')] %}
+  <a href="#{{ anchor }}">{{ title }}</a>
+  {% endfor %}
+  {% if show_demo_panel %}<a href="#demo">Демо</a>{% endif %}
+</nav>
 <section class="card block" id="summary">
   <h2>Сводка</h2>
+  <div class="students-progress">
+    <div class="students-progress-heading">
+      <div><span>Программа</span><h3>{{ 'Этапы завершены' if c.week > 18 else c.stage_title }}</h3></div>
+      <strong>Неделя {{ c.week }}</strong>
+    </div>
+    <svg class="students-barbell" viewBox="0 0 360 86" aria-hidden="true">
+      <rect x="10" y="39" width="340" height="8" rx="4" fill="#e2d8da"/>
+      {% for n, title, start, end in stages %}
+      {% set state = 'done' if c.week > end else ('current' if c.week >= start else 'future') %}
+      <g class="students-plate {{ state }}">
+        <rect x="{{ 76 - n * 12 }}" y="{{ 7 + n * 3 }}" width="10" height="{{ 72 - n * 6 }}" rx="4"/>
+        <rect x="{{ 274 + n * 12 }}" y="{{ 7 + n * 3 }}" width="10" height="{{ 72 - n * 6 }}" rx="4"/>
+      </g>
+      {% endfor %}
+      <path d="M150 41H210" stroke="#a88d95" stroke-width="2" stroke-dasharray="4 5"/>
+    </svg>
+    <div class="students-stage-list">
+      {% for n, title, start, end in stages %}
+      {% set state = 'done' if c.week > end else ('current' if c.week >= start else 'future') %}
+      <details class="students-stage {{ state }}"{% if state == 'current' %} open{% endif %}>
+        <summary><span>{{ n }}</span><strong>{{ title }}</strong><small>{{ 'Пройден' if state == 'done' else ('Текущий' if state == 'current' else 'Впереди') }}</small></summary>
+        <p>Недели {{ start }}–{{ end }}{% if state == 'current' %} · сейчас {{ c.week }}{% endif %}</p>
+        {% set stage_weeks = c.weekly_results | selectattr('week', 'ge', start) | selectattr('week', 'le', end) | list %}
+        {% if stage_weeks %}
+          <a href="#week-{{ stage_weeks[0].week }}">Неделя {{ stage_weeks[0].week }} ↓</a>
+        {% elif state == 'done' and c.week - end < 52 and weeks <= c.week - end %}
+          <a href="/users/{{ u.id }}?weeks={{ [c.week - start + 1, 52] | min }}&cl_page={{ cl_page }}{% if list_query %}&{{ list_query }}{% endif %}#weeks">Показать историю ↓</a>
+        {% endif %}
+        {% if surveys | selectattr('survey.stage', 'equalto', n) | list %}
+          <a href="#survey-stage-{{ n }}">Опрос ↓</a>
+        {% endif %}
+      </details>
+      {% endfor %}
+    </div>
+  </div>
   <dl class="kv">
-    <div><dt>Программа</dt><dd>неделя {{ c.week }} · этап {{ c.stage }} «{{ c.stage_title }}»</dd></div>
+    <div><dt>Программа</dt><dd>неделя {{ c.week }} · {% if c.week > 18 %}этап 5 завершён{% else %}этап {{ c.stage }} «{{ c.stage_title }}»{% endif %}</dd></div>
     <div><dt>Последняя отметка</dt><dd>{% if c.last_answer_at %}{{ c.last_answer_at | dt }}{% else %}ещё не отмечал{% endif %}</dd></div>
     <div><dt>Серия</dt><dd>{{ c.stats.streak }} дн. · лучшая {{ c.stats.best_streak }} · заморозок {{ c.stats.freezes }}</dd></div>
-    <div><dt>Очки</dt><dd>{{ c.points_total }} · статус «{{ c.stats.status_title }}»</dd></div>
+    <div><dt>Доступно очков</dt><dd><span data-points-value>{{ c.points_total }}</span> · статус «<span data-points-status>{{ c.stats.status_title }}</span>»</dd></div>
   </dl>
   <div class="scroll">
   <table class="plain windows">
@@ -74,6 +117,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="request_key" value="{{ request_key }}">
     <input type="hidden" name="return_to" value="card">
+    {{ m.list_context(q, access, page) }}
     <button type="submit">{{ m.access_action(c.access, period_days) }}</button>
   </form>
   {% endif %}
@@ -97,6 +141,29 @@
     </tbody>
   </table>
   </div>
+  {% endif %}
+</section>
+
+<section class="card block" id="trainer">
+  <h2>Тренер</h2>
+  {% if trainer %}
+  <p><strong>@{{ trainer.username }}</strong> ·
+    {% if trainer.blocked_at %}заблокировал бота{% elif trainer.telegram_id %}диалог с ботом есть{% else %}ещё не писал боту, уведомления придут после первого сообщения{% endif %}</p>
+  <p class="muted">Ожидающих уведомлений об этом ученике: {{ trainer_pending }}</p>
+  {% else %}
+  <p class="empty">Тренер не назначен.</p>
+  {% endif %}
+  {% if "access.write" in permissions %}
+  <form method="post" action="/users/{{ u.id }}/trainer" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ m.list_context(q, access, page) }}
+    <label>@username тренера
+      <input name="username" type="text" list="known-trainers" value="{{ '@' ~ trainer.username if trainer else '' }}" autocomplete="off" maxlength="64">
+    </label>
+    <datalist id="known-trainers">{% for name in known_trainers %}<option value="@{{ name }}"></option>{% endfor %}</datalist>
+    <button type="submit">Сохранить</button>
+    {% if trainer %}<button type="submit" class="secondary" name="remove" value="1">Снять тренера</button>{% endif %}
+  </form>
   {% endif %}
 </section>
 
@@ -151,7 +218,7 @@
     </thead>
     <tbody role="rowgroup">
     {% for w in c.weekly_results %}
-      <tr role="row">
+      <tr id="week-{{ w.week }}" role="row">
         <th scope="row" role="rowheader">{{ m.mobile_label("Неделя") }}{{ w.week }}{% if w.current %} <span class="badge active">идёт</span>{% endif %}</th>
         {% for cell in w.cells %}
         {% set direction = c.week_directions[loop.index0] %}
@@ -186,7 +253,7 @@
     {% endfor %}
     </tbody>
   </table>
-  {% if weeks < 52 %}<p><a href="/users/{{ u.id }}?weeks={{ [weeks * 2, 52] | min }}&cl_page={{ cl_page }}#weeks">Показать больше недель</a></p>{% endif %}
+  {% if weeks < 52 %}<p><a href="/users/{{ u.id }}?weeks={{ [weeks * 2, 52] | min }}&cl_page={{ cl_page }}{% if list_query %}&{{ list_query }}{% endif %}#weeks">Показать больше недель</a></p>{% endif %}
   {% endif %}
 </section>
 
@@ -210,18 +277,31 @@
     </ul>
   </article>
   {% endfor %}
-  {{ m.pager("/users/" ~ u.id, "weeks=" ~ weeks, cl_page, cl_pages, "cl_page") }}
+  {{ m.pager("/users/" ~ u.id, "weeks=" ~ weeks ~ ("&" ~ list_query if list_query else ""), cl_page, cl_pages, "cl_page", "#checklists") }}
   {% endif %}
 </section>
 
 <section class="card block" id="points">
   <h2>Очки и достижения</h2>
+  {% if show_demo_panel %}
+  <form method="post" action="/users/{{ u.id }}/demo/points" class="students-points" data-points-url="/users/{{ u.id }}/demo/points">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="demo-points">Очки ученика</label>
+    <div class="students-points-row">
+      <input id="demo-points" type="number" name="points" value="{{ c.points_total }}" min="0" max="{{ demo_max_points }}" step="1"
+             inputmode="numeric" autocomplete="off" required aria-describedby="demo-points-hint">
+      <button type="submit">Сохранить</button>
+    </div>
+    <p>Статус «<span data-points-status>{{ c.stats.status_title }}</span>» · заработано всего <span data-points-earned>{{ c.stats.points }}</span></p>
+    <p class="hint" id="demo-points-hint">Нажмите на число, впишите своё и нажмите Enter. Статус пересчитается, покупка заморозок его не снижает.</p>
+  </form>
+  {% endif %}
   {% if not c.points_recent %}
   <p class="empty">Очков пока нет.</p>
   {% else %}
   <ul class="plainlist">
     {% for p in c.points_recent %}
-    <li><strong>+{{ p.points }}</strong> {{ point_reason.get(p.reason, p.reason) }}{% if p.report_date %} <span class="muted">· {{ p.report_date.strftime("%d.%m.%Y") }}</span>{% endif %}</li>
+    <li><strong>{{ "%+d"|format(p.points) }}</strong> {{ point_reason.get(p.reason, p.reason) }}{% if p.report_date %} <span class="muted">· {{ p.report_date.strftime("%d.%m.%Y") }}</span>{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -241,17 +321,16 @@
   <p class="empty">Опрос не проходил.</p>
   {% else %}
   {% for s in surveys %}
-  <article>
-    <h3>Этап {{ s.survey.stage }} <span class="muted">· {{ 'пройден' if s.survey.status == 'completed' else 'не завершён' }}</span></h3>
-    {% if s.answers %}
+  <article id="survey-stage-{{ s.survey.stage }}">
+    <h3>Этап {{ s.survey.stage }} <span class="muted">· {% if s.survey.status == 'completed' %}пройден{% else %}не завершён · ответов {{ s.answered }} из {{ question_total }}{% endif %}</span></h3>
     <dl class="kv wide">
-      {% for q, a in s.answers %}<div><dt>{{ q }}</dt><dd>{{ a }}</dd></div>{% endfor %}
+      {% for question, a in s.answers %}<div><dt>{{ question }}</dt><dd>{% if a is none %}<span class="muted">не ответил(а)</span>{% else %}{{ a }}{% endif %}</dd></div>{% endfor %}
     </dl>
-    {% else %}<p class="empty">Ответов пока нет.</p>{% endif %}
   </article>
   {% endfor %}
   {% endif %}
 </section>
 
 {% if show_demo_panel %}{% include "_demo_panel.html" %}{% endif %}
+</div>
 {% endblock %}

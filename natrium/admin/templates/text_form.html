@@ -1,17 +1,20 @@
 {% extends "base.html" %}
+{% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
 {% block title %}{{ t.key }} · Шаблон · Натриум{% endblock %}
 {% block content %}
+<div class="catalog-page catalog-editor">
 <p class="crumbs"><a href="/catalog/texts">← Шаблоны сообщений</a></p>
-<h1><code>{{ t.key }}</code></h1>
-<p class="muted">{{ t.description }}</p>
+{{ c.hero(t.key, subtitle=t.description, code_title=true) }}
 {{ m.notices(notice, error) }}
-<form method="post" action="/catalog/texts/{{ t.key }}" class="card edit stack">
+<form method="post" action="/catalog/texts/{{ t.key }}" class="card edit stack" data-catalog-editor{% if errors or error %} data-catalog-unsaved{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">
+  {{ c.editor_status() }}
   {% set ph = [] %}{% for p in placeholders %}{% set _ = ph.append("{" ~ p ~ "}") %}{% endfor %}
   {{ m.field("body", "Текст", values, errors, "textarea", 10,
      "HTML Telegram: b, i, u, s, a href, code, pre, blockquote. Подстановки: " ~ (ph | join(", ") if ph else "нет")) }}
-  <button type="submit">Сохранить</button>
+  {{ c.save_panel() }}
 </form>
+</div>
 {% endblock %}

@@ -1,9 +1,9 @@
-{% macro pager(path, query, page, pages, param="page") %}
+{% macro pager(path, query, page, pages, param="page", anchor="") %}
 {% if pages > 1 %}
 <nav class="pager" aria-label="Страницы">
-  {% if page > 1 %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page - 1 }}">← Назад</a>{% endif %}
+  {% if page > 1 %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page - 1 }}{{ anchor }}">← Назад</a>{% endif %}
   <span>Страница {{ page }} из {{ pages }}</span>
-  {% if page < pages %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page + 1 }}">Дальше →</a>{% endif %}
+  {% if page < pages %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page + 1 }}{{ anchor }}">Дальше →</a>{% endif %}
 </nav>
 {% endif %}
 {% endmacro %}
@@ -13,10 +13,15 @@
 {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
 {% endmacro %}
 
+{% macro access_badge(status) -%}
+{% if status.state == "active" %}<span class="badge active">активен</span>
+{%- elif status.state == "expired" %}<span class="badge expired">истёк</span>
+{%- else %}<span class="badge none">не выдан</span>{% endif %}
+{%- endmacro %}
+
 {% macro access_status(status, timezone) %}
-{% if status.state == "active" %}<span class="badge active">активен</span> до {{ status.ends_at | access_time(timezone) }}
-{% elif status.state == "expired" %}<span class="badge expired">истёк</span> {{ status.ends_at | access_time(timezone) }}
-{% else %}<span class="badge none">не выдан</span>{% endif %}
+{{ access_badge(status) }}{% if status.state == "active" %} до {{ status.ends_at | access_time(timezone) }}
+{% elif status.state == "expired" %} {{ status.ends_at | access_time(timezone) }}{% endif %}
 {% endmacro %}
 
 {% macro access_action(status, days) %}
@@ -51,3 +56,13 @@
   {% if errors.get(name) %}<span class="field-error" role="alert">{{ errors[name] }}</span>{% endif %}
 </label>
 {% endmacro %}
+
+{% macro student_avatar(name) -%}
+{% set parts = name.lstrip('@').split() %}
+<span class="students-avatar" aria-hidden="true">{{ (parts[0][:1] ~ (parts[-1][:1] if parts | length > 1 else '')) | upper if parts else '?' }}</span>
+{%- endmacro %}
+{% macro list_context(q, access, page) -%}
+<input type="hidden" name="q" value="{{ q }}">
+<input type="hidden" name="access" value="{{ access }}">
+<input type="hidden" name="page" value="{{ page }}">
+{%- endmacro %}

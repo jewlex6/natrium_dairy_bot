@@ -20,7 +20,7 @@ def create_command(settings, monkeypatch):
     return ["create-admin", "--username", "synthetic-operator", "--password-env", PASSWORD_VAR]
 
 
-@pytest.mark.parametrize("role", [None, "admin", "support", "catalog_editor", "ai_observer"])
+@pytest.mark.parametrize("role", [None, "admin", "support", "catalog_editor"])
 async def test_create_admin_cli_persists_selected_role(create_command, session_factory, role):
     flags = ["--role", role] if role is not None else []
     assert await asyncio.to_thread(cli.main, [*create_command, *flags]) == 0

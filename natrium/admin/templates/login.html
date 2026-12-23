@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Вход · Натриум{% endblock %}
 {% block content %}
-<section class="card narrow">
+<section class="login-layout">
+  <div class="login-art"><h2>Натриум</h2><p>Управление программой привычек</p></div>
+  <div class="login-form">
   <h1>Вход</h1>
   {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/login" class="stack">
@@ -11,5 +13,6 @@
     <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">Войти</button>
   </form>
+  </div>
 </section>
 {% endblock %}

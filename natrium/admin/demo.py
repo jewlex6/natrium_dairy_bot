@@ -23,8 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from natrium.admin.common import DB, DemoOperator, PageNotFound, check_csrf, get_clock, page_context, templates
 from natrium.config import Settings
 from natrium.models import TelegramUser
-from natrium.services.demo import SCENARIOS, DemoError, request_next_day
+from natrium.services.demo import (
+    MAX_POINTS, SCENARIOS, DemoError, open_food_diary, parse_points, request_next_day, set_points,
+)
 from natrium.services.demo.state import panel_state
+from natrium.services.rewards import rewards_overview
 
 ActionFn = Callable[[AsyncSession, TelegramUser, datetime, Settings], Awaitable[str]]
 
@@ -47,7 +50,7 @@ async def _next_day(session: AsyncSession, user: TelegramUser, now: datetime, se
 
 
 def sync_actions() -> dict[str, DemoAction]:
-    """Приводит DEMO_ACTIONS в соответствие с реестром сценариев (сценарии, затем «Следующий день»)."""
+    """Приводит DEMO_ACTIONS в соответствие с реестром сценариев (сценарии, затем «Следующий день» и открытие дневника)."""
     fresh: dict[str, DemoAction] = {}
     for key, sc in SCENARIOS.items():
         fresh[key] = DemoAction(
@@ -58,6 +61,14 @@ def sync_actions() -> dict[str, DemoAction]:
         "Закрывает текущий день по обычным правилам и выдаёт следующий чек-лист при ближайшем тике (до 30 с).",
         _next_day, expect="Текущий день закроется (итог, правка сообщения без кнопок), придёт чек-лист следующего дня; "
                           "в конце недели — итог недели.")
+    fresh["food_diary"] = DemoAction(
+        "food_diary", "Открыть пищевой дневник",
+        "Переводит ученика на уровень «Пищевой дневник» без сброса данных; изменение действует сразу.",
+        open_food_diary,
+        confirm="Перевести ученика на уровень «Пищевой дневник»? Текущее задание по питанию закроется, "
+                "остальной прогресс сохранится.",
+        expect="Придёт сообщение «Открылся дневник питания» с меню; строка питания в открытом чек-листе станет "
+               "строкой дневника.")
     DEMO_ACTIONS.clear()
     DEMO_ACTIONS.update(fresh)
     return DEMO_ACTIONS
@@ -65,7 +76,8 @@ def sync_actions() -> dict[str, DemoAction]:
 
 async def panel_context(session: AsyncSession, user: TelegramUser, now: datetime) -> dict:
     """Данные демо-панели для шаблона: список действий и состояние ученика."""
-    return {"demo_actions": list(sync_actions().values()), "demo_state": await panel_state(session, user.id, now)}
+    return {"demo_actions": list(sync_actions().values()), "demo_state": await panel_state(session, user.id, now),
+            "demo_max_points": MAX_POINTS}
 
 
 def demo_available(settings: Settings, user: TelegramUser) -> bool:
@@ -93,6 +105,30 @@ async def demo_page(request: Request, user: DemoStudent, session: DB, admin: Dem
         request, "demo.html", page_context(admin, user=user, actions=ctx["demo_actions"], demo_state=ctx["demo_state"],
                                            notice=None),
     )
+
+
+@router.get("/points")
+async def demo_points(user: DemoStudent, session: DB, admin: DemoOperator) -> dict[str, int | str]:
+    """Текущие очки: открытая карточка ученика обновляет показатель без перезагрузки."""
+    overview = await rewards_overview(session, user.id)
+    await session.commit()  # строка наград создаётся при первом обращении
+    return {"points": overview.available_points, "earned": overview.points, "status": overview.status_title}
+
+
+@router.post("/points")
+async def demo_set_points(
+    request: Request, user: DemoStudent, session: DB, admin: DemoOperator,
+    points: Annotated[str, Form()] = "", csrf_token: Annotated[str, Form()] = "",
+):
+    check_csrf(admin.csrf_token, csrf_token)
+    user_id = user.id
+    try:
+        await set_points(session, user, parse_points(points), get_clock(request).now(), request.app.state.settings)
+    except DemoError as exc:
+        await session.rollback()
+        return RedirectResponse(f"/users/{user_id}?demo_done={quote(str(exc))}", status_code=303)
+    await session.commit()
+    return RedirectResponse(f"/users/{user_id}#points", status_code=303)
 
 
 @router.post("/{action}")

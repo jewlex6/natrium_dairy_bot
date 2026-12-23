@@ -71,7 +71,6 @@ StudentsReader = Annotated[admin_svc.SessionContext, Depends(require_permission(
 AccessWriter = Annotated[admin_svc.SessionContext, Depends(require_permission(admin_svc.Permission.ACCESS_WRITE))]
 CatalogReader = Annotated[admin_svc.SessionContext, Depends(require_permission(admin_svc.Permission.CATALOG_READ))]
 CatalogWriter = Annotated[admin_svc.SessionContext, Depends(require_permission(admin_svc.Permission.CATALOG_WRITE))]
-AiUsageReader = Annotated[admin_svc.SessionContext, Depends(require_permission(admin_svc.Permission.AI_USAGE_READ))]
 DemoOperator = Annotated[admin_svc.SessionContext, Depends(require_permission(admin_svc.Permission.DEMO))]
 
 

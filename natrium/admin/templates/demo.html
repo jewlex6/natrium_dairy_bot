@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Демо · {{ user.display_name }} · Натриум{% endblock %}
 {% block content %}
-<p><a href="/users/{{ user.id }}">← К карточке ученика</a></p>
+<p class="crumbs"><a href="/users/{{ user.id }}">← К карточке ученика</a></p>
 {% set u = user %}{% set demo_actions = actions %}
 <h1>Демо: {{ user.display_name }}</h1>
 {% include "_demo_panel.html" %}

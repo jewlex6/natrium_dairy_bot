@@ -1,14 +1,15 @@
 """Админка, фаза B: страницы и формы по HTTP (ученики, карточка, каталог, опросы, доступ без входа, экранирование)."""
 
+import asyncio
 import re
 from datetime import time, timedelta
+from html.parser import HTMLParser
 
 import httpx
 import pytest
 from sqlalchemy import func, select, update
 
 from natrium.admin.app import create_app
-from natrium.bot.menu_screens import build_tasks
 from natrium.models import (
     AccessPeriod,
     BotText,
@@ -19,11 +20,12 @@ from natrium.models import (
     SurveyAnswer,
     TelegramUser,
 )
+from natrium.services import assignments as asg
 from natrium.services.admins import create_admin
 from natrium.services.schedule import MORNING
 from natrium.services.texts import text
-from tests.factories import slot_of
-from tests.test_admin_catalog import TEXT_FIELDS, assignment_of, form, get_level
+from tests.factories import create_user, slot_of
+from tests.test_admin_catalog import TEXT_FIELDS, assignment_of, form, get_level, miniapp_task
 from tests.test_progression import START, play, setup
 
 PASSWORD = "correct horse battery"
@@ -61,9 +63,78 @@ async def count(session_factory, model) -> int:
 
 
 async def level_form_data(client, level: Level, csrf: str, **over) -> dict[str, str]:
-    page = await client.get(f"/catalog/levels/{level.id}")
+    page = await client.get(f"/catalog/levels/{level.id}?direction={level.direction_code}")
     assert page.status_code == 200
-    return {**form(level, **over), "csrf_token": csrf, "updated_at": STAMP_RE.search(page.text).group(1)}
+    return {**form(level, **over), "csrf_token": csrf, "direction": level.direction_code,
+            "updated_at": STAMP_RE.search(page.text).group(1)}
+
+
+async def new_level_form_data(client, csrf: str, direction: str, **over) -> dict[str, str]:
+    page = await client.get(f"/catalog/levels/new?direction={direction}")
+    assert page.status_code == 200
+    key = KEY_RE.search(page.text)
+    assert key
+    data = {
+        "csrf_token": csrf, "direction": direction, "request_key": key.group(1),
+        "title": "Новый уровень QA", "task_text": "Описание задачи", "checklist_template": "Новая строка",
+        "why_text": "Причина", "plan_b_text": "План Б", "materials_text": "", "prep_step_text": "",
+        "target_per_week": "4", "min_start_per_week": "", "plan_b_target_per_week": "",
+        "target_choices": "", "difficulty": "2", "cadence": "daily", "report_scope": "day",
+    }
+    data.update(over)
+    return data
+
+
+class LevelFormValues(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.values: dict[str, str] = {}
+        self.select_name: str | None = None
+        self.select_default: str | None = None
+        self.option_rows: dict[str, list[dict[str, str | bool]]] = {}
+        self.current_option: dict[str, str | bool] | None = None
+        self.textarea_name: str | None = None
+        self.textarea: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "input" and attrs.get("name"):
+            self.values[attrs["name"]] = attrs.get("value", "")
+        elif tag == "select" and attrs.get("name"):
+            self.select_name = attrs["name"]
+            self.select_default = None
+        elif tag == "option" and self.select_name:
+            value = attrs.get("value", "")
+            if self.select_default is None or "selected" in attrs:
+                self.select_default = value
+            self.current_option = {
+                "value": value,
+                "title": attrs.get("data-difficulty-title", ""),
+                "selected": "selected" in attrs,
+                "text": "",
+            }
+        elif tag == "textarea" and attrs.get("name"):
+            self.textarea_name = attrs["name"]
+            self.textarea = []
+
+    def handle_data(self, data):
+        if self.textarea_name:
+            self.textarea.append(data)
+        if self.current_option is not None:
+            self.current_option["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag == "option" and self.current_option is not None and self.select_name:
+            self.option_rows.setdefault(self.select_name, []).append(self.current_option)
+            self.current_option = None
+        elif tag == "select" and self.select_name:
+            if self.select_default is not None:
+                self.values[self.select_name] = self.select_default
+            self.select_name = None
+            self.select_default = None
+        elif tag == "textarea" and self.textarea_name:
+            self.values[self.textarea_name] = "".join(self.textarea)
+            self.textarea_name = None
 
 
 # --- 3. выдача и продление из карточки ---------------------------------------------------------------------------
@@ -232,7 +303,7 @@ async def test_level_edit_over_http_reaches_next_checklist_and_tasks(world, clie
     day2 = await world.checklist(uid, START + timedelta(days=1))
     assert "Овощи по-новому" in next(x.text for x in await world.lines(day2.id) if x.direction_code == "nutrition")
     async with session_factory() as s:
-        body, _ = await build_tasks(s, uid, world.clock.now(), world.settings)
+        body = await miniapp_task(s, uid, "nutrition", world.clock.now())
     assert "Новое задание по овощам" in body and "Овощи 2.0" in body
 
 
@@ -296,23 +367,147 @@ async def test_level_form_edits_difficulty_over_http(world, client):
     await setup(world, None)
     csrf = await login(client)
     level = await get_level(world, "nutrition.protein")
-    assert level.difficulty == 2
-    page = (await client.get(f"/catalog/levels/{level.id}")).text
-    assert '<select name="difficulty">' in page and '<option value="2" selected>2 · Рабочий вес</option>' in page
-    assert '<option value="5">5 · Нереально</option>' in page
+    assert level.difficulty == 1
+    page = (await client.get(f"/catalog/levels/{level.id}?direction=nutrition")).text
+    parser = LevelFormValues()
+    parser.feed(page)
+    options = parser.option_rows["difficulty"]
+    titles = {"1": "Разминка", "2": "Рабочий вес", "3": "Тяжело", "4": "Зверски", "5": "Нереально"}
+    assert [option["value"] for option in options] == list(titles)
+    assert [option["selected"] for option in options] == [True, False, False, False, False]
+    for option in options:
+        value = str(option["value"])
+        assert option["title"] == titles[value]
+        assert str(option["text"]).strip() == f"{value} · {titles[value]}"
     data = await level_form_data(client, level, csrf, difficulty="4")
     saved = await client.post(f"/catalog/levels/{level.id}", data=data)
     assert saved.status_code == 303
     level = await get_level(world, "nutrition.protein")
     assert level.difficulty == 4
-    assert "сложность 4" in (await client.get(f"/catalog/levels?direction=nutrition")).text
+    edited_page = await client.get(f"/catalog/levels/{level.id}?direction=nutrition")
+    parser = LevelFormValues()
+    parser.feed(edited_page.text)
+    assert [option["selected"] for option in parser.option_rows["difficulty"]] == [False, False, False, True, False]
+    assert "Сложность 4" in (await client.get(f"/catalog/levels?direction=nutrition")).text
     bad = await level_form_data(client, level, csrf, difficulty="9")
     rejected = await client.post(f"/catalog/levels/{level.id}", data=bad)
     assert rejected.status_code == 422 and "Сложность: нужно число от 1 до 5" in rejected.text
     assert (await get_level(world, "nutrition.protein")).difficulty == 4
 
 
-# --- 7. порядок уровней -----------------------------------------------------------------------------------------
+async def test_level_form_requires_direction_on_get_and_checks_hidden_direction(world, client, session_factory):
+    await setup(world, {})
+    csrf = await login(client)
+    level = await get_level(world, "nutrition.protein")
+    missing = await client.get(f"/catalog/levels/{level.id}", follow_redirects=False)
+    assert missing.status_code == 303 and missing.headers["location"] == "/catalog/levels"
+    data = await level_form_data(client, level, csrf, title="Подмена направления")
+    forged = {**data, "direction": "sleep"}
+    response = await client.post(f"/catalog/levels/{level.id}", data=forged)
+    assert response.status_code == 404
+    assert (await get_level(world, "nutrition.protein")).title == level.title
+    missing = {key: value for key, value in data.items() if key != "direction"}
+    response = await client.post(f"/catalog/levels/{level.id}", data=missing)
+    assert response.status_code == 422
+    assert (await get_level(world, "nutrition.protein")).title == level.title
+
+
+async def test_every_seeded_level_form_round_trips_without_changing_system_rules(world, client, session_factory):
+    await setup(world, {})
+    csrf = await login(client)
+    async with session_factory() as session:
+        seeded = list((await session.scalars(select(Level).order_by(Level.direction_code, Level.position))).all())
+    for original in seeded:
+        page = await client.get(f"/catalog/levels/{original.id}?direction={original.direction_code}")
+        assert page.status_code == 200
+        values = LevelFormValues()
+        values.feed(page.text)
+        payload = {**values.values, "csrf_token": csrf, "direction": original.direction_code}
+        saved = await client.post(f"/catalog/levels/{original.id}", data=payload)
+        assert saved.status_code == 303, (original.key, saved.status_code, saved.text)
+        assert "same=1" in saved.headers["location"], original.key
+        current = await get_level(world, original.key)
+        assert all(getattr(current, column.name) == getattr(original, column.name)
+                   for column in Level.__table__.columns), original.key
+
+
+async def test_new_level_form_creates_at_tail_and_rejects_bad_or_replayed_request(world, client, session_factory):
+    await setup(world, {})
+    csrf = await login(client)
+    no_direction = await client.get("/catalog/levels/new", follow_redirects=False)
+    assert no_direction.status_code == 303 and no_direction.headers["location"] == "/catalog/levels"
+    before = await levels_of(session_factory, "nutrition")
+    original_positions = {row.id: row.position for row in before}
+
+    invalid = await new_level_form_data(client, csrf, "nutrition", cadence="weekly", report_scope="night")
+    rejected = await client.post("/catalog/levels/new", data=invalid)
+    assert rejected.status_code == 422
+    assert {row.id: row.position for row in await levels_of(session_factory, "nutrition")} == original_positions
+
+    invalid_key = await new_level_form_data(client, csrf, "nutrition", request_key="x" * 32)
+    rejected_key = await client.post("/catalog/levels/new", data=invalid_key)
+    assert rejected_key.status_code == 422
+    assert 'value="Новый уровень QA"' in rejected_key.text
+    refreshed_key = KEY_RE.search(rejected_key.text)
+    assert refreshed_key and re.fullmatch(r"[0-9a-f]{32}", refreshed_key.group(1))
+    assert refreshed_key.group(1) != "x" * 32
+    assert {row.id: row.position for row in await levels_of(session_factory, "nutrition")} == original_positions
+
+    valid = await new_level_form_data(
+        client, csrf, "nutrition", cadence="weekly", report_scope="day", position="1", tier="main",
+        key="nutrition.forged",
+    )
+    created = await client.post("/catalog/levels/new", data=valid, follow_redirects=False)
+    assert created.status_code == 303
+    assert "direction=nutrition" in created.headers["location"] and "created=" in created.headers["location"]
+    levels = await levels_of(session_factory, "nutrition")
+    new = levels[-1]
+    assert new.position == before[-1].position + 1 and new.tier == "advanced"
+    assert new.key.startswith("nutrition.custom_") and new.cadence == "weekly" and new.report_scope == "day"
+    assert {row.id: row.position for row in levels if row.id in original_positions} == original_positions
+    uid = await create_user(world, telegram_id=78331, levels={})
+    async with session_factory() as session:
+        issued = await asg.create_setup_assignment(session, uid, await session.get(Level, new.id))
+        await session.commit()
+        assert issued.level_id == new.id
+    duplicate = await client.post("/catalog/levels/new", data=valid, follow_redirects=False)
+    assert duplicate.status_code == 303
+    assert len(await levels_of(session_factory, "nutrition")) == len(before) + 1
+
+
+async def test_level_creation_audit_concurrency_and_seed_idempotency(world, client, session_factory):
+    await setup(world, {})
+    csrf = await login(client)
+    data_a = await new_level_form_data(client, csrf, "sleep", request_key="a" * 32, title="Сон QA A")
+    data_b = await new_level_form_data(client, csrf, "sleep", request_key="b" * 32, title="Сон QA B")
+    responses = await asyncio.gather(
+        client.post("/catalog/levels/new", data=data_a, follow_redirects=False),
+        client.post("/catalog/levels/new", data=data_b, follow_redirects=False),
+    )
+    assert all(response.status_code == 303 for response in responses)
+    levels = await levels_of(session_factory, "sleep")
+    created = [level for level in levels if level.title in {"Сон QA A", "Сон QA B"}]
+    assert len(created) == 2
+    assert sorted(level.position for level in created) == [levels[-3].position + 1, levels[-3].position + 2]
+    async with session_factory() as session:
+        from natrium.models import AdminAuditEvent
+        events = list((await session.scalars(select(AdminAuditEvent).where(
+            AdminAuditEvent.action == "catalog.level.create",
+            AdminAuditEvent.object_key.in_([str(level.id) for level in created]),
+        ))).all())
+        assert len(events) == 2
+        before_seed = {level.id: level.position for level in created}
+    # Repeating either request key is idempotent, and seed synchronization preserves custom rows.
+    assert (await client.post("/catalog/levels/new", data=data_a, follow_redirects=False)).status_code == 303
+    from natrium.services.catalog import seed_catalog
+    async with session_factory() as session:
+        await seed_catalog(session)
+        await session.commit()
+    assert {level.id: level.position for level in await levels_of(session_factory, "sleep") if level.id in before_seed} == before_seed
+    assert len([level for level in await levels_of(session_factory, "sleep") if level.title in {"Сон QA A", "Сон QA B"}]) == 2
+
+
+# --- 7. позиция уровня задаётся сервером ------------------------------------------------------------------------
 
 async def levels_of(session_factory, direction: str) -> list[Level]:
     async with session_factory() as s:
@@ -320,45 +515,22 @@ async def levels_of(session_factory, direction: str) -> list[Level]:
                                      .order_by(Level.position))).all())
 
 
-async def test_move_levels_over_http(world, client, session_factory):
-    await setup(world, {})  # назначений нет
+async def test_level_position_is_immutable_and_reorder_is_list_controlled(world, client, session_factory):
+    await setup(world, {})
     csrf = await login(client)
     one, two = (await levels_of(session_factory, "nutrition"))[:2]
     page = (await client.get("/catalog/levels?direction=nutrition")).text
-    assert f'name="expected_position" value="{one.position}"' in page and "↓" in page
-    data = {"csrf_token": csrf, "target_position": two.position, "expected_position": one.position,
-            "direction": "nutrition", "readiness": "all"}
-    r = await client.post(f"/catalog/levels/{one.id}/move", data=data)
-    assert r.status_code == 303 and f"moved={one.id}" in r.headers["location"]
-    now_one, now_two = (await levels_of(session_factory, "nutrition"))[:2]
-    assert (now_one.id, now_two.id) == (two.id, one.id)
-    # повтор той же формы не сдвигает второй раз
-    r = await client.post(f"/catalog/levels/{one.id}/move", data=data)
-    assert r.status_code == 303 and "error" not in r.headers["location"]
-    assert [x.id for x in (await levels_of(session_factory, "nutrition"))[:2]] == [two.id, one.id]
-    # через границу main/advanced — отказ
-    levels = await levels_of(session_factory, "nutrition")
-    last_main = next(x for x in levels if x.position == 6)
-    first_adv = next(x for x in levels if x.position == 7)
-    r = await client.post(f"/catalog/levels/{last_main.id}/move", data={
-        **data, "target_position": 7, "expected_position": 6})
-    assert "error=" in r.headers["location"]
-    assert {x.id: x.position for x in await levels_of(session_factory, "nutrition")}[first_adv.id] == 7
-    # без CSRF — 403
-    bad = {k: v for k, v in data.items() if k != "csrf_token"}
-    assert (await client.post(f"/catalog/levels/{one.id}/move", data=bad)).status_code == 403
-
-
-async def test_move_refused_for_assigned_level(world, client, session_factory):
-    await setup(world, None)  # у овощей есть назначение
-    csrf = await login(client)
-    veg = await get_level(world, "nutrition.vegetables")
-    r = await client.post(f"/catalog/levels/{veg.id}/move", data={
-        "csrf_token": csrf, "target_position": veg.position + 1, "expected_position": veg.position})
-    assert "error=" in r.headers["location"]
-    assert "Порядок можно менять только у уровней, которые ещё никому не назначены" in (
-        await client.get(r.headers["location"])).text
-    assert (await get_level(world, "nutrition.vegetables")).position == veg.position
+    assert 'name="expected_position"' not in page
+    assert 'name="target_position"' not in page
+    assert 'data-level-reorder data-direction="nutrition"' in page
+    before = {lv.id: lv.position for lv in await levels_of(session_factory, "nutrition")}
+    form_data = await level_form_data(client, one, csrf, title="Изменённое название")
+    form_data.update(position=str(two.position), tier="advanced", key="nutrition.forged")
+    response = await client.post(f"/catalog/levels/{one.id}", data=form_data)
+    assert response.status_code == 303
+    after = await levels_of(session_factory, "nutrition")
+    assert {lv.id: lv.position for lv in after} == before
+    assert (await get_level(world, "nutrition.protein")).key == "nutrition.protein"
 
 
 # --- 5–6, 8. материалы, челленджи, тексты -----------------------------------------------------------------------
@@ -395,7 +567,7 @@ async def test_challenge_and_text_over_http(world, client, session_factory):
     csrf = await login(client)
     async with session_factory() as s:
         ch = await s.scalar(select(MiniChallenge).order_by(MiniChallenge.position).limit(1))
-        row = await s.get(BotText, "tasks.empty")
+        row = await s.get(BotText, "checklist.none_open")
     page = (await client.get(f"/catalog/challenges/{ch.id}")).text
     stamp = STAMP_RE.search(page).group(1)
     r = await client.post(f"/catalog/challenges/{ch.id}", data={"csrf_token": csrf, "updated_at": stamp, "text": ""})
@@ -408,23 +580,23 @@ async def test_challenge_and_text_over_http(world, client, session_factory):
     assert "Новый челлендж" in (await client.get("/catalog/challenges")).text
 
     # шаблон сообщения
-    page = (await client.get("/catalog/texts/tasks.empty")).text
+    page = (await client.get("/catalog/texts/checklist.none_open")).text
     stamp = STAMP_RE.search(page).group(1)
     for bad in ("Привет {unknown}", "<script>alert(1)</script>", "<b>не закрыт", "Скобка {"):
-        r = await client.post("/catalog/texts/tasks.empty", data={"csrf_token": csrf, "updated_at": stamp, "body": bad})
+        r = await client.post("/catalog/texts/checklist.none_open", data={"csrf_token": csrf, "updated_at": stamp, "body": bad})
         assert r.status_code == 422 and "field-error" in r.text
     async with session_factory() as s:
-        assert (await s.get(BotText, "tasks.empty")).body == row.body
-    r = await client.post("/catalog/texts/tasks.empty", data={"csrf_token": csrf, "updated_at": stamp,
+        assert (await s.get(BotText, "checklist.none_open")).body == row.body
+    r = await client.post("/catalog/texts/checklist.none_open", data={"csrf_token": csrf, "updated_at": stamp,
                                                               "body": "Пока заданий нет 🌱"})
     assert r.status_code == 303
     async with session_factory() as s:
-        assert await text(s, "tasks.empty") == "Пока заданий нет 🌱"  # бот видит сразу
-    r = await client.post("/catalog/texts/tasks.empty", data={"csrf_token": csrf, "updated_at": stamp, "body": "Иначе"})
+        assert await text(s, "checklist.none_open") == "Пока заданий нет 🌱"  # бот видит сразу
+    r = await client.post("/catalog/texts/checklist.none_open", data={"csrf_token": csrf, "updated_at": stamp, "body": "Иначе"})
     assert r.status_code == 409
-    found = (await client.get("/catalog/texts?q=tasks.empty")).text
-    assert "tasks.empty" in found and "Пока заданий нет" in found
-    assert "tasks.empty" in (await client.get("/catalog/texts?prefix=tasks")).text
+    found = (await client.get("/catalog/texts?q=checklist.none_open")).text
+    assert "checklist.none_open" in found and "Пока заданий нет" in found
+    assert "checklist.none_open" in (await client.get("/catalog/texts?prefix=checklist")).text
     assert (await client.get("/catalog")).headers["location"] == "/catalog/levels"
 
 
@@ -439,9 +611,9 @@ async def test_unauthenticated_pages_redirect_and_leak_nothing(world, client, se
         item = await s.scalar(select(ContentItem).limit(1))
         ch = await s.scalar(select(MiniChallenge).limit(1))
     tg = str((await get_level_user(session_factory, uid)).telegram_id)
-    gets = [f"/users/{uid}", "/users", "/catalog", "/catalog/levels", f"/catalog/levels/{level.id}", "/catalog/content",
+    gets = [f"/users/{uid}", "/users", "/catalog", "/catalog/levels", f"/catalog/levels/{level.id}?direction={level.direction_code}", "/catalog/content",
             f"/catalog/content/{item.id}", "/catalog/challenges", f"/catalog/challenges/{ch.id}", "/catalog/texts",
-            "/catalog/texts/tasks.empty", "/surveys", "/surveys?stage=1", f"/users/{uid}/demo"]
+            "/catalog/texts/checklist.none_open", "/surveys", "/surveys?stage=1", f"/users/{uid}/demo"]
     for path in gets:
         r = await client.get(path)
         assert r.status_code in (303, 404), path
@@ -450,8 +622,10 @@ async def test_unauthenticated_pages_redirect_and_leak_nothing(world, client, se
         assert "СекретноеИмя" not in r.text and tg not in r.text
     before = (await get_level(world, "nutrition.vegetables")).title
     posts = [f"/users/{uid}/access", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
-             f"/catalog/levels/{level.id}/move", f"/catalog/content/{item.id}", f"/catalog/challenges/{ch.id}",
-             "/catalog/texts/tasks.empty"]
+             "/catalog/levels/new",
+             "/catalog/levels/new",
+             f"/catalog/content/{item.id}", f"/catalog/challenges/{ch.id}",
+             "/catalog/texts/checklist.none_open"]
     for path in posts:
         r = await client.post(path, data={"csrf_token": "x", "title": "Взлом", "body": "Взлом", "text": "Взлом",
                                           "value": "1", "request_key": "k" * 20})
@@ -475,8 +649,8 @@ async def test_csrf_is_required_on_every_post(world, client, session_factory):
         item = await s.scalar(select(ContentItem).limit(1))
         ch = await s.scalar(select(MiniChallenge).limit(1))
     posts = [f"/users/{uid}/access", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
-             f"/catalog/levels/{level.id}/move", f"/catalog/content/{item.id}", f"/catalog/challenges/{ch.id}",
-             "/catalog/texts/tasks.empty"]
+             f"/catalog/content/{item.id}", f"/catalog/challenges/{ch.id}",
+             "/catalog/texts/checklist.none_open"]
     for path in posts:
         assert (await client.post(path, data={"value": "1", "title": "x"})).status_code == 403, path
         assert (await client.post(path, data={"csrf_token": csrf + "x", "value": "1"})).status_code == 403, path
@@ -492,15 +666,16 @@ async def test_html_is_escaped_in_card_list_and_catalog(world, client, session_f
     async with session_factory() as s:
         await s.execute(update(TelegramUser).where(TelegramUser.id == uid).values(first_name=evil))
         await s.execute(update(Level).where(Level.key == "nutrition.vegetables").values(title=evil))
-        await s.execute(update(BotText).where(BotText.key == "tasks.empty").values(body=evil))
+        await s.execute(update(BotText).where(BotText.key == "checklist.none_open").values(body=evil))
         await s.execute(update(MiniChallenge).where(MiniChallenge.position == 1).values(text=evil))
         await s.execute(update(ContentItem).where(ContentItem.source_type == "telegram_post").values(title=evil))
         await s.commit()
     await login(client)
-    for path in (f"/users/{uid}", "/users", "/catalog/levels", "/catalog/levels/1", "/catalog/content",
-                 "/catalog/challenges", "/catalog/texts", "/catalog/texts/tasks.empty", "/surveys"):
+    level = await get_level(world, "nutrition.vegetables")
+    for path in (f"/users/{uid}", "/users", "/catalog/levels", f"/catalog/levels/{level.id}?direction=nutrition", "/catalog/content",
+                 "/catalog/challenges", "/catalog/texts", "/catalog/texts/checklist.none_open", "/surveys"):
         r = await client.get(path)
         assert r.status_code == 200, path
         assert "<script>alert" not in r.text, path
     assert "&lt;script&gt;" in (await client.get(f"/users/{uid}")).text
-    assert "&lt;script&gt;" in (await client.get("/catalog/levels")).text
+    assert "&lt;script&gt;" in (await client.get(f"/catalog/levels?direction=nutrition")).text

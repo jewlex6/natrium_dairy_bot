@@ -5,19 +5,18 @@ from datetime import time, timedelta
 import pytest
 from sqlalchemy import select, update
 
-from natrium.bot.menu_screens import build_tasks
 from natrium.models import Assignment, BotText, ContentItem, Level, MiniChallenge
 from natrium.services import assignments as asg
 from natrium.services import library
+from natrium.services.users import get_profile
+from natrium.services.habit_screens import HabitContext, assignment_screen
 from natrium.services.catalog_admin import (
-    ORDER_LOCKED_MESSAGE,
     EditConflict,
     ValidationFailed,
     list_bot_texts,
     list_challenges,
     list_content,
     list_levels,
-    move_level,
     update_bot_text,
     update_challenge,
     update_content,
@@ -49,6 +48,14 @@ def form(level: Level, **over) -> dict[str, str]:
 async def get_level(world, key: str) -> Level:
     async with world.session_factory() as s:
         return await s.scalar(select(Level).where(Level.key == key))
+
+
+async def miniapp_task(session, uid: int, direction: str, now) -> str:
+    """Экран активного задания, который ученик видит в Mini App."""
+    assignment = await session.scalar(select(Assignment).where(
+        Assignment.user_id == uid, Assignment.direction_code == direction, Assignment.status == "active"))
+    ctx = HabitContext(session, await get_profile(session, uid), now, "secret", "session", "tasks", None)
+    return (await assignment_screen(ctx, assignment, "tasks")).model_dump_json()
 
 
 async def edit_level(world, lkey: str, expected=None, **over):
@@ -103,7 +110,7 @@ async def test_level_text_reaches_open_assignments_next_checklist_and_tasks_but_
     nutrition = next(line for line in await world.lines(day2.id) if line.direction_code == "nutrition")
     assert "Новая строка про овощи" in nutrition.text and "Новая строка про овощи" not in old_lines["nutrition"]
     async with world.session_factory() as s:
-        body, _ = await build_tasks(s, uid, world.clock.now(), world.settings)
+        body = await miniapp_task(s, uid, "nutrition", world.clock.now())
     assert "Новое описание задания" in body and "Овощи: новая версия" in body
 
     # закрытое назначение не тронуто
@@ -211,10 +218,10 @@ async def test_template_placeholders_follow_required_params_and_readonly_fields_
 
 
 async def test_target_choices_valid_and_cleared(world):
-    await edit_level(world, "nutrition.shopping", target_choices="2, 1", target_per_week="1")
-    assert (await get_level(world, "nutrition.shopping")).target_choices == [1, 2]
-    await edit_level(world, "nutrition.shopping", target_choices="")
-    assert (await get_level(world, "nutrition.shopping")).target_choices is None
+    await edit_level(world, "nutrition.meal_prep", target_choices="2, 1", target_per_week="1")
+    assert (await get_level(world, "nutrition.meal_prep")).target_choices == [1, 2]
+    await edit_level(world, "nutrition.meal_prep", target_choices="")
+    assert (await get_level(world, "nutrition.meal_prep")).target_choices is None
 
 
 # --- 5/6. материалы -----------------------------------------------------------------------------------------------
@@ -310,7 +317,7 @@ async def test_list_content_filters_and_levels_readiness(world):
     async with world.session_factory() as s:
         every = await list_content(s, page_size=500)
         total = len(every.rows)
-        assert every.total == total > 50 and (await list_content(s)).pages == 2
+        assert every.total == total > 50 and (await list_content(s)).pages == (total + 49) // 50
         assert (await list_content(s, status="preparing")).total == sum(r.item.status == "preparing" for r in every.rows)
         assert (await list_content(s, topic="nutrition", role="library")).total == sum(
             1 for r in every.rows if r.item.topic == "nutrition" and r.item.role == "library")
@@ -318,7 +325,7 @@ async def test_list_content_filters_and_levels_readiness(world):
         lvl = next(r.item.level_id for r in every.rows if r.item.level_id)
         assert (await list_content(s, level_id=lvl)).total == sum(r.item.level_id == lvl for r in every.rows)
         small = await list_content(s, page=999, page_size=40)
-        assert (small.page, small.pages, len(small.rows)) == (3, 3, total - 80)
+        assert (small.page, small.pages, len(small.rows)) == ((total + 39) // 40, (total + 39) // 40, (total - 1) % 40 + 1)
         level = (await s.scalars(select(Level).where(Level.key == "nutrition.vegetables"))).one()
         s.add(ContentItem(key="lv-prep", level_id=level.id, topic="nutrition", role="deep", source_type="card",
                           title="Карточка", status="preparing", position=0))
@@ -326,7 +333,7 @@ async def test_list_content_filters_and_levels_readiness(world):
                           title="Готово", body="x", status="ready", position=1))
         await s.commit()
         rows = {r.level.key: r for r in await list_levels(s)}
-        assert len(rows) == 24
+        assert len(rows) == 26
         veg = rows["nutrition.vegetables"]
         assert veg.preparing_items >= 1 and veg.ready_items >= 1 and not veg.ready
         preparing = {k for k, r in rows.items() if not r.ready}
@@ -335,9 +342,15 @@ async def test_list_content_filters_and_levels_readiness(world):
         assert {r.level.key for r in await list_levels(s, readiness="ready")} == set(rows) - preparing
         assert {r.level.key for r in await list_levels(s, "nutrition", "preparing")} == {
             k for k in preparing if k.startswith("nutrition.")}
-        assert len(await list_levels(s, "sleep")) == 8
-        assert len(await list_levels(s, "bogus", "bogus")) == 24
-        assert [r.level.position for r in await list_levels(s, "activity")] == list(range(1, 9))
+        for direction, main_count, last_position in (
+            ("nutrition", 7, 9), ("sleep", 6, 8), ("activity", 6, 9),
+        ):
+            levels = [r.level for r in await list_levels(s, direction)]
+            assert [(lv.position, lv.tier) for lv in levels] == [
+                (position, "main" if position <= main_count else "advanced")
+                for position in range(1, last_position + 1)
+            ]
+        assert len(await list_levels(s, "bogus", "bogus")) == 26
 
 
 # --- 6. челленджи и тексты бота ---------------------------------------------------------------------------------------
@@ -404,62 +417,23 @@ async def test_list_bot_texts_search_and_prefix(world):
         assert last.page == last.pages and len(last.rows) >= 1
 
 
-# --- 7. порядок уровней -----------------------------------------------------------------------------------------------
+# --- 7. позиции серверные и не редактируются --------------------------------------------------------------------------
 
 async def position_map(world, direction: str) -> dict[str, int]:
     async with world.session_factory() as s:
         return {lv.key: lv.position for lv in (await s.scalars(select(Level).where(Level.direction_code == direction)))}
 
 
-async def do_move(world, key, target, expected):
-    level = await get_level(world, key)
-    async with world.session_factory() as s:
-        try:
-            result = await move_level(s, level.id, target, expected)
-            await s.commit()
-            return result
-        except Exception:
-            await s.rollback()
-            raise
-
-
-async def test_move_unassigned_levels_is_idempotent_and_guarded(world):
-    await setup(world, None)  # назначены уровни 1 каждого направления
+async def test_level_edit_cannot_change_position_direction_or_tier(world):
+    original = await get_level(world, "nutrition.fats")
     before = await position_map(world, "nutrition")
-    assert before["nutrition.protein"] == 3 and before["nutrition.plate"] == 4
-    res = await do_move(world, "nutrition.protein", 4, 3)
-    assert res.changed
-    after = await position_map(world, "nutrition")
-    assert (after["nutrition.protein"], after["nutrition.plate"]) == (4, 3)
-    assert sorted(after.values()) == list(range(1, 9))
-    # повтор той же формы не сдвигает второй раз
-    assert not (await do_move(world, "nutrition.protein", 4, 3)).changed
-    assert await position_map(world, "nutrition") == after
-    # устаревшая позиция при другой цели — конфликт
-    with pytest.raises(EditConflict):
-        await do_move(world, "nutrition.protein", 5, 3)
-    # назначенный уровень (1) и сосед (2) не переставляются
-    with pytest.raises(ValidationFailed) as exc:
-        await do_move(world, "nutrition.shopping", 1, 2)
-    assert ORDER_LOCKED_MESSAGE in exc.value.errors["target_position"]
-    with pytest.raises(ValidationFailed):
-        await do_move(world, "nutrition.vegetables", 2, 1)
-    # граница main/advanced: 6 ↔ 7
-    with pytest.raises(ValidationFailed) as exc:
-        await do_move(world, "nutrition.snack_formula", 7, 6)
-    assert "границ" in exc.value.errors["target_position"]
-    # не соседняя позиция и несуществующая
-    with pytest.raises(ValidationFailed):
-        await do_move(world, "nutrition.water", 8, 5)
-    with pytest.raises(ValidationFailed):
-        await do_move(world, "nutrition.mindful_eating", 9, 8)
-    assert await position_map(world, "nutrition") == after
-    # список подсказывает, куда двигать
-    async with world.session_factory() as s:
-        rows = {r.level.key: r for r in await list_levels(s, "nutrition")}
-    assert rows["nutrition.vegetables"].total_assignments == 1 and rows["nutrition.vegetables"].active_assignments == 1
-    assert not rows["nutrition.shopping"].can_move_up and rows["nutrition.plate"].can_move_up
-    assert not rows["nutrition.snack_formula"].can_move_down and rows["nutrition.water"].can_move_down
+    await edit_level(world, original.key, title="Жиры: обновлено", position="1", direction_code="sleep",
+                     tier="advanced", key="sleep.forged")
+    after = await get_level(world, original.key)
+    assert (after.position, after.direction_code, after.tier, after.key) == (
+        original.position, original.direction_code, original.tier, original.key,
+    )
+    assert await position_map(world, "nutrition") == before
 
 
 # --- 8. конфликт правки -------------------------------------------------------------------------------------------------

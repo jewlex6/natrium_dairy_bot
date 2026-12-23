@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
 {% block title %}Шаблоны сообщений · Натриум{% endblock %}
 {% block content %}
-<h1>Шаблоны сообщений <span class="muted">{{ found.total }}</span></h1>
+<div class="catalog-page" data-catalog-list>
+{{ c.hero("Шаблоны сообщений", count=found.total) }}
 <form method="get" action="/catalog/texts" class="filters">
-  <label>Поиск <input name="q" value="{{ q }}" placeholder="Ключ, описание или текст"></label>
+  <label>Поиск <input name="q" value="{{ q }}" type="search" placeholder="Ключ, описание или текст"></label>
   <label>Раздел
     <select name="prefix"><option value="">все</option>
       {% for p in found.prefixes %}<option value="{{ p }}"{% if p == prefix %} selected{% endif %}>{{ p }}</option>{% endfor %}</select>
@@ -30,4 +32,5 @@
 </div>
 {{ m.pager("/catalog/texts", query, found.page, found.pages) }}
 {% endif %}
+</div>
 {% endblock %}

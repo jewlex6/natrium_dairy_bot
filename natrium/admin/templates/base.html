@@ -4,8 +4,11 @@
 {% macro navigation() -%}
   <nav aria-label="Основная навигация">
     {% if "students.read" in permissions %}
+    <div class="menu" role="group" aria-label="Участники">
+    <span class="menu-label">Участники</span>
     {{ nav_link("/users", "Ученики") }}
     {{ nav_link("/surveys", "Опросы") }}
+    </div>
     {% endif %}
     {% if "catalog.read" in permissions %}
     <div class="menu" role="group" aria-label="Каталог">
@@ -16,7 +19,6 @@
       {{ nav_link("/catalog/texts", "Шаблоны") }}
     </div>
     {% endif %}
-    {% if "ai_usage.read" in permissions %}{{ nav_link("/ai-usage", "Использование AI") }}{% endif %}
     <div class="account">
       <span class="muted">{{ admin.username }}</span>
       <form method="post" action="/logout" class="inline">
@@ -33,10 +35,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Натриум · админка{% endblock %}</title>
   <link rel="stylesheet" href="/static/admin.css">
+  <link rel="stylesheet" href="/static/students.css">
+  <link rel="stylesheet" href="/static/catalog.css">
 </head>
-<body>
+<body class="{% if admin %}admin-shell{% else %}guest-shell{% endif %}">
+  <a class="skip-link" href="#main-content">К содержимому</a>
   <header class="top">
-    <a class="brand" href="/">Натриум · админка</a>
+    <a class="brand" href="/"><img src="/static/logo.svg" alt="Натриум"><span>Админка</span></a>
     {% if admin %}
     <div class="desktop-nav">{{ navigation() }}</div>
     <details class="mobile-nav">
@@ -45,9 +50,19 @@
     </details>
     {% endif %}
   </header>
-  <main>
+  <main id="main-content" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
+  <dialog id="admin-confirm" aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-message">
+    <h2 id="admin-confirm-title">Подтвердите действие</h2>
+    <p id="admin-confirm-message"></p>
+    <form method="dialog" class="confirm-actions">
+      <button class="secondary" value="cancel" autofocus>Отмена</button>
+      <button value="confirm">Подтвердить</button>
+    </form>
+  </dialog>
   <script src="/static/admin.js" defer></script>
+  <script src="/static/students.js" defer></script>
+  <script src="/static/catalog.js" defer></script>
 </body>
 </html>

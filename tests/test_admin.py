@@ -78,7 +78,7 @@ async def test_open_redirect_is_blocked(client):
 
 def _row(html: str, user_id: int) -> str:
     start = html.index(f'id="user-{user_id}"')
-    return html[start:html.index("</tr>", start)]
+    return html[start:html.index("</details>", start) + len("</details>")]
 
 
 async def test_grant_extend_renew_via_site(client, session_factory, clock):

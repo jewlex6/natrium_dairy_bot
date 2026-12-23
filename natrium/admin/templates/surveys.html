@@ -1,36 +1,69 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Опросы · Натриум{% endblock %}
 {% block content %}
-<div class="head-row">
-  <h1>Опросы <span class="muted">{{ items | length }}</span></h1>
-  <form method="get" action="/surveys" class="search">
-    <label class="inline-label">Этап
-      <select name="stage">
-        <option value="">все</option>
-        {% for n in range(1, 5) %}<option value="{{ n }}"{% if stage == n %} selected{% endif %}>{{ n }}</option>{% endfor %}
-      </select>
-    </label>
-    <button type="submit">Показать</button>
-  </form>
-</div>
+<div class="students-page students-surveys">
+<header class="students-hero">
+  <div class="students-hero-content">
+    <h1>Опросы</h1>
+    <p>Обратная связь учеников по этапам программы</p>
+    {% set completed = items | selectattr('row.status', 'equalto', 'completed') | list | length %}
+    <div class="students-hero-metrics">
+      <div><strong>{{ items | length }}</strong><span>Опросов{% if stage %} · этап {{ stage }}{% endif %}</span></div>
+      <div><strong>{{ completed }}</strong><span>Пройдено</span></div>
+      <div><strong>{{ items | length - completed }}</strong><span>Не завершено</span></div>
+    </div>
+  </div>
+  <svg class="students-hero-art" viewBox="0 0 300 180" aria-hidden="true">
+    <g transform="translate(154 86) rotate(-12)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="-56" y="-66" width="112" height="132" rx="14" fill="#44373c" stroke="#ef7d98" stroke-width="3"/>
+      <rect x="-22" y="-74" width="44" height="17" rx="7" fill="#ef7d98" stroke="none"/>
+      {% for y in [-28, 5, 38] %}<path d="M-34 {{ y }}l8 8 14 -16" stroke="#ef7d98" stroke-width="5"/><path d="M3 {{ y }}H34" stroke="#e2d8da" stroke-width="4"/>{% endfor %}
+    </g>
+  </svg>
+</header>
+<section class="students-filter-panel" aria-label="Фильтр опросов">
+  <nav class="tabs students-tabs" aria-label="Этап программы">
+    <a href="/surveys"{% if not stage %} class="on" aria-current="page"{% endif %}>Все этапы</a>
+    {% for n, title in stage_titles.items() %}<a href="/surveys?stage={{ n }}"{% if stage == n %} class="on" aria-current="page"{% endif %}>{{ n }} · {{ title }}</a>{% endfor %}
+  </nav>
+</section>
 {% if not items %}
 <p class="empty">Опрос не проходил: ответов пока нет.</p>
 {% else %}
-<div class="scroll">
-<table class="plain stackable">
-  <thead><tr><th>Ученик</th><th>Этап</th><th>Статус</th><th>Когда</th><th>Ответы</th></tr></thead>
-  <tbody>
+<div class="students-list">
+<ul class="students-items" role="list" aria-label="Список опросов">
   {% for it in items %}{% set r = it.row %}
-    <tr>
-      <td data-label="Ученик"><a href="/users/{{ r.user_id }}">{{ r.first_name or "" }}{% if r.username %} <span class="muted">@{{ r.username }}</span>{% elif not r.first_name %}#{{ r.user_id }}{% endif %}</a></td>
-      <td data-label="Этап">{{ r.stage }}</td>
-      <td data-label="Статус">{{ 'пройден' if r.status == 'completed' else 'не завершён' }}</td>
-      <td data-label="Когда">{{ (r.completed_at or r.created_at) | dt }}</td>
-      <td data-label="Ответы">{% if it.answers %}{% for q, a in it.answers %}<div><span class="muted">{{ q }}</span> {{ a }}</div>{% endfor %}{% else %}<span class="muted">ответов нет</span>{% endif %}</td>
-    </tr>
+  {% set name = r.first_name or ("@" ~ r.username if r.username else "#" ~ r.user_id) %}
+  <li>
+    <details class="student-item">
+      <summary>
+        {{ m.student_avatar(name) }}
+        <span class="students-person-details">
+          <strong>{{ name }}</strong>{% if r.username and r.first_name %} <span class="muted">@{{ r.username }}</span>{% endif %}
+          <span class="muted">{{ r.stage }} · {{ stage_titles.get(r.stage, "") }}{% if r.status != 'completed' %} · ответов {{ it.answered }} из {{ question_total }}{% endif %}</span>
+        </span>
+        <span class="badge {{ 'active' if r.status == 'completed' else 'none' }}">{{ 'пройден' if r.status == 'completed' else 'не завершён' }}</span>
+        <span class="student-toggle" aria-hidden="true">
+          <span class="student-expand">Развернуть</span>
+          <span class="student-collapse">Свернуть</span>
+          <span class="student-chevron"></span>
+        </span>
+      </summary>
+      <div class="student-body">
+        <dl class="student-facts">
+          <div><dt>Когда</dt><dd>{{ (r.completed_at or r.created_at) | dt }}</dd></div>
+        </dl>
+        <div class="students-survey-answers">
+        {% for question, a in it.answers %}<div class="students-survey-answer"><span class="muted">{{ question }}</span>{% if a is none %}<span class="muted">не ответил(а)</span>{% else %}<strong>{{ a }}</strong>{% endif %}</div>{% endfor %}
+        </div>
+        <div class="student-actions"><a class="student-profile-link" href="/users/{{ r.user_id }}">Открыть профиль</a></div>
+      </div>
+    </details>
+  </li>
   {% endfor %}
-  </tbody>
-</table>
+</ul>
 </div>
 {% endif %}
+</div>
 {% endblock %}

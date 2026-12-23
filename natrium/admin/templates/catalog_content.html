@@ -1,8 +1,14 @@
 {% extends "base.html" %}
+{% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
 {% block title %}Материалы · Натриум{% endblock %}
 {% block content %}
-<h1>Материалы <span class="muted">{{ found.total }}</span></h1>
+<div class="catalog-page catalog-levels" data-catalog-list>
+{{ c.hero("Материалы", count=found.total) }}
+{{ m.notices(notice, none) }}
+{% if "catalog.write" in permissions %}
+<a class="catalog-action catalog-add" href="/catalog/content/new">+ Добавить материал</a>
+{% endif %}
 <form method="get" action="/catalog/content" class="filters">
   <label>Тема
     <select name="topic"><option value="">все</option>
@@ -25,22 +31,44 @@
 {% if not found.rows %}
 <p class="empty">Материалов по такому фильтру нет.</p>
 {% else %}
-<div class="scroll">
-<table class="plain stackable">
-  <thead><tr><th>Название</th><th>Тема</th><th>Роль</th><th>Уровень</th><th>Статус</th></tr></thead>
-  <tbody>
+{{ c.search("Поиск на странице") }}
+{% set can_write = "catalog.write" in permissions %}
+<div class="catalog-level-list" data-catalog-results>
   {% for r in found.rows %}{% set i = r.item %}
-    <tr>
-      <td data-label="Название"><a href="/catalog/content/{{ i.id }}">{{ i.title }}</a></td>
-      <td data-label="Тема">{{ topic_title.get(i.topic, i.topic) }}</td>
-      <td data-label="Роль">{{ role_title.get(i.role, i.role) }}</td>
-      <td data-label="Уровень">{{ r.level_title or "—" }}</td>
-      <td data-label="Статус"><span class="badge {{ 'active' if i.status == 'ready' else 'warn' }}">{{ status_title[i.status] }}</span></td>
-    </tr>
+  {% set where = topic_title.get(r.direction_code, r.direction_code) ~ " · " ~ r.level_position ~ ". " ~ r.level_title if r.level_title else "" %}
+  <div class="catalog-level-row{% if can_write %} catalog-level-row-actions{% endif %}" data-catalog-entry data-search-text="{{ i.title }} {{ where or 'Без уровня' }}">
+  <details id="content-{{ i.id }}" class="catalog-level">
+    <summary><span class="catalog-content-heading"><strong>{{ i.title }}</strong><span class="muted">{% if where %}{{ where }}{% if not r.level_active %} (вне программы){% endif %}{% else %}Без уровня{% endif %}</span></span><span class="catalog-chevron" aria-hidden="true"></span></summary>
+    <div class="catalog-level-body">
+      <div class="catalog-level-toolbar">
+        <div class="catalog-level-facts">
+          <span>{{ topic_title.get(i.topic, i.topic) }}</span>
+          <span>{{ role_title.get(i.role, i.role) }}</span>
+          <span>{{ source_title.get(i.source_type, i.source_type) }}</span>
+          <span class="badge {{ 'active' if i.status == 'ready' else 'warn' }}">{{ status_title[i.status] }}</span>
+        </div>
+        <a class="catalog-action" href="/catalog/content/{{ i.id }}">{{ "Редактировать" if can_write else "Открыть" }}</a>
+      </div>
+      {% if i.body and i.body | trim %}<p class="catalog-content-text">{{ i.body | trim | truncate(300, true, '…', 0) }}</p>{% endif %}
+      {% set url = item_url(i) %}
+      {% if url %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% endif %}
+      {% if not url and not (i.body and i.body | trim) %}<p class="muted catalog-content-text">Ссылка и текст пока не добавлены.</p>{% endif %}
+    </div>
+  </details>
+  {% if can_write %}
+  <form class="catalog-level-delete" method="post" action="/catalog/content/{{ i.id }}/delete"
+        data-confirm="Удалить материал «{{ i.title }}»? Он пропадёт у учеников вместе с отметками об изучении. Вернуть его будет нельзя."
+        data-confirm-submit="Удалить" data-confirm-field="confirmed">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="updated_at" value="{{ stamps[i.id] }}">
+    {% for name, value in filters.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button type="submit" title="Удалить материал" aria-label="Удалить материал «{{ i.title }}»">{{ c.trash_icon() }}</button>
+  </form>
+  {% endif %}
+  </div>
   {% endfor %}
-  </tbody>
-</table>
 </div>
 {{ m.pager("/catalog/content", query, found.page, found.pages) }}
 {% endif %}
+</div>
 {% endblock %}

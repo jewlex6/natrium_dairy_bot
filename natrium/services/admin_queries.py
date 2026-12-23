@@ -5,20 +5,17 @@
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from decimal import Decimal
+from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import (
     AccessPeriod,
-    AdminAiCall,
     Assignment,
     Checklist,
     ChecklistLine,
     ContentDelivery,
-    DiaryAnalysisUsage,
     DirectionWeek,
     PointsLedger,
     ProgramWeek,
@@ -28,8 +25,10 @@ from natrium.models import (
     UserAchievement,
     UserProfile,
 )
-from natrium.services.access import AccessStatus, access_history, get_access_status
-from natrium.services.admin_students import AccessLogRow, DirectionInfo, WeekResult, access_log, weekly_results
+from natrium.services.access import AccessStatus, access_history, access_status_columns, get_access_status
+from natrium.services.admin_students import (
+    AccessLogRow, DirectionInfo, WeekResult, access_log, search_conditions, weekly_results,
+)
 from natrium.services.progression_rules import stage_of, stage_title
 from natrium.services.path import TRANSITION_EXPLANATION
 from natrium.services.stats import WINDOW_EXPLANATION, UserStats, display_week, user_stats
@@ -41,48 +40,23 @@ MAX_WEEKS = 52
 DEFAULT_POINTS = 20
 
 
-@dataclass(frozen=True)
-class AiUsageRow:
-    kind: str
-    state: str
-    model: str
-    calls: int
-    priced_calls: int
-    known_cost: Decimal | None
-
-
-@dataclass(frozen=True)
-class AiUsageReport:
-    attempts: int
-    rows: list[AiUsageRow]
-    successes: int | None
-    unpriced_calls: int
-    known_cost: Decimal | None
-    budget: Decimal | None
-
-    @property
-    def budget_reached(self) -> bool:
-        return self.budget is not None and self.known_cost is not None and self.known_cost >= self.budget
-
-
-async def ai_usage_report(session: AsyncSession, day: date, budget: Decimal | None) -> AiUsageReport:
-    # Квота считает принятые операции. Одна операция может требовать нескольких вызовов AI.
-    attempts = await session.scalar(select(func.sum(DiaryAnalysisUsage.count)).where(DiaryAnalysisUsage.day == day))
-    dimensions = (AdminAiCall.kind, AdminAiCall.state, AdminAiCall.model)
-    grouped = (await session.execute(
-        select(*dimensions, func.count(), func.count(AdminAiCall.cost_usd), func.sum(AdminAiCall.cost_usd))
-        .where(AdminAiCall.day == day).group_by(*dimensions).order_by(*dimensions)
-    )).all()
-    rows = [AiUsageRow(*group) for group in grouped]
-    known = [row.known_cost for row in rows if row.known_cost is not None]
-    return AiUsageReport(
-        attempts=attempts or 0,
-        rows=rows,
-        successes=sum(row.calls for row in rows if row.state == "succeeded") if rows else None,
-        unpriced_calls=sum(row.calls - row.priced_calls for row in rows),
-        known_cost=sum(known, Decimal(0)) if known else None,
-        budget=budget,
+async def student_access_counts(session: AsyncSession, now: datetime, q: str = "") -> dict[str, int]:
+    """Количество учеников по состояниям доступа во всей поисковой выборке."""
+    periods = select(AccessPeriod.user_id, *access_status_columns(now)).group_by(AccessPeriod.user_id).subquery()
+    state = case(
+        (periods.c.user_id.is_(None), "none"),
+        (periods.c.active_now.is_(True), "active"),
+        else_="expired",
     )
+    stmt = (
+        select(state, func.count()).select_from(TelegramUser)
+        .outerjoin(periods, periods.c.user_id == TelegramUser.id)
+        .where(*search_conditions(q)).group_by(state)
+    )
+    counts = dict.fromkeys(("active", "expired", "none"), 0)
+    counts.update(dict((await session.execute(stmt)).all()))
+    counts["all"] = sum(counts.values())
+    return counts
 
 
 @dataclass

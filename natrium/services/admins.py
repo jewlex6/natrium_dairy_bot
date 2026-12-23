@@ -30,18 +30,16 @@ class Permission(StrEnum):
     ACCESS_WRITE = "access.write"
     CATALOG_READ = "catalog.read"
     CATALOG_WRITE = "catalog.write"
-    AI_USAGE_READ = "ai_usage.read"
     DEMO = "demo.manage"
 
 
 _ROLE_PERMISSIONS = {
     DEFAULT_ADMIN_ROLE: frozenset({
         Permission.STUDENTS_READ, Permission.ACCESS_WRITE, Permission.CATALOG_READ,
-        Permission.CATALOG_WRITE, Permission.AI_USAGE_READ, Permission.DEMO,
+        Permission.CATALOG_WRITE, Permission.DEMO,
     }),
     "support": frozenset({Permission.STUDENTS_READ}),
     "catalog_editor": frozenset({Permission.CATALOG_READ, Permission.CATALOG_WRITE}),
-    "ai_observer": frozenset({Permission.AI_USAGE_READ}),
 }
 ADMIN_ROLES = tuple(_ROLE_PERMISSIONS)
 
