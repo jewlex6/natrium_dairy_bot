@@ -1,13 +1,105 @@
+import { useEffect, useRef, useState } from 'react'
 import type { View } from '../api'
+import { viewOf } from '../contract'
+import { plural } from '../format'
+import { useEnv } from './context'
 import { ActionButton, HalfBarbell } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
+/** Отправка покупки: повторное нажатие не уходит, пока сервер не ответил. */
+function useFreezePurchase(view: Of<'freeze_purchase'>, onDone: () => void) {
+  const env = useEnv()
+  const [pending, setPending] = useState(false)
+  const submitting = useRef(false)
+  const action = view.buy?.action
+  const disabled = env.disabled || pending
+
+  async function purchase() {
+    if (!action || disabled || submitting.current) return
+    submitting.current = true
+    setPending(true)
+    try {
+      if (await env.onAction(action)) onDone()
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+  return { purchase, pending, disabled }
+}
+
+/** Почему заморозку нельзя купить: запас полон или не хватает очков. */
+function FreezeBlocked({ view }: { view: Of<'freeze_purchase'> }) {
+  return <p className="freeze-note">{view.freezes >= view.capacity ? 'Запас уже полный'
+    : `Цена — ${view.price} очков. Не хватает ${view.missing_points} ${plural(view.missing_points, ['очка', 'очков', 'очков'])}.`}</p>
+}
+
+function FreezeConfirm({ view, onClose }: { view: Of<'freeze_purchase'>; onClose: () => void }) {
+  const { purchase, pending, disabled } = useFreezePurchase(view, onClose)
+  const left = view.available_points - view.price
+  return (
+    <div className="freeze-confirm">
+      <p>Списать {view.price} из {view.available_points} {plural(view.available_points, ['очка', 'очков', 'очков'])}? Останется {left} {plural(left, ['очко', 'очка', 'очков'])}. Статус не изменится.</p>
+      <button type="button" className="freeze-buy" disabled={disabled} onClick={purchase}>
+        {pending ? 'Покупаем…' : 'Подтвердить покупку'}
+      </button>
+      <button type="button" className="freeze-cancel" disabled={disabled} onClick={onClose}>Отмена</button>
+    </div>
+  )
+}
+
+/** Окно покупки. */
+function FreezeDialog({ view, onClose }: { view: Of<'freeze_purchase'>; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const close = () => dialog.current?.close()
+  useEffect(() => {
+    const node = dialog.current
+    if (node && !node.open) node.showModal()
+  }, [])
+  return (
+    <dialog ref={dialog} className="freeze-dialog" aria-labelledby="freeze-dialog-title" onClose={onClose}
+      onClick={event => { if (event.target === event.currentTarget) close() }}>
+      <div className="freeze-dialog-body">
+        <h2 id="freeze-dialog-title">{view.buy ? `Купить заморозку за ${view.price} очков?` : 'Заморозка серии'}</h2>
+        <p>Сохранит серию при пропуске чек-листа. Запас: {view.freezes} из {view.capacity}.</p>
+        {view.buy ? <FreezeConfirm view={view} onClose={close} /> : <>
+          <FreezeBlocked view={view} />
+          <button type="button" className="freeze-cancel" onClick={close}>Понятно</button>
+        </>}
+      </div>
+    </dialog>
+  )
+}
+
+/** Запас заморозок. Нажатие на весь блок открывает покупку. */
+function FreezeTile({ freezes, offer }: { freezes: number; offer?: Of<'freeze_purchase'> }) {
+  const env = useEnv()
+  const [open, setOpen] = useState(false)
+  const stock = <><small>Заморозки</small><b>❄️ {freezes}</b></>
+  // Нет предложения (старый сервер или битые данные) — остаётся обычный показатель.
+  if (!offer) return <div className="m">{stock}</div>
+  return (
+    <>
+      <button type="button" className="m freeze-tile" aria-haspopup="dialog" disabled={env.disabled} onClick={() => setOpen(true)}>
+        <span>{stock}</span>
+        <span className="visually-hidden">Купить заморозку</span>
+        <svg className="freeze-plus" aria-hidden="true" width="26" height="26" viewBox="0 0 26 26">
+          <circle cx="13" cy="13" r="13" fill="#e3194b" />
+          <path d="M13 7.5v11M7.5 13h11" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+        </svg>
+      </button>
+      {open && <FreezeDialog view={offer} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
 export function PointsView({ view }: { view: Of<'points'> }) {
   const reached = view.ladder.filter(step => view.points >= step.from).length
+  const offer = viewOf({ view: view.freeze })
   return (
     <section className="card">
-      <h2>Очки</h2>
+      <h2>Заработано очков</h2>
       <div className="big-n"><b>{view.points}</b><span>· {view.status}</span></div>
       {view.ladder.length > 0 && (
         <div className="ladder" style={{ gridTemplateColumns: `repeat(${view.ladder.length}, minmax(0, 1fr))` }}>
@@ -20,7 +112,7 @@ export function PointsView({ view }: { view: Of<'points'> }) {
       <div className="ms">
         <div className="m"><small>Серия</small><b>🔥 {view.streak}</b></div>
         <div className="m"><small>Лучшая</small><b>{view.best}</b></div>
-        <div className="m"><small>Заморозки</small><b>❄️ {view.freezes}</b></div>
+        <FreezeTile freezes={view.freezes} offer={offer?.type === 'freeze_purchase' ? offer : undefined} />
       </div>
       <div className="acts"><ActionButton action={view.calendar} className="b" /></div>
     </section>

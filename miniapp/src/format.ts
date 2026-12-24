@@ -35,6 +35,18 @@ export function formatTime(minutes: number) {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
 
+/** Время из текстового поля внутри допустимого окна, включая переход через полночь. */
+export function normalizeTimeInput(value: string, from: string, to: string): string | undefined {
+  const text = value.trim().replace(/^(\d{2})(\d{2})$/, '$1:$2')
+  const minutes = parseTime(text)
+  const start = parseTime(from)
+  const end = parseTime(to)
+  if (minutes === undefined || start === undefined || end === undefined) return undefined
+  const offset = (minutes - start + 1440) % 1440
+  const span = (end - start + 1440) % 1440
+  return offset <= span ? formatTime(minutes) : undefined
+}
+
 /** Сдвиг времени на шаг в пределах окна [from, to]; окно может переходить через полночь. */
 export function stepTime(value: string, delta: number, from: string, to: string): string {
   const current = parseTime(value)
@@ -129,4 +141,33 @@ export function zoneTime(zone: string, at = new Date()): string | undefined {
 /** Год на номере «Моя цель на год»: во второй половине года — следующий. */
 export function goalYear(now = new Date()) {
   return now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear()
+}
+
+/** Часы, допустимые в окне [from, to] (окно может переходить через полночь), в порядке следования по окну. */
+export function windowHours(from: string, to: string): number[] {
+  const start = parseTime(from)
+  const end = parseTime(to)
+  if (start === undefined || end === undefined) return Array.from({ length: 24 }, (_, i) => i)
+  const first = Math.floor(start / 60)
+  const count = ((Math.floor(end / 60) - first + 24) % 24) + 1
+  return Array.from({ length: count }, (_, i) => (first + i) % 24)
+}
+
+/** Входит ли время в окно [from, to] (окно может переходить через полночь). */
+export function timeInWindow(minutes: number, from: string, to: string): boolean {
+  const start = parseTime(from)
+  const end = parseTime(to)
+  if (start === undefined || end === undefined) return true
+  return (minutes - start + 1440) % 1440 <= (end - start + 1440) % 1440
+}
+
+/** Время барабана, прижатое к ближайшему допустимому в окне [from, to]; при равенстве расстояний берётся начало окна. */
+export function snapToWindow(hour: number, minute: number, from: string, to: string): string {
+  const start = parseTime(from)
+  const end = parseTime(to)
+  const minutes = (((hour * 60 + minute) % 1440) + 1440) % 1440
+  if (start === undefined || end === undefined || timeInWindow(minutes, from, to)) return formatTime(minutes)
+  const offset = (minutes - start + 1440) % 1440
+  const span = (end - start + 1440) % 1440
+  return formatTime(1440 - offset <= offset - span ? start : end)
 }

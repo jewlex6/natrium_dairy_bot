@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { createRoot } from 'react-dom/client'
 import { createHabitsApi, HabitsError, httpsLink, type Route, type Screen } from './api'
 import { createBackgroundPosts } from './background'
-import { actionAt, actionPath, fixtureName } from './contract'
+import { createPhotoStore } from './photos'
+import { actionAt, actionPath, fixtureName, heroOf } from './contract'
 import { ScreenContent } from './ScreenContent'
 import { currentRoute, historyDepth, mainLinks, moreLinks, routeUrl, sameRoute, screenRoute, writeHistory } from './navigation'
 import { applyTheme, bindBackButton } from './telegram'
@@ -56,10 +57,11 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
       setView(viewRef.current)
     },
   }), [api])
+  const photos = useMemo(() => createPhotoStore(api.photo), [api])
   const authorized = Boolean(telegram?.initData) || Boolean(fixture)
 
-  const run = useCallback(async (requested: Route, command?: { action: string; value?: string }): Promise<void> => {
-    if (!authorized || request.current?.kind === 'post' || (command && request.current)) return
+  const run = useCallback(async (requested: Route, command?: { action: string; value?: string }): Promise<boolean> => {
+    if (!authorized || request.current?.kind === 'post' || (command && request.current)) return false
     request.current?.controller.abort()
     const job: Request = { kind: command ? 'post' : 'get', controller: new AbortController() }
     request.current = job
@@ -70,7 +72,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
       const result = command
         ? await api.post(command.action, command.value, job.controller.signal)
         : await api.get(requested, job.controller.signal)
-      if (request.current !== job || deferredPop.current) return
+      if (request.current !== job || deferredPop.current) return false
       const resolved = screenRoute(requested, result.page)
       if (!sameRoute(requested, resolved)) {
         const resetDepth = requested.page === 'onboarding' || resolved.page === 'onboarding'
@@ -80,14 +82,16 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
       }
       setRoute(resolved)
       setView({ route: resolved, screen: result })
+      return true
     } catch (error) {
-      if (request.current !== job || deferredPop.current) return
+      if (request.current !== job || deferredPop.current) return false
       const uncertain = Boolean(command && error instanceof HabitsError && (error.status === 0 || error.status >= 500))
       setFailure({
         text: error instanceof HabitsError ? error.message : 'Не удалось обновить экран.',
         status: error instanceof HabitsError ? error.status : undefined,
         checkResult: uncertain,
       })
+      return false
     } finally {
       if (request.current === job) {
         request.current = undefined
@@ -118,20 +122,18 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     void run(next)
   }, [run])
 
-  const onAction = useCallback((action: string, value?: string) => {
+  const onAction = useCallback(async (action: string, value?: string) => {
     if (!background.busy) {
-      void run(currentRoute(), { action, value })
-      return
+      return run(currentRoute(), { action, value })
     }
     // Фоновый `study` ещё идёт и гасит токены экрана: дожидаемся его и берём токен с нового экрана.
     const origin = viewRef.current
-    void background.idle().then(() => {
-      const current = viewRef.current
-      if (!origin || !current || JSON.stringify(origin.route) !== JSON.stringify(current.route)) return
-      const path = current.screen === origin.screen ? [] : actionPath(origin.screen, action)
-      const token = path ? (path.length ? actionAt(current.screen, path) : action) : undefined
-      if (token) void run(currentRoute(), { action: token, value })
-    })
+    await background.idle()
+    const current = viewRef.current
+    if (!origin || !current || JSON.stringify(origin.route) !== JSON.stringify(current.route)) return false
+    const path = current.screen === origin.screen ? [] : actionPath(origin.screen, action)
+    const token = path ? (path.length ? actionAt(current.screen, path) : action) : undefined
+    return token ? run(currentRoute(), { action: token, value }) : false
   }, [background, run])
 
   /** `study`: фоновая отправка без индикации и без показа ошибки; ответ молча заменяет экран. */
@@ -154,6 +156,12 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
   const showBack = canGoBack && (route.target !== undefined || !topLevel)
 
   const back = useCallback(() => {
+    // Открыто фото дневника или окно покупки: «Назад» Telegram закрывает его, а не страницу.
+    const viewer = document.querySelector<HTMLDialogElement>('dialog[open]')
+    if (viewer) {
+      viewer.close()
+      return
+    }
     if (request.current?.kind === 'post') return
     if (historyDepth() > 0) window.history.back()
     else navigate({ page: 'home' }, 'replace')
@@ -195,10 +203,20 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     }
   }, [run])
 
+  const hero = mountedScreen ? heroOf(mountedScreen) : undefined
+  const stepBack = onboarding && hero?.type === 'onboarding' ? hero.back?.action : undefined
+  const stepBackBlocked = useRef(false)
+  stepBackBlocked.current = Boolean(pending || failure?.checkResult)
+  const onStepBack = useCallback(() => {
+    if (stepBack && !stepBackBlocked.current) void onAction(stepBack)
+  }, [onAction, stepBack])
+
   useEffect(() => {
     if (canGoBack) return bindBackButton(telegram?.BackButton, back)
+    // В онбординге нативная «Назад» ведёт на предыдущий шаг, если сервер его выдал.
+    if (stepBack) return bindBackButton(telegram?.BackButton, onStepBack)
     telegram?.BackButton?.hide()
-  }, [back, canGoBack])
+  }, [back, canGoBack, onStepBack, stepBack])
 
   useEffect(() => {
     if (!pending && focusNext.current && (mountedScreen || failure)) {
@@ -219,7 +237,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     window.open(safe, '_blank', 'noopener,noreferrer')
   }, [])
 
-  function navigationLink(link: { page: string; label: string; icon?: string }) {
+  function navigationLink(link: (typeof mainLinks)[number]) {
     const active = route.page === link.page
     const next = { page: link.page }
     const follow = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -229,15 +247,16 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     }
     return (
       <a key={link.page} href={routeUrl(next, new URL(window.location.href)).href} onClick={follow}
-        className={active ? 'on' : undefined}
+        className={active ? 'on' : undefined} aria-label={link.title}
         aria-current={active ? 'page' : undefined} aria-disabled={pending === 'post' || undefined}>
-        {link.icon && <Icon name={link.icon} className="nav-icon" />}
+        <Icon name={link.icon} className="nav-icon" />
         <span>{link.label}</span>
       </a>
     )
   }
 
-  const section = [...mainLinks, ...moreLinks].find(link => link.page === route.page)?.label
+  const sectionLink = [...mainLinks, ...moreLinks].find(link => link.page === route.page)
+  const section = sectionLink?.title ?? sectionLink?.label
   const stateTitle = !authorized ? 'Откройте в Telegram' : failure ? (section ?? 'Привычки') : 'Заряжаем штангу…'
   const errorBlock = failure && (
     <div className="err">
@@ -293,7 +312,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
 
         {mountedScreen && errorBlock}
         {mountedScreen && (
-          <ScreenContent key={JSON.stringify(route)} screen={mountedScreen} headingRef={heading} studied={studied}
+          <ScreenContent key={JSON.stringify(route)} screen={mountedScreen} headingRef={heading} studied={studied} photos={photos}
             disabled={Boolean(pending || failure?.checkResult)}
             onNavigate={navigate} onAction={onAction} onExternal={openExternal} onClose={close} onStudy={study} />
         )}

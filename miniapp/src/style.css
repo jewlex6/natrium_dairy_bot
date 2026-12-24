@@ -152,6 +152,7 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 
 /* Циферблат */
 .dial{position:relative;width:232px;height:232px;margin:4px auto 0}
+.dial:not(.sm){width:min(100%,232px);height:auto;aspect-ratio:1;flex-shrink:0}
 .dial svg{width:100%;height:100%}
 .dial .hand{transform-origin:116px 116px;animation:plR 0s}
 .dial .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
@@ -174,14 +175,31 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 .chip{min-height:34px;padding:0 12px;border-radius:999px;background:var(--tile);color:var(--ink);font:700 13px "Manrope Variable",Manrope,sans-serif;display:inline-flex;align-items:center;border:0}
 
 /* Мировые часы */
-.tz{display:flex;flex-direction:column;gap:6px}
-.tz button{min-height:62px;border-radius:18px;padding:8px 12px;background:var(--tile);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:12px}
+.tz{display:flex;flex-direction:column;gap:6px;container-type:inline-size;min-width:0}
+.tz button{min-height:62px;border-radius:18px;padding:8px;background:var(--tile);color:var(--ink);text-decoration:none;display:grid;grid-template-columns:28px minmax(0,1fr) max-content;align-items:center;gap:5px;min-width:0;box-sizing:border-box}
 .tz button.on{background:var(--rs);box-shadow:inset 0 0 0 1.5px #f09bb0}
-.tz svg{flex-shrink:0}
-.tz span{flex-grow:1;display:flex;flex-direction:column;line-height:1.3}
-.tz span small{font-size:12px;color:var(--mu);font-weight:650}
-.tz button > b{font:600 17px "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em}
+.tz svg{width:100%;height:auto;flex-shrink:0}
+.tz button > span{min-width:0;display:flex;flex-direction:column;line-height:1.3;font-size:13px;overflow-wrap:anywhere}
+.tz button > span small{font-size:12px;color:var(--mu);font-weight:650}
+.tz button > b{font:600 14px "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em;justify-self:end;white-space:nowrap}
 .tz button.on > b{color:var(--ri)}
+@container (width >= 280px){
+  .tz button{grid-template-columns:36px minmax(0,1fr) max-content;gap:8px;padding:8px 10px}
+  .tz button > span{font-size:14px}
+  .tz button > b{font-size:16px}
+}
+@container (width >= 340px){
+  .tz button{grid-template-columns:40px minmax(0,1fr) max-content;gap:12px;padding:8px 12px}
+  .tz button > b{font-size:17px}
+}
+@container (width < 215px){
+  .tz button{grid-template-columns:28px minmax(0,1fr) max-content}
+  .tz button > svg{grid-column:1;grid-row:1/3}
+  .tz button > span{display:contents}
+  .tz .tz-city{grid-column:2/-1;grid-row:1}
+  .tz button > span > small{grid-column:2;grid-row:2}
+  .tz button > b{grid-column:3;grid-row:2}
+}
 .sec-hand{transform-origin:20px 20px;animation:spin 60s linear infinite}
 
 /* Задания: аккордеон */
@@ -222,8 +240,28 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 .day24 .night{position:absolute;top:0;bottom:0;background:#2b25270f}
 .ticks{display:flex;justify-content:space-between;font-size:10.5px;font-weight:700;color:var(--mu);padding:0 2px}
 .tm{display:flex;align-items:center;justify-content:space-between;background:var(--tile);border-radius:16px;padding:6px}
-.tm b{font:600 22px "Unbounded Variable",Unbounded,sans-serif}
-.tm button{width:40px;height:40px;border:0;border-radius:12px;background:var(--p);color:var(--ink);font:700 20px "Manrope Variable",Manrope,sans-serif}
+.time-form{display:flex;flex-direction:column;gap:10px;min-width:0}
+.time-form p.hint{margin:0}
+.setup-all-days{align-self:stretch}
+.tm button{flex-shrink:0;width:40px;height:40px;border:0;border-radius:12px;background:var(--p);color:var(--ink);font:700 20px "Manrope Variable",Manrope,sans-serif}
+.tm .tv{flex:1;min-width:0;width:auto;height:auto;border-radius:12px;background:transparent;font:600 clamp(16px,5vw,22px) "Unbounded Variable",Unbounded,sans-serif;text-align:center;padding:8px 0;cursor:pointer}
+.tm .tv:focus-visible,.wheel:focus-visible{outline:2px solid var(--ri);outline-offset:-2px}
+.tm .tv[aria-expanded="true"]{color:var(--ri)}
+.tm button:disabled{opacity:.5}
+.wheels{position:relative;display:flex;align-items:center;justify-content:center;gap:4px;height:200px;background:var(--tile);border-radius:16px;overflow:hidden}
+.wheels .band{position:absolute;left:8px;right:8px;top:80px;height:40px;border-radius:12px;background:var(--p);box-shadow:0 0 0 1px var(--line);pointer-events:none}
+.wheels .sep{position:relative;font:600 22px "Unbounded Variable",Unbounded,sans-serif;color:var(--ink)}
+.wheel{position:relative;flex:0 1 96px;min-width:0;height:200px;padding:80px 0;box-sizing:border-box;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-y;-webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+.wheel::-webkit-scrollbar{display:none}
+.wheel .wr{height:40px;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;font:600 20px "Unbounded Variable",Unbounded,sans-serif;color:var(--mu);cursor:pointer;user-select:none;-webkit-user-select:none}
+.wheel .wr.on{color:var(--ink)}
+.wheel .wr.mu{opacity:.35}
+@media (prefers-reduced-motion: reduce){.wheel{scroll-behavior:auto}}
+.hero-back{position:relative;align-self:flex-start;min-height:36px;margin:-4px 0 -2px -6px;padding:0 10px 0 8px;border:0;border-radius:999px;background:#ffffff1f;color:#fff;font:700 14px "Manrope Variable",Manrope,sans-serif;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.hero-back span{font-size:20px;line-height:1;margin-top:-2px}
+.hero-back:hover:not(:disabled){background:#ffffff33}
+.hero-back:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.hero-back:disabled{opacity:.5}
 .cnt{display:flex;align-items:center;justify-content:space-between;padding:0 4px;font-size:13px;font-weight:700;color:var(--mu)}
 
 /* Купон */
@@ -252,7 +290,7 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 .wod .hd small{font-size:12px;font-weight:700;color:#c9bcbf;letter-spacing:.08em}
 .wod .row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1.5px dashed #ffffff26}
 .wod .row .e{font-size:22px;width:28px;text-align:center}
-.wod .row div{flex-grow:1;font-size:13.5px;line-height:1.35}
+.wod .row div{flex-grow:1;font-size:13.5px;line-height:1.35;white-space:pre-line}
 .wod .row div small{display:block;color:#b6a9ac;font-size:12px}
 .stamp{flex-shrink:0;padding:4px 8px;border-radius:8px;font:800 10.5px "Manrope Variable",Manrope,sans-serif;letter-spacing:.12em;text-transform:uppercase;transform:rotate(-7deg)}
 .stamp.ok{color:#ff5b80;box-shadow:inset 0 0 0 2px #ff5b80;animation:pop .7s cubic-bezier(.3,1.4,.5,1) .4s both}
@@ -262,15 +300,21 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 .chalk{position:absolute;right:-20px;top:-26px;font:700 120px/1 "Unbounded Variable",Unbounded,sans-serif;color:#ffffff08;letter-spacing:-.06em;pointer-events:none}
 
 /* Серия и неделя */
-.streak{display:flex;align-items:center;gap:14px;position:relative}
+.streak{display:flex;align-items:center;gap:14px;position:relative;margin:8px 0 4px}
 .flame{width:56px;height:64px;flex-shrink:0;transform-origin:50% 90%;animation:flick 1.6s ease-in-out infinite}
 .streak b{display:block;font:700 34px/1 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.04em}
 .streak small{font-size:13px;color:#e2d8da;font-weight:650}
-.pts{margin-left:auto;text-align:right}
-.pts b{font-size:20px}
-.week{position:relative;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:6px}
+.streak .status{display:inline-block;margin-top:7px;padding:4px 10px;border-radius:999px;background:#ffffff1f;color:#fff;font-size:12px;font-weight:750;line-height:1.3}
+.pts{flex-shrink:0;margin-left:auto;padding:11px 14px 10px;border-radius:18px;background:#e3194b;text-align:center}
+.streak .pts b{font-size:23px}
+.streak .pts small{display:block;margin-top:3px;color:#fff;font-size:12.5px}
+@media (max-width:360px){
+  .streak{gap:10px}.streak .flame{width:40px;height:46px}.streak b{font-size:28px}
+  .pts{padding:10px 10px 9px}.streak .pts b{font-size:18px}
+}
+.week{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
 .week span{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#c9bcbf}
-.week i{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 2px #ffffff2e;display:grid;place-items:center;font-style:normal;font-size:13px}
+.week i{width:min(30px,100%);aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 2px #ffffff2e;display:grid;place-items:center;font-style:normal;font-size:13px}
 .week i.ok{background:#e3194b;box-shadow:none;color:#fff}
 .week i.fr{background:#d8ecfb;box-shadow:none}
 .week i.now{box-shadow:inset 0 0 0 2px #ffffff;animation:ring 1.8s ease-out infinite}
@@ -280,10 +324,13 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 .tiles button i{width:34px;height:34px;border-radius:12px;background:var(--rs);color:var(--ri);display:grid;place-items:center;font-style:normal}
 .tkt{flex-shrink:0;display:flex;align-items:center;gap:14px;background:var(--p);border-radius:22px;padding:14px 16px}
 .tkt .clk{width:46px;height:46px;flex-shrink:0}
-.tkt div{flex-grow:1}
+.tkt-content{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;overflow-wrap:anywhere}
+.tkt-date{flex:1 1 auto;min-width:0}
 .tkt small{display:block;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--mu)}
 .tkt b{font:600 15px/1.35 "Unbounded Variable",Unbounded,sans-serif}
-.tkt em{font-style:normal;font-size:12px;font-weight:800;color:var(--ri);background:var(--rs);padding:6px 10px;border-radius:999px;white-space:nowrap}
+.tkt em{flex:none;max-width:100%;font-style:normal;font-size:12px;font-weight:800;color:var(--ri);background:var(--rs);padding:6px 10px;border-radius:999px}
+.tkt-send{flex:1 1 100%;min-width:0;min-height:44px;margin-top:4px;padding:10px 14px;border:0;border-radius:14px;background:var(--rs);color:var(--ri);font:800 14px "Manrope Variable",Manrope,sans-serif;cursor:pointer}
+.tkt-note{flex:1 1 100%;margin:0;font-size:12px;line-height:1.35;color:var(--mu)}
 
 /* Статистика */
 .big-n{display:flex;align-items:flex-end;gap:10px}
@@ -358,13 +405,11 @@ details.how p{margin:10px 0 0;color:var(--mu);font-size:13px}
 .cpn.got .lf b,.cpn.got .lf small{color:#ffffff}
 .auto{flex-shrink:0;position:relative;display:flex;align-items:center;gap:14px;background:var(--p);border-radius:22px;padding:16px;box-shadow:inset 0 0 0 1.5px #f09bb0}
 .auto .pin{width:46px;height:46px;flex-shrink:0;border-radius:50%;background:var(--rs);display:grid;place-items:center;animation:pulse 2s ease-out infinite}
-.auto div{flex-grow:1;display:flex;flex-direction:column;line-height:1.3}
+.auto>div{flex-grow:1;min-width:0;display:flex;flex-direction:column;line-height:1.3;overflow-wrap:anywhere}
 .auto small{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--mu)}
-.auto b{font:600 17px/1.35 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em}
+.auto b{font:600 17px/1.35 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em;text-wrap:balance}
 .auto span:not(.pin):not(.ck){font-size:13px;color:var(--mu)}
 .auto .ck{position:static}
-.tz button.on{background:var(--tile);box-shadow:none}
-.tz button.on > b{color:var(--ink)}
 
 /* ===== Раунд 3: разделы, полуштанга, уровни, задания ===== */
 details.secs{flex-shrink:0;background:var(--p);border-radius:22px;padding:4px}
@@ -376,6 +421,7 @@ details.secs[open] summary .chev{transform:rotate(180deg);background:var(--rs);c
 details.secs .tiles{padding:4px 6px 8px}
 details.secs .tiles button{background:var(--tile);min-height:80px}
 
+.wbell{display:block;flex-shrink:0;width:82px;height:76px;margin-left:auto}
 .half{flex-grow:1;min-width:0;height:54px}
 .half svg{display:block;width:100%;height:100%;overflow:visible}
 .donuts text{font-size:14px}
@@ -415,14 +461,6 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .facts{display:flex;gap:6px;flex-wrap:wrap}
 .facts span{height:30px;padding:0 10px;border-radius:10px;background:var(--tile);font-size:12px;font-weight:700;color:var(--mu);display:inline-flex;align-items:center;gap:5px}
 .facts b{color:var(--ink)}
-.tc .acts{flex-wrap:nowrap}
-.tc .acts > *{flex:1 1 0}
-.prep{position:relative;background:#2b2527;color:#ffffff}
-.dark .prep{background:#f4eeee;color:#2b2527}
-.prep em{font-style:normal;height:22px;padding:0 7px;border-radius:999px;background:#e3194b;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center}
-.prep:after{content:"";position:absolute;top:-2px;right:6px;width:10px;height:10px;border-radius:50%;background:#ffb627;box-shadow:0 0 0 2px var(--p);animation:ring2 1.8s ease-out infinite}
-@keyframes ring2{0%{box-shadow:0 0 0 2px var(--p),0 0 0 2px #ffb62799}100%{box-shadow:0 0 0 2px var(--p),0 0 0 12px #ffb62700}}
-.prep.ok{background:var(--tile);color:var(--mu)}.prep.ok:after{display:none}
 .tc.newl{box-shadow:inset 0 0 0 1.5px #f09bb0}
 
 /* карточка задания: детали */
@@ -483,7 +521,6 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .flow .up{flex:1;border-radius:16px;background:#e3194b;color:#fff;padding:10px;text-align:center;font-size:11.5px;font-weight:700}
 .flow .up b{display:block;font:700 18px/1.2 "Unbounded Variable",Unbounded,sans-serif}
 .rule p{margin:0;font-size:13px;color:var(--mu)}
-.prep{white-space:nowrap;padding:0 12px;gap:6px}
 .aud,.aud *{text-decoration:none}
 .stk > span{width:112px}
 
@@ -510,9 +547,14 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .sw:after{content:"";position:absolute;top:3px;left:25px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 6px #2b252740}
 .bib.sm{margin:4px 2px 2px;padding:24px 16px 16px;transform:rotate(-1deg)}
 .bib.sm .no{font-size:44px}
-.bib.sm .gl{font-size:16px}
-.bib .ed{position:absolute;right:12px;top:18px;width:30px;height:30px;border-radius:50%;background:#f5efee;display:grid;place-items:center;border:0;color:#2b2527;z-index:1}
+.bib.sm .gl{font-size:16px;overflow-wrap:anywhere}
+.bib .ed,.note .ed{width:30px;height:30px;border-radius:50%;background:#f5efee;display:grid;place-items:center;padding:0;border:0;color:#2b2527;z-index:1}
+.bib .ed{position:absolute;top:46px;right:12px}
 .note{position:relative;background:#fff3cf;color:#4d3210;border-radius:6px 18px 18px 18px;padding:18px 16px 14px;transform:rotate(1.2deg);box-shadow:0 10px 22px #2b252714}
+.setg .note{overflow-wrap:anywhere}
+.note:has(.ed){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px}
+.note .ed{grid-area:1/2}
+.note:has(.ed) b{grid-column:1/-1}
 .dark .note{background:#3a2c12;color:#ffe2b0}
 .note:before{content:"";position:absolute;top:-9px;left:50%;margin-left:-34px;width:68px;height:18px;border-radius:3px;background:#e3194b55;transform:rotate(-3deg)}
 .note small{display:block;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.7}
@@ -522,8 +564,27 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .danger b{display:block;color:#b80f3a;font-size:14px}
 .dark .danger b{color:#ff8fab}
 .dn .ck svg,.dn.sm .ck svg{position:static;width:14px;height:14px}
-.bib .ed{top:46px;right:12px}
 .auto.flat b{font-size:15px}
+
+@media (max-width: 445px) {
+  .auto {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px 8px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .auto > div { display: contents; }
+  .auto .pin, .auto.flat .pin { grid-area: 1 / 1; width: 30px; height: 30px; }
+  .auto small { grid-area: 1 / 2; }
+  .auto .ck { grid-area: 1 / 3; }
+  .auto b, .auto > div > span, .auto .chg { grid-column: 1 / -1; }
+  .auto .chg { justify-self: end; max-width: 100%; min-height: 34px; height: auto; padding-block: 6px; }
+}
+
+@media (min-width: 310px) and (max-width: 445px) {
+  .auto.flat .chg { grid-area: 1 / 3; }
+}
 
 /* Библиотека */
 .lib{flex-shrink:0;position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;border-radius:26px;padding:18px 16px;text-decoration:none;color:var(--ink);background:var(--p);transition:transform .3s cubic-bezier(.3,1.4,.5,1)}
@@ -607,20 +668,21 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .scrim { position: fixed; inset: 0; z-index: 2; background: #2b25270f; }
 .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 2;
   width: min(calc(100% - 32px), 448px); border-radius: 26px; background: var(--dockbg); box-shadow: 0 10px 30px #2b252714; padding: 6px;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .dark .dock { box-shadow: inset 0 0 0 1px #ffffff12; }
 .dock a { min-height: 56px; border-radius: 20px; color: var(--mu); text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 700; }
 .dock a.on { background: var(--rs); color: var(--ri); }
 .nav-icon { width: 22px; height: 22px; stroke-width: 1.9; }
-@media (pointer: coarse) { .app:has(input:focus, select:focus) .dock { visibility: hidden; } }
+@media (pointer: coarse) {
+  .app:has(input:focus, select:focus, .goal-form:focus-within, .goal-form:active) .dock { visibility: hidden; }
+}
 
 /* кнопки на месте прежних ссылок макета */
-.dn button, .tz button, .tiles button, .lib, .lvl, .lvc, .rope, .note, .wod .go, .big, .chg, .sw, .ck, .more button {
+.dn button, .tz button, .tiles button, .lib, .lvl, .lvc, .rope, button.note, .wod .go, .big, .chg, .sw, .ck, .more button {
   border: 0; font-family: inherit; cursor: pointer;
 }
 .dn button, .tz button, .tiles button, .lib, .lvl, .lvc, .note { text-align: left; }
 .tz button { width: 100%; }
-.tz button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--line); }
 .rope { background: none; padding: 0; }
 .lvl { width: 100%; }
 .lvl .chev-right { width: 18px; height: 18px; color: var(--mu); transform: rotate(-90deg); flex-shrink: 0; }
@@ -646,7 +708,7 @@ button.ck { padding: 0; }
 .note { display: block; width: 100%; font: inherit; }
 .note b { font-family: "Unbounded Variable", Unbounded, sans-serif; }
 .note:disabled { opacity: 1; cursor: default; }
-.bib .ed svg { width: 14px; height: 14px; }
+.bib .ed svg, .note .ed svg { width: 14px; height: 14px; }
 .bib .pin { pointer-events: none; }
 .bell svg { width: 24px; height: 24px; color: #e3194b; }
 .auto .pin svg { width: 22px; height: 22px; color: #e3194b; }
@@ -769,3 +831,110 @@ dl.ms .m{flex:1 1 calc(50% - 4px)}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){.state,.fall-bar,.fall-plate,.fall-badge{animation:none}}
+
+.freeze-buy,.freeze-cancel{border:0;border-radius:16px;min-height:44px;padding:8px 12px;font:700 14px "Manrope Variable",Manrope,system-ui,sans-serif}
+.freeze-buy{background:#b80f3a;color:white}
+.freeze-cancel{background:var(--tile);color:var(--ink)}
+.freeze-buy:disabled,.freeze-cancel:disabled{opacity:.6}
+.freeze-confirm{display:flex;flex-direction:column;gap:8px}
+
+/* Блок «Заморозки» в статистике и окно покупки */
+.freeze-tile{border:0;color:inherit;text-align:left;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.freeze-plus{flex-shrink:0}
+.freeze-tile:active .freeze-plus{transform:scale(.92)}
+html:has(.freeze-dialog[open]){overflow:hidden}
+.freeze-dialog{width:min(100% - 32px,400px);max-width:none;margin:auto;padding:0;border:0;border-radius:22px;background:var(--p);color:var(--ink)}
+.freeze-dialog::backdrop{background:#0d0a0b99}
+.freeze-dialog-body{display:flex;flex-direction:column;gap:12px;padding:20px}
+.freeze-dialog h2{margin:0;font-size:18px;font-weight:800;line-height:1.3}
+.freeze-dialog p{margin:0;color:var(--mu)}
+.freeze-dialog .freeze-note{background:var(--tile);border-radius:12px;padding:10px;text-align:center;font-weight:700}
+
+/* ── Дневник питания ── */
+.dday{flex-shrink:0;display:flex;align-items:center;gap:10px;background:var(--p);border-radius:24px;padding:10px}
+.dday>div{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column;line-height:1.3;overflow-wrap:anywhere}
+.dday b{font:650 18px/1.3 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em}
+.dday small{font-size:12.5px;font-weight:700;color:var(--mu)}
+.ddarrow{width:44px;height:44px;flex-shrink:0;border:0;border-radius:50%;padding:0;background:var(--tile);color:var(--ink);display:grid;place-items:center}
+.ddarrow svg{width:20px;height:20px}
+.ddarrow:disabled{opacity:.35}
+.dentry{flex-shrink:0;background:var(--p);border-radius:24px;overflow:hidden}
+.dphotos{display:grid;gap:3px;aspect-ratio:4/3;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.dphotos.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dphotos.n3{grid-template-columns:minmax(0,2fr) minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}
+.dphotos.n3 .ph:first-child{grid-row:1/3}
+.dphotos.n4{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+.ph{position:relative;min-width:0;min-height:0;border:0;padding:0;background:var(--tile);color:var(--mu);overflow:hidden}
+.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ph:focus-visible{outline-offset:-4px;border-radius:0}
+.ph--loading{animation:breathe 1.6s ease-in-out infinite}
+.ph-error{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;font-size:12.5px;font-weight:800;line-height:1.3;text-align:center}
+.ph-error small{font-size:11px;font-weight:650}
+.ph-more{position:absolute;inset:0;display:grid;place-items:center;background:#171314a6;color:#fff;font:650 24px "Unbounded Variable",Unbounded,sans-serif}
+.dbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
+.dhead{display:flex;align-items:center;gap:12px}
+.dhead>div{flex:1;min-width:0}
+.dem{width:44px;height:44px;flex-shrink:0;border-radius:15px;background:var(--rs);display:grid;place-items:center;font-size:22px}
+.dhead h2{margin:0;font:650 15px/1.3 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em}
+.dhead small{display:block;font-size:12.5px;color:var(--mu)}
+.dhead time{flex-shrink:0;font-size:13px;font-weight:800;color:var(--mu);font-variant-numeric:tabular-nums}
+.dentry--unset .dem{background:var(--tile)}
+.dentry--unset h2{font:800 14.5px/1.3 "Manrope Variable",Manrope,sans-serif;letter-spacing:0;color:var(--mu)}
+.dbody p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dfoot{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:4px 12px;text-align:center}
+.dfoot p{margin:0;text-wrap:balance;font-size:13px;color:var(--mu)}
+.dfoot .b{background:var(--p)}
+.card.dempty{align-items:center;text-align:center;padding:22px 18px 18px}
+.dempty>svg{width:min(200px,100%);height:auto}
+.dempty .shadow{fill:var(--tile)}
+.dempty .rim{fill:var(--tile);stroke:var(--line);stroke-width:2}
+.dempty .well{fill:var(--p);stroke:var(--line);stroke-width:2}
+.dempty .cutlery{fill:none;stroke:var(--mu);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.dempty .bp{align-self:stretch;flex-basis:auto}
+.dlock{position:relative;overflow:hidden;flex-shrink:0;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;background:#2b2527;color:#f4eeee;border-radius:28px;padding:22px 18px 18px}
+.dlock>*{position:relative}
+.dlock>.ring{position:absolute}
+.dlock h1{align-self:flex-start;margin:0 4px 18px;max-width:280px;text-align:left;font:650 26px/1.12 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.03em;color:#fff}
+.dark .dlock{background:#352d30;box-shadow:inset 0 0 0 1px #ffffff14}
+.dlock-icon{width:68px;height:68px;border-radius:22px;background:#e3194b;color:#fff;display:grid;place-items:center}
+.dlock-icon svg{width:36px;height:36px}
+.dlock h2{margin:6px 0 0;font:650 20px/1.25 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em}
+.dlock>b{font-size:15px}
+.dscale{align-self:stretch;display:flex;align-items:center;gap:4px;height:30px;margin-top:8px}
+.dscale i{flex:1;min-width:0;height:10px;border-radius:999px;background:#ffffff1f}
+.dscale .done{background:#e3194b}
+.dscale .now{background:#ff8fab;box-shadow:0 0 0 2px #2b2527,0 0 0 4px #ff8fab}
+.dscale .goal{flex:0 0 28px;height:28px;border-radius:10px;background:#f4eeee;color:#2b2527;display:grid;place-items:center}
+.dscale .goal svg{width:17px;height:17px}
+.dlock small{font-size:12.5px;font-weight:700;color:#c9bcbf}
+.dlock p{margin:4px 0 0;color:#e2d8da;white-space:pre-line}
+.dlock-open{align-self:stretch;min-height:46px;margin-top:10px;border:0;border-radius:16px;background:#f4eeee;color:#2b2527;font:800 14px "Manrope Variable",Manrope,sans-serif}
+
+/* Просмотр фото */
+html:has(.viewer[open]){overflow:hidden}
+.viewer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;background:#0d0a0b;color:#f4eeee;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+.viewer[open]{display:flex;flex-direction:column;gap:12px}
+.viewer::backdrop{background:#0d0a0b}
+.viewer button{border:0;background:#ffffff1f;color:#fff}
+.viewer-top{display:flex;align-items:center;justify-content:space-between;font-weight:800;padding-left:4px}
+.viewer-top button,.viewer-nav button{width:44px;height:44px;flex-shrink:0;border-radius:50%;padding:0;display:grid;place-items:center;font-size:18px}
+.viewer-nav{display:flex;justify-content:center;gap:24px}
+.viewer-nav svg{width:22px;height:22px}
+.viewer-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.viewer-stage img{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:14px}
+.viewer .viewer-retry{min-height:44px;padding:8px 18px;border-radius:999px;font-weight:700}
+
+/* «Все разделы» с дневником: семь плиток и длинное название на узком экране. */
+details.secs .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+details.secs summary { white-space: nowrap; }
+details.secs .peek { min-width: 0; overflow: hidden; }
+@media (max-width: 350px) {
+  details.secs .peek { font-size: 11px; gap: 1px; }
+  details.secs .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Пять вкладок на узком экране */
+@media (max-width: 374px) {
+  .dock { padding: 5px; gap: 0; }
+  .dock a { font-size: 10px; letter-spacing: -.01em; }
+}

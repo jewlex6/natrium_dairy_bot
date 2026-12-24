@@ -68,6 +68,18 @@
         "streak": 0,
         "best": 9,
         "freezes": 0,
+        "freeze": {
+          "type": "freeze_purchase",
+          "freezes": 0,
+          "capacity": 2,
+          "price": 200,
+          "available_points": 685,
+          "missing_points": 0,
+          "buy": {
+            "label": "Купить за 200 очков",
+            "action": "fixture-freeze"
+          }
+        },
         "calendar": {
           "label": "Календарь",
           "page": "stats",

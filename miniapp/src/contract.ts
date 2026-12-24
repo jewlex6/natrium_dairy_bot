@@ -4,6 +4,7 @@ import type { Card, Hero, Screen, View } from './api.ts'
 const requiredArrays: Record<View['type'], string[]> = {
   checklist: ['rows'],
   next_checklist: [],
+  freeze_purchase: [],
   sections: ['links'],
   challenge: [],
   task: [],
@@ -32,6 +33,10 @@ const requiredArrays: Record<View['type'], string[]> = {
   setup: [],
   coupons: ['items'],
   finish: ['plan'],
+  diary_day: [],
+  diary_entry: ['photos'],
+  diary_empty: [],
+  diary_locked: [],
 }
 
 const requiredObjects: Partial<Record<View['type'], string[]>> = {
@@ -44,6 +49,26 @@ const requiredObjects: Partial<Record<View['type'], string[]>> = {
   reminders: ['toggle'],
   goal: ['field'],
   finish: ['start'],
+}
+
+const isText = (value: unknown) => typeof value === 'string'
+const isPageLink = (value: unknown) => isRecord(value) && isText(value.label) && isText(value.page)
+
+/** Виды дневника проверяются целиком: с битыми данными остаётся запасная карточка с title/text. */
+const validViews: Partial<Record<View['type'], (view: Record<string, unknown>) => boolean>> = {
+  diary_day: view => isText(view.label) && isText(view.date)
+    && [view.prev, view.next].every(link => link === undefined || isPageLink(link)),
+  diary_entry: view => isText(view.emoji) && isText(view.meal) && isText(view.time)
+    && (view.photos as unknown[]).every(isText)
+    && (view.text === undefined || isText(view.text)) && (view.unset === undefined || view.unset === true),
+  diary_empty: view => isText(view.title) && isText(view.text),
+  diary_locked: view => {
+    const { level, current, total } = view
+    // level нет, если уровень дневника отключён в каталоге.
+    return [level ?? 1, current, total].every(n => Number.isInteger(n) && Number(n) >= 1)
+      && Number(total) <= 30 && Number(level ?? 1) <= Number(total) && Number(current) <= Number(total)
+      && isText(view.title) && isText(view.text) && isPageLink(view.open)
+  },
 }
 
 const heroTypes: Hero['type'][] = ['title', 'streak', 'task', 'direction', 'shelf', 'onboarding']
@@ -61,9 +86,26 @@ export function viewOf(card: Pick<Card, 'view'>): View | undefined {
   const view: unknown = card.view
   if (!isRecord(view) || !isKnownViewType(view.type)) return undefined
   const type = view.type
+  if (type === 'freeze_purchase') {
+    if (view.capacity !== 2 || !Number.isInteger(view.freezes) || Number(view.freezes) < 0 || Number(view.freezes) > 2
+      || !Number.isInteger(view.price) || Number(view.price) <= 0
+      || !Number.isInteger(view.available_points) || Number(view.available_points) < 0
+      || view.missing_points !== Math.max(Number(view.price) - Number(view.available_points), 0)) return undefined
+    if (view.buy !== undefined && (!isRecord(view.buy) || typeof view.buy.action !== 'string'
+      || typeof view.buy.label !== 'string' || view.freezes === view.capacity || view.missing_points !== 0)) return undefined
+  }
   if (requiredArrays[type].some(key => !Array.isArray(view[key]))) return undefined
   if (requiredObjects[type]?.some(key => !isRecord(view[key]))) return undefined
+  if (validViews[type]?.(view) === false) return undefined
+  if (type === 'next_checklist') return nextChecklist(view) as View
   return view as View
+}
+
+/** Кнопка «Отправить сейчас» и подпись необязательны: битые отбрасываются, сама карточка остаётся. */
+function nextChecklist(view: Record<string, unknown>) {
+  const { send, note, ...rest } = view
+  const valid = isRecord(send) && isText(send.label) && isText(send.action)
+  return { ...rest, ...(valid ? { send } : {}), ...(isText(note) ? { note } : {}) }
 }
 
 /** Типизированная шапка экрана либо undefined: тогда рисуются прежние title/subtitle/progress. */

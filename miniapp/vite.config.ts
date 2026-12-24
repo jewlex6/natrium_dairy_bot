@@ -26,6 +26,6 @@ export default defineConfig({
   plugins: [devFixtures()],
   build: { modulePreload: false },
   server: {
-    proxy: { '/api/habits': 'http://127.0.0.1:5175' },
+    proxy: { '/api/habits': 'http://127.0.0.1:5175', '/api/diary': 'http://127.0.0.1:5175' },
   },
 })

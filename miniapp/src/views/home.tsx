@@ -47,14 +47,18 @@ export function NextChecklistView({ view }: { view: Of<'next_checklist'> }) {
   return (
     <section className="tkt">
       <ClockFace size={46} minutes={minutes} />
-      <div><small>Следующий чек-лист</small><b>{view.when}</b></div>
-      {view.relative && <em>{view.relative}</em>}
+      <div className="tkt-content">
+        <div className="tkt-date"><small>Следующий чек-лист</small><b>{view.when}</b></div>
+        {view.relative && <em>{view.relative}</em>}
+        <ActionButton action={view.send} className="tkt-send" />
+        {view.note && <p className="tkt-note">{view.note}</p>}
+      </div>
     </section>
   )
 }
 
 const sectionIcons: Record<string, string> = {
-  tasks: '✅', path: '🧗', stats: '📊', achievements: '🏅', library: '📚', settings: '⚙️',
+  diary: '🍽', tasks: '✅', path: '🧗', stats: '📊', achievements: '🏅', library: '📚', settings: '⚙️',
 }
 
 export function SectionsView({ view }: { view: Of<'sections'> }) {
@@ -86,7 +90,7 @@ export function ChallengeView({ view }: { view: Of<'challenge'> }) {
         <circle cx="32" cy="32" r="30" fill="#e3194b" /><circle cx="32" cy="32" r="22" fill="#ffffff" />
         <circle cx="32" cy="32" r="14" fill="#e3194b" /><circle cx="32" cy="32" r="6" fill="#ffffff" />
       </svg>
-      <div className="lab">🎯 Мини-челлендж на эту неделю</div>
+      <div className="lab">🎯 Мини-челлендж{view.week !== undefined ? ` недели ${view.week}` : ''}</div>
       <h2>{view.title}</h2>
       <p>{view.text}</p>
       <div className="row2">

@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import type { Hero, Screen } from '../api'
 import { plural } from '../format'
-import { Barbell, DifficultyTag, HalfBarbell, LevelTag, Ring } from './parts'
+import { ActionButton, Barbell, DifficultyTag, LevelTag, Ring, WeekBell } from './parts'
 
 function Flame() {
   return (
@@ -60,8 +60,8 @@ export function HeroBlock({ hero, screen, headingRef }: {
           <p>Неделя {hero.week} · Этап {hero.stage}</p>
           <div className="streak">
             <Flame />
-            <div><b>{hero.streak}</b><small>{plural(hero.streak, ['день подряд', 'дня подряд', 'дней подряд'])}</small></div>
-            <div className="pts"><b>{hero.points}</b><small>{plural(hero.points, ['очко', 'очка', 'очков'])} · {hero.status}</small></div>
+            <div><b>{hero.streak}</b><small>{plural(hero.streak, ['день подряд', 'дня подряд', 'дней подряд'])}</small><span className="status">{hero.status}</span></div>
+            <div className="pts"><b>{hero.points}</b><small>{plural(hero.points, ['очко', 'очка', 'очков'])}</small></div>
           </div>
           <div className="week" aria-label="Эта неделя">
             {hero.days.map((day, index) => (
@@ -83,7 +83,7 @@ export function HeroBlock({ hero, screen, headingRef }: {
           {hero.week_total !== undefined && hero.week_total > 0 && (
             <div className="wkp">
               <span>Эта неделя<b>{hero.week_done ?? 0} / {hero.week_total}</b></span>
-              <HalfBarbell done={hero.week_done ?? 0} total={hero.week_total} dark />
+              <WeekBell done={hero.week_done ?? 0} total={hero.week_total} dark />
             </div>
           )}
         </section>
@@ -117,6 +117,7 @@ export function HeroBlock({ hero, screen, headingRef }: {
       return (
         <section className="hero" aria-labelledby="screen-title">
           <Ring />
+          {hero.back && <ActionButton action={hero.back} className="hero-back"><span aria-hidden="true">‹</span> Назад</ActionButton>}
           {heading(hero.title)}
           {hero.text && <p>{hero.text}</p>}
           <Barbell step={hero.step} steps={hero.steps} className={done ? 'up' : undefined} />

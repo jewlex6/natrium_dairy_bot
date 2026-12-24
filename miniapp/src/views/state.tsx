@@ -13,8 +13,8 @@ export function stateKind(status: number | undefined): StateKind {
 const copy: Record<StateKind, { badge: string; title: string; text: string }> = {
   session: {
     badge: '🔑',
-    title: 'Сессия устала',
-    text: 'Приложение было открыто слишком долго. Закройте его и снова нажмите кнопку в чате с ботом — всё подтянется за секунду.',
+    title: 'Откройте приложение заново',
+    text: 'Закройте приложение и снова откройте его кнопкой в чате с ботом.',
   },
   access: {
     badge: '🔒',

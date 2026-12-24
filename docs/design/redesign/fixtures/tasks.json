@@ -76,10 +76,6 @@
           "label": "О задании",
           "page": "tasks",
           "target": "card:1"
-        },
-        {
-          "label": "Сделано",
-          "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjE6MjAyNi0xMi0xNVQyMDoxNTo1OS4wMjk2ODMrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.21d607c53385b40c6a00d341c64d857392fc69c3c02b1d2d54551d21a1aa0840"
         }
       ],
       "view": {
@@ -93,15 +89,6 @@
         "week_done": 1,
         "week_total": 6,
         "goal": "6 в неделю",
-        "prep": {
-          "state": "available",
-          "points": 20,
-          "action": {
-            "label": "Сделано",
-            "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjE6MjAyNi0xMi0xNVQyMDoxNTo1OS4wMjk2ODMrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.21d607c53385b40c6a00d341c64d857392fc69c3c02b1d2d54551d21a1aa0840"
-          },
-          "text": "Решить, в какие два приёма пищи добавить овощи, и купить их на 2–3 дня."
-        },
         "about": {
           "label": "О задании",
           "page": "tasks",
@@ -131,10 +118,6 @@
           "label": "О задании",
           "page": "tasks",
           "target": "card:2"
-        },
-        {
-          "label": "Сделано",
-          "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjI6MjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.3d1eb00821ee2a9b87570e4159c2dc5ebffab7bbc59a8c0d12681ecf45c6312d"
         }
       ],
       "view": {
@@ -149,15 +132,6 @@
         "week_total": 6,
         "goal": "6 в неделю",
         "checkpoint_weeks": 2,
-        "prep": {
-          "state": "available",
-          "points": 20,
-          "action": {
-            "label": "Сделано",
-            "action": "WyJ0YXNrcyIsbnVsbCwicHJlcC1sYXRlcjozOjI6MjAyNi0xMi0xNVQyMDoxNTo1My40MDAzODkrMDA6MDAiLCIyMDI2LTEyLTE1VDIwOjE1OjUzLjQwMDM4OSswMDowMCJd.3d1eb00821ee2a9b87570e4159c2dc5ebffab7bbc59a8c0d12681ecf45c6312d"
-          },
-          "text": "Поставить будильник на начало своего окна подъёма на все 7 дней."
-        },
         "about": {
           "label": "О задании",
           "page": "tasks",
@@ -201,11 +175,6 @@
         "week_total": 6,
         "goal": "6 в неделю",
         "checkpoint_weeks": 2,
-        "prep": {
-          "state": "done",
-          "points": 20,
-          "text": "Выбрать маршрут прогулки."
-        },
         "about": {
           "label": "О задании",
           "page": "tasks",

@@ -3,12 +3,11 @@ import type { Action, Card, View } from '../api'
 import { httpsLink } from '../api'
 import { parseTime, windowLabel, windowSegments } from '../format'
 import { useEnv } from './context'
-import { ActionButton, Check, DifficultyTag, HalfBarbell, LevelTag } from './parts'
+import { ActionButton, DifficultyTag, LevelTag, WeekBell } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
 export function TaskView({ view }: { view: Of<'task'> }) {
-  const prep = view.prep
   return (
     <section className={`tc${view.is_new ? ' newl' : ''}`}>
       <div className="th">
@@ -23,7 +22,7 @@ export function TaskView({ view }: { view: Of<'task'> }) {
       {view.week_total !== undefined && view.week_total > 0 && (
         <div className="wkp">
           <span>Эта неделя<b>{view.week_done ?? 0} / {view.week_total}</b></span>
-          <HalfBarbell done={view.week_done ?? 0} total={view.week_total} />
+          <WeekBell done={view.week_done ?? 0} total={view.week_total} />
         </div>
       )}
       {(view.goal || view.checkpoint_weeks !== undefined || view.scheduled) && (
@@ -33,17 +32,10 @@ export function TaskView({ view }: { view: Of<'task'> }) {
           {view.scheduled && <span>📅 <b>{view.scheduled}</b></span>}
         </div>
       )}
-      {(prep?.action || view.primary || view.about) && (
+      {(view.primary || view.about) && (
         <div className="acts">
-          {prep && (prep.action || prep.state === 'done') && (
-            prep.state === 'done'
-              ? <span className="b prep ok"><Check />Подготовка</span>
-              : <ActionButton action={prep.action} className="b prep" title={prep.text}>
-                🎁 Подготовка{prep.points > 0 && <em>+{prep.points}</em>}
-              </ActionButton>
-          )}
           <ActionButton action={view.primary} className="b bp" />
-          <ActionButton action={view.about} className="b" />
+          <ActionButton action={view.about} className="b wide" />
         </div>
       )}
     </section>

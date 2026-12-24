@@ -1,0 +1,59 @@
+/** `blob` — фото загружено, `failed` — не загрузилось; пока состояния нет, фото грузится. */
+export type PhotoState = { blob?: Blob; failed?: boolean }
+
+export type PhotoStore = ReturnType<typeof createPhotoStore>
+
+/** Кэш фото дневника на время жизни приложения: не больше `limit` загрузок одновременно. */
+export function createPhotoStore(load: (src: string, signal: AbortSignal) => Promise<Blob>, limit = 4) {
+  const states = new Map<string, PhotoState>()
+  const listeners = new Map<string, Set<() => void>>()
+  const queue: string[] = []
+  const active = new Set<string>()
+
+  const notify = (src: string) => listeners.get(src)?.forEach(listener => listener())
+
+  function pump() {
+    while (active.size < limit && queue.length) {
+      const src = queue.shift()!
+      active.add(src)
+      void load(src, new AbortController().signal)
+        .then((blob): PhotoState => ({ blob }), (): PhotoState => ({ failed: true }))
+        .then(state => {
+          active.delete(src)
+          // Ошибку без зрителей не запоминаем: при следующем показе попробуем снова.
+          if (state.blob || listeners.has(src)) states.set(src, state)
+          notify(src)
+          pump()
+        })
+    }
+  }
+
+  function want(src: string) {
+    if (states.has(src) || active.has(src) || queue.includes(src)) return
+    queue.push(src)
+    pump()
+  }
+
+  return {
+    read: (src: string) => states.get(src),
+    subscribe(src: string, listener: () => void) {
+      const set = listeners.get(src) ?? new Set()
+      listeners.set(src, set.add(listener))
+      want(src)
+      return () => {
+        set.delete(listener)
+        if (set.size) return
+        listeners.delete(src)
+        const queued = queue.indexOf(src)
+        if (queued >= 0) queue.splice(queued, 1)
+        if (states.get(src)?.failed) states.delete(src)
+      }
+    },
+    retry(src: string) {
+      if (!states.get(src)?.failed) return
+      states.delete(src)
+      notify(src)
+      want(src)
+    },
+  }
+}

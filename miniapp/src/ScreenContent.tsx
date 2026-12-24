@@ -4,6 +4,8 @@ import { groupCards, heroOf, viewOf } from './contract'
 import { ViewContext, type ViewEnv } from './views/context'
 import { HeroBlock } from './views/heroes'
 import { LegacyCard } from './views/legacy'
+import { DiaryDayView, DiaryEmptyView, DiaryEntryView, DiaryFoot, DiaryLockedView } from './views/diary'
+import type { PhotoStore } from './photos'
 import { ChallengeView, ChecklistView, NextChecklistView, SectionsView } from './views/home'
 import { LadderView, RopeCurrent, RopeView, TransitionView } from './views/path'
 import { DonutsView, ExplainView, MedalView, PlatesView, PointsView } from './views/stats'
@@ -15,6 +17,7 @@ import { FinishView, GoalView, ModeView, RemindersView, SetupView, TimeView, Tim
 function CardView({ card, view }: { card: Card; view: View }) {
   switch (view.type) {
     case 'checklist': return <ChecklistView view={view} />
+    case 'freeze_purchase': return null // приходит внутри `points`: блок «Заморозки» в статистике
     case 'next_checklist': return <NextChecklistView view={view} />
     case 'sections': return <SectionsView view={view} />
     case 'challenge': return <ChallengeView view={view} />
@@ -44,6 +47,10 @@ function CardView({ card, view }: { card: Card; view: View }) {
     case 'setup': return <SetupView view={view} card={card} />
     case 'coupons': return <CouponsView view={view} card={card} />
     case 'finish': return <FinishView view={view} />
+    case 'diary_day': return <DiaryDayView view={view} />
+    case 'diary_entry': return <DiaryEntryView view={view} />
+    case 'diary_empty': return <DiaryEmptyView view={view} />
+    case 'diary_locked': return null // рисуется вместо шапки: заголовок и причина одним блоком
   }
 }
 
@@ -53,26 +60,30 @@ export function CardItem({ card }: { card: Card }) {
   return view ? <CardView card={card} view={view} /> : <LegacyCard card={card} />
 }
 
-export function ScreenContent({ screen, disabled, headingRef, studied, onNavigate, onAction, onExternal, onClose, onStudy }: {
+export function ScreenContent({ screen, disabled, headingRef, studied, photos, onNavigate, onAction, onExternal, onClose, onStudy }: {
   screen: Screen
   disabled: boolean
   headingRef: Ref<HTMLHeadingElement>
   studied: ReadonlySet<string>
+  photos: PhotoStore
   onNavigate: (route: Route) => void
-  onAction: (action: string, value?: string) => void
+  onAction: ViewEnv['onAction']
   onExternal: (url: string) => void
   onClose: () => void
   onStudy: (action: string) => void
 }) {
   const env = useMemo<ViewEnv>(() => ({
-    disabled, page: screen.page, onAction, onNavigate, onExternal, onClose, onStudy, studied,
-  }), [disabled, screen.page, onAction, onNavigate, onExternal, onClose, onStudy, studied])
+    disabled, page: screen.page, onAction, onNavigate, onExternal, onClose, onStudy, studied, photos,
+  }), [disabled, screen.page, onAction, onNavigate, onExternal, onClose, onStudy, studied, photos])
   const groups = groupCards(screen.cards, screen.page === 'settings' ? ['rope', 'medal', 'goal'] : ['rope', 'medal'])
   const hero = heroOf(screen)
+  const locked = screen.cards.map(viewOf).find(view => view?.type === 'diary_locked')
 
   return (
     <ViewContext.Provider value={env}>
-      <HeroBlock hero={hero} screen={screen} headingRef={headingRef} />
+      {locked
+        ? <DiaryLockedView view={locked} title={screen.title} headingRef={headingRef} />
+        : <HeroBlock hero={hero} screen={screen} headingRef={headingRef} />}
       <div className="content">
         {screen.notice && <p className="notice" role="status">{screen.notice}</p>}
         {screen.cards.length === 0 && !screen.notice && <p className="card empty">В этом разделе пока ничего нет.</p>}
@@ -106,6 +117,7 @@ export function ScreenContent({ screen, disabled, headingRef, studied, onNavigat
           }
           return <CardItem key={index} card={group.cards[0]} />
         })}
+        {screen.cards.some(card => viewOf(card)?.type === 'diary_entry') && <DiaryFoot />}
       </div>
     </ViewContext.Provider>
   )

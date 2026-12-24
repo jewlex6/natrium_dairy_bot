@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { actionAt, actionPath, fixtureName, groupCards, heroOf, isKnownViewType, viewOf } from '../src/contract.ts'
-import { dialArc, formatTime, parseTime, plural, stepTime, windowSegments, zoneLabel } from '../src/format.ts'
+import { dialArc, formatTime, normalizeTimeInput, parseTime, plural, snapToWindow, stepTime, timeInWindow, windowHours, windowSegments, zoneLabel } from '../src/format.ts'
 
 test('parses known view types from the contract', () => {
   const view = { type: 'heading', text: 'Основные задания' }
@@ -98,4 +98,78 @@ test('formats plurals and zones', () => {
   assert.equal(plural(12, ['день', 'дня', 'дней']), 'дней')
   assert.equal(plural(23, ['день', 'дня', 'дней']), 'дня')
   assert.match(zoneLabel('Europe/Moscow'), /^Москва · UTC\+3$/)
+})
+
+test('normalizes arbitrary minutes and validates the allowed time window', () => {
+  for (const value of ['8:07', '08:07', '0807', ' 08:07 ']) {
+    assert.equal(normalizeTimeInput(value, '05:00', '12:00'), '08:07')
+  }
+  for (const value of ['', '8:', '08:60', '24:00', '080', '12:01', '04:59', 'abc']) {
+    assert.equal(normalizeTimeInput(value, '05:00', '12:00'), undefined)
+  }
+  assert.equal(normalizeTimeInput('05:00', '05:00', '12:00'), '05:00')
+  assert.equal(normalizeTimeInput('1200', '05:00', '12:00'), '12:00')
+  assert.equal(normalizeTimeInput('0007', '22:00', '02:00'), '00:07')
+  assert.equal(normalizeTimeInput('02:01', '22:00', '02:00'), undefined)
+  assert.equal(stepTime(normalizeTimeInput('0807', '05:00', '12:00'), 15, '05:00', '12:00'), '08:22')
+})
+
+test('freeze purchase view validates state and action', () => {
+  const view = { type: 'freeze_purchase', freezes: 1, capacity: 2, price: 200, available_points: 200,
+    missing_points: 0, buy: { label: 'Купить за 200 очков', action: 'token' } }
+  assert.deepEqual(viewOf({ view }), view)
+  assert.equal(viewOf({ view: { ...view, freezes: 2 } }), undefined)
+  assert.equal(viewOf({ view: { ...view, available_points: 199, missing_points: 1 } }), undefined)
+  assert.equal(viewOf({ view: { ...view, buy: undefined, available_points: 199, missing_points: 1 } })?.type, 'freeze_purchase')
+})
+
+test('stats keep the freeze offer, the home screen has none', () => {
+  const read = name => JSON.parse(readFileSync(new URL(`../../docs/design/redesign/fixtures/${name}.json`, import.meta.url)))
+  const points = read('stats').cards.map(viewOf).find(view => view?.type === 'points')
+  assert.equal(viewOf({ view: points.freeze })?.type, 'freeze_purchase')
+  assert.equal(read('home').cards.some(card => card.view?.type === 'freeze_purchase'), false)
+})
+
+test('wheel helpers: allowed hours and snapping to the window', () => {
+  assert.deepEqual(windowHours('03:00', '13:59'), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+  assert.deepEqual(windowHours('12:00', '23:59'), [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23])
+  assert.deepEqual(windowHours('22:00', '02:00'), [22, 23, 0, 1, 2])
+  assert.equal(timeInWindow(180, '03:00', '13:59'), true)
+  assert.equal(timeInWindow(179, '03:00', '13:59'), false)
+  assert.equal(snapToWindow(8, 7, '03:00', '13:59'), '08:07')
+  assert.equal(snapToWindow(13, 59, '03:00', '13:59'), '13:59')
+  assert.equal(snapToWindow(14, 0, '03:00', '13:59'), '13:59')
+  assert.equal(snapToWindow(2, 59, '03:00', '13:59'), '03:00')
+  assert.equal(snapToWindow(11, 30, '12:00', '23:59'), '12:00')
+  assert.equal(snapToWindow(2, 30, '22:00', '02:00'), '02:00')
+  assert.equal(snapToWindow(3, 0, '22:00', '02:00'), '02:00')
+  assert.equal(snapToWindow(20, 0, '22:00', '02:00'), '22:00')
+})
+
+test('diary views are checked field by field and fall back when broken', () => {
+  const prev = { label: '21 декабря', page: 'diary', target: '2026-12-21' }
+  const open = { label: 'Посмотреть путь', page: 'path', target: 'nutrition' }
+  const day = { type: 'diary_day', label: 'Сегодня', date: '22 декабря', prev }
+  const entry = { type: 'diary_entry', emoji: '🍲', meal: 'Обед', time: '14:05', photos: ['/api/diary/photo/1/0'] }
+  const empty = { type: 'diary_empty', title: 'Пусто', text: 'x' }
+  const locked = { type: 'diary_locked', level: 7, current: 3, total: 9, title: 'Пока закрыто', text: 'x', open }
+  const noLevel = { type: 'diary_locked', current: 3, total: 9, title: 'Пока закрыто', text: 'x', open }
+  for (const view of [day, entry, { ...entry, unset: true, text: 'x', photos: [] }, empty, locked, noLevel]) {
+    assert.deepEqual(viewOf({ view }), view)
+  }
+  for (const view of [
+    { ...day, date: undefined }, { ...day, next: 'x' }, { ...day, prev: { label: 'x', action: 'a' } },
+    { ...entry, photos: undefined }, { ...entry, photos: [1] }, { ...entry, text: null }, { ...entry, time: 1405 },
+    { ...empty, title: undefined },
+    { ...locked, level: 10 }, { ...locked, current: '3' }, { ...locked, total: 1e9 }, { ...locked, open: undefined },
+  ]) assert.equal(viewOf({ view }), undefined, JSON.stringify(view))
+})
+
+test('a broken send button or note does not break the next checklist card', () => {
+  const ticket = { type: 'next_checklist', when: 'ср, 16 декабря', time: '08:30' }
+  const send = { label: 'Отправить сейчас', action: 'token' }
+  assert.deepEqual(viewOf({ view: { ...ticket, send, note: 'x' } }), { ...ticket, send, note: 'x' })
+  for (const broken of ['token', {}, { label: 'x' }, { action: 'x' }, { label: 1, action: 'x' }, []]) {
+    assert.deepEqual(viewOf({ view: { ...ticket, send: broken, note: 5 } }), ticket)
+  }
 })

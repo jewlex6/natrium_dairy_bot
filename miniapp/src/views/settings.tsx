@@ -1,6 +1,6 @@
-import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { Action, Card, View } from '../api'
-import { dialArc, formatTime, goalYear, parseTime, polar, stepTime, zoneLabel, zoneName, zoneOffset, zoneTime } from '../format'
+import { dialArc, goalYear, normalizeTimeInput, parseTime, polar, snapToWindow, stepTime, timeInWindow, windowHours, zoneLabel, zoneName, zoneOffset, zoneTime } from '../format'
 import { Icon } from '../icons'
 import { ActionButton, Check, ClockFace, DifficultyTag, LevelTag } from './parts'
 import { useActivate, useEnv, actionBlocked } from './context'
@@ -61,18 +61,23 @@ function Moon() {
 export function ModeView({ view, card }: { view: Of<'mode'>; card: Card }) {
   const env = useEnv()
   const activate = useActivate()
+  const onboarding = env.page === 'onboarding'
+  const [picked, setPicked] = useState<'morning' | 'evening'>(view.value === 'evening' ? 'evening' : 'morning')
   const options = [
     { key: 'morning', action: view.morning, label: 'Утром', hint: view.hint_morning, cls: 'sun', art: <Sun /> },
     { key: 'evening', action: view.evening, label: 'Вечером', hint: view.hint_evening, cls: 'moon', art: <Moon /> },
   ] as const
+  const current = onboarding ? picked : view.value
+  const chosen = options.find(option => option.key === current) ?? options[0]
   return (
     <FormShell card={card} icon="🕗" title="Когда отмечать день" bareActions>
       <div className={`dn${env.page === 'settings' ? ' sm' : ''}`} role="radiogroup" aria-label="Когда получать чек-лист">
         {options.map(option => {
-          const on = view.value === option.key
+          const on = current === option.key
           return (
             <button type="button" key={option.key} className={`${option.cls}${on ? ' on' : ''}`} role="radio" aria-checked={on}
-              disabled={actionBlocked(option.action, env.disabled)} onClick={() => { if (!on) activate(option.action) }}>
+              disabled={actionBlocked(option.action, env.disabled)}
+              onClick={() => { if (onboarding) setPicked(option.key); else if (!on) activate(option.action) }}>
               {option.art}
               {on && <span className="ck"><Check /></span>}
               <b>{option.label}</b><small>{option.hint}</small>
@@ -81,6 +86,11 @@ export function ModeView({ view, card }: { view: Of<'mode'>; card: Card }) {
         })}
       </div>
       {env.page !== 'settings' && card.text && <p className="hint">{card.text}</p>}
+      {onboarding && (
+        <div className="acts">
+          <button type="button" className="b bp" disabled={actionBlocked(chosen.action, env.disabled)} onClick={() => activate(chosen.action)}>Далее</button>
+        </div>
+      )}
     </FormShell>
   )
 }
@@ -120,27 +130,162 @@ function Dial({ minutes, from, to }: { minutes: number; from: number; to: number
   )
 }
 
+const ROW = 40
+
+type WheelItem = { value: number; label: string; muted?: boolean }
+
+/** Барабан со scroll-snap: значение фиксируется по окончании прокрутки. */
+function Wheel({ items, value, label, disabled, onCommit }: {
+  items: WheelItem[]
+  value: number
+  label: string
+  disabled: boolean
+  onCommit: (value: number) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const realign = useRef<number | undefined>(undefined)
+  const own = useRef<number | undefined>(undefined)
+  const busy = useRef(false)
+  const latest = useRef({ items, value, onCommit })
+  latest.current = { items, value, onCommit }
+  const index = Math.max(0, items.findIndex(item => item.value === value))
+  const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+  function place() {
+    const el = ref.current
+    if (!el || busy.current || Math.abs(el.scrollTop - index * ROW) <= 1) return
+    own.current = index * ROW
+    el.scrollTop = index * ROW
+  }
+  // Без анимации: при открытии и когда значение поменяли снаружи (кнопки ±, прижим к окну).
+  useLayoutEffect(place)
+
+  function commit() {
+    window.clearTimeout(timer.current)
+    busy.current = false
+    const el = ref.current
+    if (!el) return
+    const { items: rows, value: current, onCommit: save } = latest.current
+    const row = rows[Math.min(Math.max(Math.round(el.scrollTop / ROW), 0), rows.length - 1)]
+    if (row && row.value !== current) save(row.value)
+    // Значение могло не измениться (прижато к окну): возвращаем барабан на строку выбранного.
+    // Новый жест пользователя отменяет этот возврат, иначе он перебил бы начатую прокрутку.
+    window.clearTimeout(realign.current)
+    realign.current = window.setTimeout(() => {
+      const { items: list, value: now } = latest.current
+      const at = Math.max(0, list.findIndex(item => item.value === now))
+      if (ref.current && Math.abs(ref.current.scrollTop - at * ROW) > 1) {
+        own.current = undefined
+        ref.current.scrollTo({ top: at * ROW, behavior: reduced() ? 'auto' : 'smooth' })
+      }
+    }, 80)
+  }
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const end = () => commit()
+    el.addEventListener('scrollend', end)
+    return () => {
+      el.removeEventListener('scrollend', end)
+      window.clearTimeout(timer.current)
+      window.clearTimeout(realign.current)
+    }
+  }, [])
+
+  function go(next: number) {
+    const row = items[Math.min(Math.max(next, 0), items.length - 1)]
+    if (row) onCommit(row.value)
+  }
+  function key(event: KeyboardEvent) {
+    if (disabled) return
+    const keys: Record<string, () => void> = {
+      ArrowUp: () => go(index + 1), ArrowDown: () => go(index - 1),
+      Home: () => go(0), End: () => go(items.length - 1),
+    }
+    const handler = keys[event.key]
+    if (!handler) return
+    event.preventDefault()
+    handler()
+  }
+  const current = items[index]
+  return (
+    <div ref={ref} className="wheel" role="spinbutton" tabIndex={disabled ? -1 : 0} aria-label={label}
+      aria-valuemin={items[0]?.value} aria-valuemax={items[items.length - 1]?.value}
+      aria-valuenow={current?.value} aria-valuetext={current?.label} aria-disabled={disabled || undefined}
+      onKeyDown={key} onScroll={event => {
+        // Прокрутку, выставленную самим барабаном, не считаем жестом пользователя.
+        if (own.current !== undefined && Math.abs(event.currentTarget.scrollTop - own.current) <= 1) return
+        busy.current = true
+        window.clearTimeout(realign.current)
+        window.clearTimeout(timer.current)
+        timer.current = window.setTimeout(commit, 120)
+      }}>
+      {items.map((item, i) => (
+        <div key={item.value} className={`wr${item.muted ? ' mu' : ''}${i === index ? ' on' : ''}`} aria-hidden="true"
+          onClick={() => {
+            if (disabled) return
+            window.clearTimeout(realign.current)
+            if (i === index) onCommit(item.value)
+            else ref.current?.scrollTo({ top: i * ROW, behavior: reduced() ? 'auto' : 'smooth' })
+          }}>{item.label}</div>
+      ))}
+    </div>
+  )
+}
+
 export function TimeView({ view, card }: { view: Of<'time'>; card: Card }) {
   const env = useEnv()
-  const [value, setValue] = useState(() => (parseTime(view.field.value ?? view.value) !== undefined ? (view.field.value ?? view.value) : view.value))
-  const minutes = parseTime(value) ?? 0
+  const initial = normalizeTimeInput(view.field.value ?? view.value, view.from, view.to)
+    ?? normalizeTimeInput(view.value, view.from, view.to) ?? view.from
+  const [value, setValue] = useState(initial)
+  const [open, setOpen] = useState(false)
+  const hintId = useId()
+  const panelId = useId()
   const from = parseTime(view.from) ?? 0
   const to = parseTime(view.to) ?? 1439
+  const minutes = parseTime(value) ?? from
+  const hour = Math.floor(minutes / 60)
+  const minute = minutes % 60
+  const hours = useMemo<WheelItem[]>(
+    () => windowHours(view.from, view.to).map(h => ({ value: h, label: String(h).padStart(2, '0') })), [view.from, view.to])
+  const mins = useMemo<WheelItem[]>(
+    () => Array.from({ length: 60 }, (_, m) => ({
+      value: m, label: String(m).padStart(2, '0'), muted: !timeInWindow(hour * 60 + m, view.from, view.to),
+    })), [hour, view.from, view.to])
+  function step(delta: number) {
+    setValue(stepTime(value, delta, view.from, view.to))
+  }
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!env.disabled) env.onAction(view.field.action, formatTime(minutes))
+    if (!env.disabled) env.onAction(view.field.action, value)
   }
   return (
     <FormShell card={card} icon="⏰" title="Время чек-листа" extra={<em>{view.from}–{view.to}</em>}>
       <Dial minutes={minutes} from={from} to={to} />
-      <div className="tm">
-        <button type="button" aria-label="На 15 минут раньше" disabled={env.disabled} onClick={() => setValue(stepTime(value, -15, view.from, view.to))}>−</button>
-        <b>{formatTime(minutes)}</b>
-        <button type="button" aria-label="На 15 минут позже" disabled={env.disabled} onClick={() => setValue(stepTime(value, 15, view.from, view.to))}>+</button>
-      </div>
-      {env.page !== 'settings' && <p className="hint center">Красная дуга — время, когда можно получать чек-лист.</p>}
-      <form onSubmit={submit} className="acts">
-        <button type="submit" className="b bp" disabled={env.disabled}>{view.field.submit}</button>
+      <form onSubmit={submit} className="time-form">
+        <div className="tm">
+          <button type="button" aria-label="На 15 минут раньше" disabled={env.disabled} onClick={() => step(-15)}>−</button>
+          <button type="button" className="tv" aria-label={`${view.field.label}: ${value}`} aria-expanded={open} aria-controls={panelId}
+            aria-describedby={hintId} disabled={env.disabled} onClick={() => setOpen(on => !on)}>{value}</button>
+          <button type="button" aria-label="На 15 минут позже" disabled={env.disabled} onClick={() => step(15)}>+</button>
+        </div>
+        <div id={panelId} hidden={!open}>
+          {open && (
+            <div className="wheels">
+              <i className="band" aria-hidden="true" />
+              <Wheel items={hours} value={hour} label="Часы" disabled={env.disabled}
+                onCommit={h => setValue(snapToWindow(h, minute, view.from, view.to))} />
+              <span className="sep" aria-hidden="true">:</span>
+              <Wheel items={mins} value={minute} label="Минуты" disabled={env.disabled}
+                onCommit={m => setValue(snapToWindow(hour, m, view.from, view.to))} />
+            </div>
+          )}
+        </div>
+        <p className="hint center" id={hintId}>Нажмите на время, чтобы выбрать точное. Доступно с {view.from} до {view.to}.</p>
+        <div className="acts">
+          <button type="submit" className="b bp" disabled={env.disabled}>{view.field.submit}</button>
+        </div>
       </form>
     </FormShell>
   )
@@ -176,7 +321,8 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
   // В онбординге пояс на сервере — только значение по умолчанию: пользователь его ещё не подтвердил.
   const onboarding = env.page === 'onboarding'
   const saved = onboarding ? undefined : view.value || undefined
-  const [selected, setSelected] = useState(view.value ?? '')
+  // В онбординге сначала выбран пояс телефона (его показывает верхняя карточка), иначе — пояс с сервера.
+  const [selected, setSelected] = useState((onboarding ? detected ?? view.value : view.value) ?? '')
   const [manual, setManual] = useState(!saved)
   const [query, setQuery] = useState('')
   const list = presetZones
@@ -191,17 +337,17 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
     if (zones.includes(value.trim())) setSelected(value.trim())
   }
 
+  // Верхняя карточка показывает выбранный пояс; на следующий шаг ведёт только подтверждение (✓ или «Сохранить»).
+  const source = selected === detected ? 'Определили по телефону' : selected === view.value ? 'По умолчанию' : 'Выбранный пояс'
   const detectedCard = !saved && (
-    <section className="auto">
+    <section className="auto" aria-live="polite">
       <span className="pin" aria-hidden="true"><Icon name="pin" /></span>
-      {detected
-        ? <div><small>Определили по телефону</small><b>{zoneLabel(detected)}</b><span>Сейчас у вас {zoneTime(detected)}</span></div>
-        : view.value
-          ? <div><small>По умолчанию</small><b>{savedLabel}</b>{savedNow && <span>Сейчас у вас {savedNow}</span>}</div>
-          : <div><small>По телефону</small><b>Не удалось определить</b><span>Выберите пояс вручную</span></div>}
-      {detected || view.value
-        ? <button type="button" className="ck" aria-label="Подтвердить часовой пояс" disabled={env.disabled}
-          onClick={() => submit(detected ?? view.value)}><Check /></button>
+      {selected
+        ? <div><small>{source}</small><b>{zoneLabel(selected)}</b><span>Сейчас у вас {zoneTime(selected)}</span></div>
+        : <div><small>По телефону</small><b>Не удалось определить</b><span>Выберите пояс вручную</span></div>}
+      {selected
+        ? <button type="button" className="ck" aria-label={`Подтвердить часовой пояс ${zoneLabel(selected)}`} disabled={env.disabled}
+          onClick={() => submit()}><Check /></button>
         : view.detect && <ActionButton action={view.detect} className="chg" />}
     </section>
   )
@@ -225,14 +371,14 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
                 <button type="button" key={zone} className={zone === selected ? 'on' : undefined} aria-pressed={zone === selected}
                   onClick={() => setSelected(zone)}>
                   <ClockFace minutes={minutesIn(zone)} />
-                  <span>{zoneName(zone)}<small>{zoneOffset(zone)}{onboarding && zone === view.value ? ' · по умолчанию' : ''}</small></span>
+                  <span><span className="tz-city">{zoneName(zone)}</span><small>{zoneOffset(zone)}{onboarding && zone === view.value ? ' · по умолчанию' : ''}</small></span>
                   <b>{zoneTime(zone)}</b>
                 </button>
               ))}
             </div>
             <label className="f visually-hidden-label">
               <span className="visually-hidden">{view.field.label}</span>
-              <input className="inp" list="zones" placeholder="Найти город или часовой пояс" value={query} autoComplete="off"
+              <input className="inp" list="zones" placeholder="Город или пояс" value={query} autoComplete="off"
                 autoCapitalize="off" spellCheck={false} onChange={event => search(event.target.value)} />
               <datalist id="zones">{zones.map(zone => <option key={zone} value={zone} />)}</datalist>
             </label>
@@ -265,36 +411,60 @@ const goalChips = ['🏃 Пробежать 10 км', '😴 Высыпаться
 
 export function GoalView({ view, card, bare }: { view: Of<'goal'>; card: Card; bare?: boolean }) {
   const env = useEnv()
+  const settings = env.page === 'settings'
   const saved = view.value?.trim() || ''
   const [text, setText] = useState(view.field.value ?? saved)
   const [editing, setEditing] = useState(!saved)
-  const settings = env.page === 'settings'
-  const shown = editing ? text : saved
-  function submit(event: FormEvent) {
+  const emptyLabel = settings && !editing ? 'Добавить цель' : '…'
+  const shown = (editing ? text : saved) || emptyLabel
+  async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!env.disabled) env.onAction(view.field.action, text.trim())
+    if (env.disabled) return
+    const value = text.trim()
+    const succeeded = await env.onAction(view.field.action, value)
+    if (settings && succeeded) {
+      setText(value)
+      setEditing(false)
+    }
   }
+  const editLabel = saved ? 'Изменить цель' : 'Добавить цель'
+  const editButton = (settings || saved) && !editing && (
+    <button type="button" className="ed" aria-label={settings ? `${editLabel} — ${view.label}` : editLabel}
+      disabled={settings && env.disabled}
+      onClick={() => {
+        if (settings) setText(saved)
+        setEditing(true)
+      }}>
+      <Icon name="edit" />
+    </button>
+  )
+  const noteContent = <><small>{view.label}</small><b>{shown}</b></>
   const preview = view.style === 'bib'
     ? (
       <div className={`bib${settings ? ' sm' : ''}`} aria-label="Стартовый номер с целью">
         <i className="pin p1" /><i className="pin p2" /><i className="pin p3" /><i className="pin p4" />
-        {saved && !editing && <button type="button" className="ed" aria-label="Изменить цель" onClick={() => setEditing(true)}><Icon name="edit" /></button>}
+        {editButton}
         <div className="tl">{view.label}</div>
         <div className="no">{goalYear()}</div>
-        <div className="gl">{shown || '…'}</div>
+        <div className="gl">{shown}</div>
       </div>
     )
-    : (
+    : settings ? (
+      <div className="note">
+        {editButton}
+        {noteContent}
+      </div>
+    ) : (
       <button type="button" className="note" onClick={() => setEditing(true)} disabled={editing}>
-        <small>{view.label}</small>
-        <b>{shown || '…'}</b>
+        {noteContent}
         {saved && !editing && <span>Нажми, чтобы изменить</span>}
       </button>
     )
   const Wrap = bare ? Fragment : FormShell
-  const wrapProps = bare ? {} : { card, icon: '🏁', title: 'Цели' }
+  // Открытая форма рисует `view.skip` сама; у свёрнутой с сохранённой целью остаётся кнопка карточки.
+  const wrapProps = bare ? {} : { card, icon: '🏁', title: 'Цели', bareActions: editing && view.skip !== undefined }
   return (
-    <Wrap {...(wrapProps as { card: Card; icon: string; title: string })}>
+    <Wrap {...(wrapProps as { card: Card; icon: string; title: string; bareActions: boolean })}>
       {preview}
       {editing && (
         <form className="goal-form" onSubmit={submit}>
@@ -353,12 +523,13 @@ function SetupChoices({ view, actions }: { view: Of<'setup'>; actions: Action[] 
   const press = (item: Action) => () => activate(item)
   const frequency = view.step === 'frequency'
   const choices = actions.filter(item => (frequency ? /^\d+$/.test(item.label) : weekdayLabels.includes(item.label)))
-  const rest = actions.filter(item => !choices.includes(item) && !item.primary)
+  const allDays = !frequency ? actions.find(item => item.label === 'Все дни') : undefined
+  const rest = actions.filter(item => !choices.includes(item) && item !== allDays && !item.primary)
   const primary = actions.filter(item => item.primary)
   return (
     <>
       <div className="grp">
-        <div className="lbl">{frequency ? 'Сколько раз в неделю' : 'В какие дни'}
+        <div className="lbl">{frequency ? (view.note ?? 'Сколько раз в неделю') : 'В какие дни'}
           {frequency && view.target !== undefined && <em>цель уровня — {view.target}</em>}
           {!frequency && view.note && <em>{view.note.replace(/^Выберите /, '').replace(/\sдн\.$/, '')}</em>}
         </div>
@@ -379,6 +550,9 @@ function SetupChoices({ view, actions }: { view: Of<'setup'>; actions: Action[] 
               ))}
             </div>
           )}
+        {allDays && <button type="button" className={`b setup-all-days${allDays.selected ? ' sel' : ''}`}
+          aria-pressed={allDays.selected ?? false} disabled={actionBlocked(allDays, env.disabled)}
+          onClick={press(allDays)}>{allDays.selected && <Check />}{allDays.label}</button>}
       </div>
       {rest.map((item, i) => (
         <button type="button" key={i} className="ghost" disabled={actionBlocked(item, env.disabled)} onClick={press(item)}>{item.label}</button>

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHabitsApi, HabitsError, httpsLink, readRoute } from '../src/api.ts'
 import { initialFieldValue } from '../src/fields.ts'
-import { routeUrl, sameRoute, screenRoute } from '../src/navigation.ts'
+import { createPhotoStore } from '../src/photos.ts'
+import { mainLinks, moreLinks, routeUrl, sameRoute, screenRoute } from '../src/navigation.ts'
 import { bindBackButton } from '../src/telegram.ts'
 
 const signal = () => new AbortController().signal
@@ -10,7 +11,7 @@ const screen = { page: 'onboarding', title: 'Начнём', cards: [] }
 
 test('reads all supported routes, defaults to home and preserves an opaque target', () => {
   const base = 'https://example.test/'
-  for (const page of ['home', 'tasks', 'settings', 'stats', 'path', 'achievements', 'library', 'onboarding']) {
+  for (const page of ['home', 'tasks', 'settings', 'stats', 'path', 'achievements', 'library', 'onboarding', 'diary']) {
     assert.equal(readRoute(new URL(`?page=${page}`, base)).page, page)
   }
   assert.deepEqual(readRoute(new URL(base)), { page: 'home' })
@@ -185,4 +186,55 @@ test('background study does not paint its answer over another route', async () =
   })
   await background.enqueue('t1')
   assert.deepEqual(state.applied, [fresh])
+})
+
+test('routes to the diary and keeps the day in target', () => {
+  assert.deepEqual(readRoute(new URL('https://example.test/?page=diary&target=2026-12-21')), { page: 'diary', target: '2026-12-21' })
+  assert.deepEqual(mainLinks.map(link => link.page), ['home', 'tasks', 'diary', 'path', 'stats'])
+  assert.ok(!moreLinks.some(link => link.page === 'diary'))
+})
+
+test('loads a diary photo with Telegram authorization', async () => {
+  const api = createHabitsApi('data', async (path, init) => {
+    assert.equal(path, '/api/diary/photo/15/0')
+    assert.equal(init.headers.get('Authorization'), 'tma data')
+    assert.equal(init.redirect, 'error')
+    return new Response('jpeg')
+  })
+  assert.equal(await (await api.photo('/api/diary/photo/15/0', signal())).text(), 'jpeg')
+  const missing = createHabitsApi('data', async () => new Response('', { status: 404 }))
+  await assert.rejects(missing.photo('/api/diary/photo/15/0', signal()), { status: 404 })
+})
+
+test('photo() never sends authorization to other addresses', async () => {
+  let sent = 0
+  const api = createHabitsApi('data', async () => { sent++; return new Response('x') })
+  for (const src of [
+    'https://evil.test/api/diary/photo/1/0', '//evil.test/api/diary/photo/1/0', '/api/habits',
+    '/api/diary/photo/1', '/api/diary/photo/1/0?x=1', '/api/diary/photo/1/0/..', '/api/diary/photo/a/0',
+    '/api/diary/photo/-1/0', '/api/diary/photo/1/0\n',
+  ]) await assert.rejects(api.photo(src, signal()), HabitsError, src)
+  assert.equal(sent, 0)
+})
+
+test('photo store limits parallel loads, caches blobs and retries failures', async () => {
+  const pending = new Map()
+  let calls = 0
+  const store = createPhotoStore(src => new Promise((resolve, reject) => { calls++; pending.set(src, { resolve, reject }) }), 4)
+  const off = ['a', 'b', 'c', 'd', 'e', 'f'].map(src => store.subscribe(src, () => {}))
+  assert.equal(calls, 4)
+  off[5]() // ещё в очереди: не нужен — не грузим
+  const blob = new Blob(['x'])
+  pending.get('a').resolve(blob)
+  pending.get('b').reject(new Error('502'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 5)
+  assert.equal(pending.has('f'), false)
+  assert.equal(store.read('a').blob, blob)
+  assert.equal(store.read('b').failed, true)
+  off[0]()
+  store.subscribe('a', () => {})
+  assert.equal(calls, 5)
+  store.retry('b')
+  assert.equal(store.read('b'), undefined)
 })

@@ -1,13 +1,17 @@
 import { readRoute, routeParams, type Route } from './api.ts'
 
-export const mainLinks = [
+type NavLink = { page: string; label: string; icon: string; title?: string }
+
+/** Нижняя панель. title — полное название раздела, когда на вкладке оно не помещается. */
+export const mainLinks: NavLink[] = [
   { page: 'home', label: 'Главная', icon: 'home' },
   { page: 'tasks', label: 'Задачи', icon: 'tasks' },
+  { page: 'diary', label: 'Дневник', icon: 'diary', title: 'Дневник питания' },
   { page: 'path', label: 'Путь', icon: 'path' },
   { page: 'stats', label: 'Статистика', icon: 'stats' },
 ]
 
-export const moreLinks = [
+export const moreLinks: NavLink[] = [
   { page: 'achievements', label: 'Достижения', icon: 'achievements' },
   { page: 'library', label: 'Библиотека', icon: 'library' },
   { page: 'settings', label: 'Настройки', icon: 'settings' },

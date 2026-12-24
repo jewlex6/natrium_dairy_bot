@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { Action, Difficulty } from '../api'
 import { difficultyNames, difficultyOf } from '../format'
 import { Icon } from '../icons'
@@ -121,13 +121,33 @@ export function LoadingBarbell() {
   )
 }
 
-/** Полуштанга «сделано / всего» для недели и статистики. */
-export function HalfBarbell({ done, total, dark }: { done: number; total: number; dark?: boolean }) {
+const BELL_SHAPE = 'M27 27C20 8 28 3 40 3C52 3 60 8 53 27C62 32 67 40 67 49C67 60 61 67 55 71L25 71C19 67 13 60 13 49C13 40 18 32 27 27ZM34 24L46 24C50 13 47 10 40 10C33 10 30 13 34 24Z'
+
+/** Гиря «сделано / всего» для недели в задании: каждая отметка заполняет один слой снизу вверх. */
+export function WeekBell({ done, total, dark }: { done: number; total: number; dark?: boolean }) {
+  const clip = `bell${useId().replace(/\W/g, '')}`
+  const n = Math.max(1, Math.min(Math.round(total), 14))
+  const filled = Math.max(0, Math.min(Math.round(done), n))
+  const layer = 68 / n
+  return (
+    <svg className="wbell" viewBox="0 0 80 74" role="img" aria-label={`${done} из ${total}`}>
+      <clipPath id={clip}><path clipRule="evenodd" d={BELL_SHAPE} /></clipPath>
+      <g clipPath={`url(#${clip})`}>
+        {Array.from({ length: n }, (_, k) => (
+          <rect key={k} width="80" y={71 - layer * (k + 1) + (k === n - 1 ? 0 : 0.9)} height={layer - (k === 0 || k === n - 1 ? 0.9 : 1.8)}
+            fill={k < filled ? '#e3194b' : dark ? '#ffffff24' : 'var(--line)'} />
+        ))}
+      </g>
+    </svg>
+  )
+}
+
+/** Полуштанга «сделано / всего» в статистике за 7 дней. */
+export function HalfBarbell({ done, total }: { done: number; total: number }) {
   const n = Math.max(1, Math.min(Math.round(total), 14))
   const filled = Math.max(0, Math.min(Math.round(done), n))
   const sleeve = 15 * n + 13
   const width = Math.max(220, 44 + 15 * n + 12)
-  const stroke = dark ? '#ffffff40' : 'var(--line)'
   return (
     <div className="half" role="img" aria-label={`${done} из ${total}`}>
       <svg viewBox={`0 0 ${width} 54`} aria-hidden="true">
@@ -137,7 +157,7 @@ export function HalfBarbell({ done, total, dark }: { done: number; total: number
         <rect x="39" y="23.5" width={sleeve} height="7" rx="3.5" fill="#b3a7a9" />
         {Array.from({ length: n }, (_, k) => k < filled
           ? <rect key={k} x={44 + 15 * k} y="2" width="10" height="50" rx="3.5" fill="#e3194b" />
-          : <rect key={k} x={44 + 15 * k + 0.75} y="2.75" width="8.5" height="48.5" rx="3" fill="none" stroke={stroke} strokeWidth="1.5" strokeDasharray="3 3" />)}
+          : <rect key={k} x={44 + 15 * k + 0.75} y="2.75" width="8.5" height="48.5" rx="3" fill="none" stroke="var(--line)" strokeWidth="1.5" strokeDasharray="3 3" />)}
         <rect x={44 + 15 * n + 6} y="20" width="6" height="14" rx="2" fill="#a99c9e" />
       </svg>
     </div>

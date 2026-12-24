@@ -8,6 +8,7 @@ const paths: Record<string, ReactNode> = {
   achievements: <><circle cx="12" cy="9" r="5" /><path d="M8.5 13l-1.5 7 5-2.5 5 2.5-1.5-7" /></>,
   library: <><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5l3.5-1 2 15-3.5 1z" /></>,
   settings: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
+  diary: <><path d="M3 3v5a2 2 0 0 0 4 0V3M5 3v18M21 3c-1.7 1.6-2.5 4.4-2.5 8H21v10" /><circle cx="12.5" cy="12" r="3.8" /></>,
   refresh: <><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></>,
   chevron: <><path d="M6 9l6 6 6-6" /></>,
   'chevron-right': <><path d="M9 6l6 6-6 6" /></>,
