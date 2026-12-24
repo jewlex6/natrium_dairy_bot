@@ -71,6 +71,24 @@ def test_candidate_is_reproducible_without_git_and_excludes_local_files(tmp_path
     }
 
 
+def test_source_files_includes_admin_assets_and_only_named_licenses(candidate_inputs):
+    source, _ = candidate_inputs
+    expected = {
+        "natrium/admin/static/logo.svg",
+        "natrium/admin/static/manrope-latin-wght-normal.woff2",
+        "natrium/admin/static/manrope-LICENSE.txt",
+        "natrium/admin/static/unbounded-LICENSE.txt",
+    }
+    for name in expected:
+        write(source, name)
+    write(source, "natrium/admin/static/notes.txt")
+
+    files = set(release.source_files(source))
+
+    assert expected <= files
+    assert "natrium/admin/static/notes.txt" not in files
+
+
 @pytest.mark.parametrize("mutation", ["change", "delete", "add", "symlink"])
 def test_verify_rejects_changed_contents(tmp_path, candidate_inputs, mutation):
     output = tmp_path / "candidate"

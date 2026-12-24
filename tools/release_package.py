@@ -32,7 +32,7 @@ REQUIRED_SOURCE = (
 SOURCE_TREES = {
     "natrium": {".py"},
     "natrium/admin/templates": {".html"},
-    "natrium/admin/static": {".css", ".js"},
+    "natrium/admin/static": {".css", ".js", ".svg", ".woff2"},
     "natrium/assets/fonts": {".ttf", ".txt"},
     "natrium/migrations": {".mako"},
     "miniapp/src": {".ts", ".tsx", ".css", ".svg", ".webp", ".woff"},
@@ -75,7 +75,10 @@ def source_files(root):
                 continue
             if path.name.endswith(".local.py"):
                 continue
-            if path.suffix in extensions and (path.is_file() or path.is_symlink()):
+            is_admin_font_license = directory == "natrium/admin/static" and parts in {
+                ("manrope-LICENSE.txt",), ("unbounded-LICENSE.txt",),
+            }
+            if (path.suffix in extensions or is_admin_font_license) and (path.is_file() or path.is_symlink()):
                 files.add(path.relative_to(root).as_posix())
     if not any(name.startswith("docs/pilot/") for name in files):
         raise ValueError("docs/pilot must contain pilot instructions in Markdown")

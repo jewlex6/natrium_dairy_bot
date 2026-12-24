@@ -7,6 +7,9 @@
 !natrium/admin/templates/*.html
 !natrium/admin/static/*.css
 !natrium/admin/static/*.js
+!natrium/admin/static/*.svg
+!natrium/admin/static/*.woff2
+!natrium/admin/static/*-LICENSE.txt
 !natrium/assets/fonts/*.ttf
 !natrium/assets/fonts/LICENSE_DEJAVU.txt
 **/.env
