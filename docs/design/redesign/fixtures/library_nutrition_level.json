@@ -1,0 +1,279 @@
+{
+  "page": "library",
+  "title": "Питание",
+  "hero": {
+    "type": "shelf",
+    "emoji": "🥦",
+    "title": "Питание",
+    "text": "Материалы к заданиям по питанию",
+    "studied": 2,
+    "total": 7,
+    "hint": "Ещё 2 материала — и полка «Питание» дойдёт до половины"
+  },
+  "cards": [
+    {
+      "title": "Мои уровни",
+      "actions": [
+        {
+          "label": "Общие материалы темы",
+          "page": "library",
+          "target": "nutrition:0"
+        },
+        {
+          "label": "2–3 порции овощей в день",
+          "page": "library",
+          "target": "nutrition:lv:1"
+        }
+      ],
+      "view": {
+        "type": "levels_row",
+        "general": {
+          "open": {
+            "label": "Общие материалы темы",
+            "page": "library",
+            "target": "nutrition:0"
+          },
+          "selected": false
+        },
+        "items": [
+          {
+            "level": 1,
+            "title": "2–3 порции овощей в день",
+            "difficulty": 1,
+            "state": "current",
+            "open": {
+              "label": "2–3 порции овощей в день",
+              "page": "library",
+              "target": "nutrition:lv:1"
+            },
+            "selected": true
+          },
+          {
+            "level": 2,
+            "title": "2–3 порции белка в день",
+            "difficulty": 1,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 3,
+            "title": "Полезные жиры",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 4,
+            "title": "Метод тарелки 2–3 раза в день",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 5,
+            "title": "Вода к еде или с собой",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 6,
+            "title": "Заготовки еды",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 7,
+            "title": "Пищевой дневник",
+            "difficulty": 4,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 8,
+            "title": "Напитки без калорий",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 9,
+            "title": "Нормы овощей и белка",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
+          }
+        ]
+      }
+    },
+    {
+      "title": "Тип материала",
+      "actions": [
+        {
+          "label": "Все",
+          "page": "library",
+          "target": "nutrition:lv:1"
+        },
+        {
+          "label": "📝 Посты",
+          "page": "library",
+          "target": "nutrition:lv:1:post"
+        },
+        {
+          "label": "🎧 Подкасты",
+          "page": "library",
+          "target": "nutrition:lv:1:podcast"
+        },
+        {
+          "label": "🗂 Карточки",
+          "page": "library",
+          "target": "nutrition:lv:1:card"
+        }
+      ],
+      "view": {
+        "type": "filter",
+        "items": [
+          {
+            "label": "Все",
+            "count": 5,
+            "selected": true,
+            "open": {
+              "label": "Все",
+              "page": "library",
+              "target": "nutrition:lv:1"
+            }
+          },
+          {
+            "label": "📝 Посты",
+            "count": 2,
+            "selected": false,
+            "open": {
+              "label": "📝 Посты",
+              "page": "library",
+              "target": "nutrition:lv:1:post"
+            }
+          },
+          {
+            "label": "🎧 Подкасты",
+            "count": 1,
+            "selected": false,
+            "open": {
+              "label": "🎧 Подкасты",
+              "page": "library",
+              "target": "nutrition:lv:1:podcast"
+            }
+          },
+          {
+            "label": "🗂 Карточки",
+            "count": 2,
+            "selected": false,
+            "open": {
+              "label": "🗂 Карточки",
+              "page": "library",
+              "target": "nutrition:lv:1:card"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "title": "📖 Руководство челленджа: неделя 1, 5 советов про овощи",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Руководство челленджа: неделя 1, 5 советов про овощи",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка · уровень 1",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    },
+    {
+      "title": "📝 Витамины в свежих и замороженных овощах",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3262"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Витамины в свежих и замороженных овощах",
+        "meta": "Пост · уровень 1",
+        "url": "https://t.me/natriumcf/3262",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOmx2OjEiLCJzdHVkeToyIiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.3d46facbf46562ab1b60145eb2304fc67af991f173c99c323cd6d03ee5578e23"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "📝 Разнообразие продуктов",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://t.me/natriumcf/3092"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "post",
+        "title": "Разнообразие продуктов",
+        "meta": "Пост · уровень 1",
+        "url": "https://t.me/natriumcf/3092",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOmx2OjEiLCJzdHVkeTozIiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.92bd760e77eaac413d27eabe56dd7aa83739f44cede0ef9aeeaae51ce5921eeb"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🎧 Подкаст «Спорт и торт», вып. 3: активность, вред ограничений, простой подход к питанию",
+      "actions": [
+        {
+          "label": "Открыть материал",
+          "url": "https://youtu.be/aEkzZvVy9nM"
+        }
+      ],
+      "view": {
+        "type": "material",
+        "kind": "podcast",
+        "title": "Активность, вред ограничений, простой подход к питанию",
+        "meta": "Подкаст · уровень 1",
+        "source": "YouTube · Спорт и торт · выпуск 3",
+        "url": "https://youtu.be/aEkzZvVy9nM",
+        "study": {
+          "label": "Изучить",
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOmx2OjEiLCJzdHVkeTo0IiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.9a242f791a90f50d7dfe411a781e358bfbfccffd036f36fd498b2203ec650a53"
+        },
+        "ready": true,
+        "studied": false,
+        "is_new": true
+      }
+    },
+    {
+      "title": "🗂 Подсказки и рецепты к заданию",
+      "text": "Материал ещё не готов",
+      "view": {
+        "type": "material",
+        "kind": "card",
+        "title": "Подсказки и рецепты к заданию",
+        "text": "Материал ещё не готов",
+        "meta": "Карточка · уровень 1",
+        "ready": false,
+        "studied": false,
+        "is_new": false
+      }
+    }
+  ]
+}

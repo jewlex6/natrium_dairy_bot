@@ -71,6 +71,9 @@ async def program_scenes(world, client) -> dict[str, dict]:
     for code in ("nutrition", "sleep", "activity", "habits"):
         await grab(f"library_{code}_0", "library", f"{code}:0")
     await grab("library_nutrition_0_podcast", "library", "nutrition:0:podcast")
+    shelf = await open_page(client, headers, "library", "nutrition:0")
+    level = next(a["target"] for a in actions(shelf) if a.get("target", "").startswith("nutrition:lv:"))
+    await grab("library_nutrition_level", "library", level)
     return scenes
 
 

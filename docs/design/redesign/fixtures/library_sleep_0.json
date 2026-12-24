@@ -14,13 +14,26 @@
       "title": "Мои уровни",
       "actions": [
         {
+          "label": "Общие материалы темы",
+          "page": "library",
+          "target": "sleep:0"
+        },
+        {
           "label": "Подъём в окне 2 часа",
           "page": "library",
-          "target": "sleep:level:2"
+          "target": "sleep:lv:2"
         }
       ],
       "view": {
         "type": "levels_row",
+        "general": {
+          "open": {
+            "label": "Общие материалы темы",
+            "page": "library",
+            "target": "sleep:0"
+          },
+          "selected": true
+        },
         "items": [
           {
             "level": 1,
@@ -30,14 +43,58 @@
             "open": {
               "label": "Подъём в окне 2 часа",
               "page": "library",
-              "target": "sleep:level:2"
-            }
+              "target": "sleep:lv:2"
+            },
+            "selected": false
           },
           {
             "level": 2,
             "title": "Сон 7+ часов",
             "difficulty": 1,
-            "state": "locked"
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 3,
+            "title": "Без экранов за 60 минут до сна",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 4,
+            "title": "Подъём в окне 1 час",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 5,
+            "title": "Дневной свет утром",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 6,
+            "title": "Отбой в окне 1 час",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 7,
+            "title": "Сон 8+ часов",
+            "difficulty": 4,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 8,
+            "title": "Постоянное расписание",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
           }
         ]
       }

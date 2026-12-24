@@ -369,10 +369,19 @@ class LevelsRowItem(Strict):
     difficulty: Difficulty
     state: Literal["done", "current", "locked"]
     open: Action | None = None
+    selected: bool = False
+
+
+class LevelsRowGeneral(Strict):
+    """Первая строка списка уровней: общие материалы темы."""
+
+    open: Action
+    selected: bool
 
 
 class LevelsRowView(Strict):
     type: Literal["levels_row"] = "levels_row"
+    general: LevelsRowGeneral
     items: list[LevelsRowItem]
 
 

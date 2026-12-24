@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
-from natrium.models import Assignment, ContentItem, Direction
+from natrium.models import Assignment, ContentItem, Direction, Level
 from natrium.services import (
     assignments, checklists, content, content_progress, library, path, progression, rewards, schedule, stats,
 )
@@ -17,7 +17,8 @@ from natrium.services.access import get_access_status
 from natrium.services.habit_actions import (
     Action, Calendar, CalendarDay, Card, ChallengeView, ChecklistRow, ChecklistView, DonutItem, DonutsView,
     ExplainView, FilterItem, FilterView, HabitContext, HabitError, HeadingView, HeroDay, HeroDirection, HeroShelf,
-    HeroStreak, HeroTask, HeroTitle, LadderLevel, LadderView, LevelsRowItem, LevelsRowView, MaterialView, MedalView,
+    HeroStreak, HeroTask, HeroTitle, LadderLevel, LadderView, LevelsRowGeneral, LevelsRowItem, LevelsRowView,
+    MaterialView, MedalView,
     Metric, NextChecklistView, Page, PagerView, PlatesRow, PlatesView, PointsStep, PointsView, PrepView, Progress,
     RopeView, STALE, Screen, SectionsView, TaskPrep, TaskView, TaskWhatView, TimeWindow, TopicView, TransitionView,
     WhyView,
@@ -404,7 +405,7 @@ async def stats_screen(ctx: HabitContext) -> Screen:
         if window is info.w7:
             card.view = PlatesView(
                 title=f"{window.size} дней · заполнено {window.filled_days} из {window.valid_days}",
-                text="Каждый блин — день, когда задание сделано.",
+                text="Каждый слой гири — день, когда задание сделано.",
                 rows=[
                     PlatesRow(emoji=d.emoji, title=d.title, done=d.done, total=d.opportunities)
                     for d in window.directions
@@ -618,10 +619,7 @@ async def assignment_screen(ctx: HabitContext, assignment: Assignment, page: Pag
                 action=action,
             ),
         ))
-    materials = (await session.scalars(
-        select(ContentItem).where(ContentItem.level_id == assignment.level_id, ContentItem.role.in_(content.ROLES))
-        .order_by(ContentItem.position, ContentItem.id)
-    )).all()
+    materials = await level_materials(session, assignment.level_id)
     studied = await content_progress.studied_ids(session, uid)
     watch = [item for item in materials if library.item_kind(item) in ("video", "podcast")]
     read = [item for item in materials if library.item_kind(item) not in ("video", "podcast")]
@@ -630,6 +628,62 @@ async def assignment_screen(ctx: HabitContext, assignment: Assignment, page: Pag
             cards.append(heading(label))
             cards.extend(material_card(ctx, item, studied, infos) for item in group)
     return Screen(page=page, title=basis.title, hero=hero, cards=cards)
+
+
+async def level_materials(session, level_id: int) -> list[ContentItem]:
+    return list((await session.scalars(
+        select(ContentItem).where(ContentItem.level_id == level_id, ContentItem.role.in_(content.ROLES))
+        .order_by(ContentItem.position, ContentItem.id)
+    )).all())
+
+
+def filter_card(items: list[ContentItem], kind: str | None, all_target: str, kind_target: str) -> Card:
+    """Чипы типов материала; показываются только типы, которые есть в списке (и выбранный)."""
+    by_kind = {k: sum(library.item_kind(i) == k for i in items) for k in library.KINDS}
+    chips = [FilterItem(
+        label="Все", count=len(items), selected=kind is None, open=navigation("Все", "library", all_target),
+    ), *(FilterItem(
+        label=FILTER_LABELS[k], count=by_kind[k], selected=kind == k,
+        open=navigation(FILTER_LABELS[k], "library", f"{kind_target}:{k}"),
+    ) for k in library.KINDS if by_kind[k] or k == kind)]
+    return Card(title="Тип материала", actions=[chip.open for chip in chips], view=FilterView(items=chips))
+
+
+async def levels_card(
+    ctx: HabitContext, topic: str, levels: list[Assignment], infos: dict[int, path.LevelInfo],
+    chosen: Assignment | None,
+) -> Card:
+    """Все уровни направления по порядку: начатые открываются, остальные показаны закрытыми."""
+    direction = next(d for d in await path.direction_paths(ctx.session, ctx.user_id) if d.code == topic)
+    active = set(await ctx.session.scalars(
+        select(Level.position).where(Level.direction_code == topic, Level.is_active.is_(True))
+    ))
+    started = {infos[a.level_id].position: a for a in levels}
+    row = []
+    for level in direction.levels:
+        a = started.get(level.position)
+        if a is None:
+            # Отключённый уровень остаётся в списке, только если ученик его начинал.
+            if level.position not in active:
+                continue
+            row.append(LevelsRowItem(
+                level=level.position, title=level.title, difficulty=level.difficulty, state="locked",
+            ))
+            continue
+        title = a.level_snapshot["title"]
+        row.append(LevelsRowItem(
+            level=level.position, title=title, difficulty=path.snapshot_difficulty(a, infos),
+            state="done" if a.status == "closed" else "current",
+            open=navigation(title, "library", f"{topic}:lv:{a.id}"), selected=chosen is not None and a.id == chosen.id,
+        ))
+    general = LevelsRowGeneral(
+        open=navigation("Общие материалы темы", "library", f"{topic}:0"), selected=chosen is None,
+    )
+    return Card(
+        title="Мои уровни",
+        actions=[general.open, *(item.open for item in row if item.open is not None)],
+        view=LevelsRowView(general=general, items=row),
+    )
 
 
 def shelf_hint(title: str, studied: int, total: int) -> str | None:
@@ -670,22 +724,24 @@ async def library_screen(ctx: HabitContext) -> Screen:
             page="library", title="Библиотека", hero=HeroTitle(title="Библиотека", text=LIBRARY_TEXT), cards=cards,
         )
     match = re.fullmatch(
-        r"(nutrition|sleep|activity|habits):(?:(level):)?([0-9]{1,19})(?::(post|video|podcast|card|template))?",
+        r"(nutrition|sleep|activity|habits):(?:(level|lv):)?([0-9]{1,19})(?::(post|video|podcast|card|template))?",
         ctx.target,
     )
-    if match is None or (match[2] and match[4]):
+    if match is None or (match[2] == "level" and match[4]):
         raise missing()
     topic, subpage, raw_number, kind = match.groups()
     number = int(raw_number)
     levels = await library.level_cards(session, uid, topic)
-    if subpage == "level":
+    chosen = None
+    if subpage:
+        # У «Привычек» уровней нет, поэтому для них список пуст и любой id отвергается.
         chosen = next((a for a in levels if a.id == number), None)
         if chosen is None:
             raise missing()
-        return await assignment_screen(ctx, chosen, "library")
+        if subpage == "level":
+            return await assignment_screen(ctx, chosen, "library")
     infos = await path.level_infos(session)
     studied = await content_progress.studied_ids(session, uid)
-    result = await library.items_page(session, topic, number, kind)
     count = counts[topic]
     label = TOPICS[topic]
     emoji = directions[topic].emoji if topic in directions else TOPIC_EMOJI[topic]
@@ -693,37 +749,21 @@ async def library_screen(ctx: HabitContext) -> Screen:
         emoji=emoji, title=label, text=TOPIC_TEXT[topic], studied=count.studied, total=count.total,
         hint=shelf_hint(label, count.studied, count.total),
     )
-    cards = []
-    if levels:
-        row = []
-        for a in levels:
-            info = infos.get(a.level_id)
-            row.append(LevelsRowItem(
-                level=info.position if info else 1, title=a.level_snapshot["title"],
-                difficulty=path.snapshot_difficulty(a, infos),
-                state="done" if a.status == "closed" else "current",
-                open=navigation(a.level_snapshot["title"], "library", f"{topic}:level:{a.id}"),
-            ))
-        direction_path = next((d for d in await path.direction_paths(session, uid) if d.code == topic), None)
-        upcoming = next((lv for lv in direction_path.levels if lv.state == "locked"), None) if direction_path else None
-        if upcoming is not None:
-            row.append(LevelsRowItem(
-                level=upcoming.position, title=upcoming.title, difficulty=upcoming.difficulty, state="locked",
-            ))
-        cards.append(Card(
-            title="Мои уровни", actions=[item.open for item in row if item.open is not None],
-            view=LevelsRowView(items=row),
-        ))
+    cards = [await levels_card(ctx, topic, levels, infos, chosen)] if levels else []
+    if chosen is not None:
+        everything = await level_materials(session, chosen.level_id)
+        if everything:
+            target = f"{topic}:lv:{chosen.id}"
+            cards.append(filter_card(everything, kind, target, target))
+        shown = [item for item in everything if kind is None or library.item_kind(item) == kind]
+        cards.extend(material_card(ctx, item, studied, infos) for item in shown)
+        if not shown:
+            cards.append(Card(text="К этому уровню пока нет материалов"))
+        return Screen(page="library", title=label, hero=hero, cards=cards)
     everything = await library.topic_items(session, topic)
     if everything:
-        by_kind = {k: sum(library.item_kind(i) == k for i in everything) for k in library.KINDS}
-        chips = [FilterItem(
-            label="Все", count=len(everything), selected=kind is None, open=navigation("Все", "library", f"{topic}:0"),
-        ), *(FilterItem(
-            label=FILTER_LABELS[k], count=by_kind[k], selected=kind == k,
-            open=navigation(FILTER_LABELS[k], "library", f"{topic}:0:{k}"),
-        ) for k in library.KINDS if by_kind[k] or k == kind)]
-        cards.append(Card(title="Тип материала", actions=[chip.open for chip in chips], view=FilterView(items=chips)))
+        cards.append(filter_card(everything, kind, f"{topic}:0", f"{topic}:0"))
+    result = await library.items_page(session, topic, number, kind)
     cards.extend(material_card(ctx, item, studied, infos) for item in result.items)
     suffix = f":{kind}" if kind else ""
     if result.items:

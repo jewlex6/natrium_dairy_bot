@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { actionAt, actionPath, fixtureName, groupCards, heroOf, isKnownViewType, viewOf } from '../src/contract.ts'
 import { dialArc, formatTime, normalizeTimeInput, parseTime, plural, snapToWindow, stepTime, timeInWindow, windowHours, windowSegments, zoneLabel } from '../src/format.ts'
+import { shelfTopic } from '../src/navigation.ts'
 
 test('parses known view types from the contract', () => {
   const view = { type: 'heading', text: 'Основные задания' }
@@ -171,5 +172,44 @@ test('a broken send button or note does not break the next checklist card', () =
   assert.deepEqual(viewOf({ view: { ...ticket, send, note: 'x' } }), { ...ticket, send, note: 'x' })
   for (const broken of ['token', {}, { label: 'x' }, { action: 'x' }, { label: 1, action: 'x' }, []]) {
     assert.deepEqual(viewOf({ view: { ...ticket, send: broken, note: 5 } }), ticket)
+  }
+})
+
+test('levels row keeps the general item and selection, and survives the old server answer', () => {
+  const open = { label: 'Общие материалы темы', page: 'library', target: 'nutrition:0' }
+  const items = [{ level: 1, title: 'a', difficulty: 1, state: 'current', selected: true, open }]
+  const view = { type: 'levels_row', general: { open, selected: false }, items }
+  assert.deepEqual(viewOf({ view }), view)
+  // Прежний сервер: ни general, ни selected.
+  const old = { type: 'levels_row', items: [{ level: 1, title: 'a', difficulty: 1, state: 'locked' }] }
+  assert.deepEqual(viewOf({ view: old }), old)
+  assert.deepEqual(viewOf({ view: { ...view, general: { selected: true } } }), { type: 'levels_row', items })
+})
+
+test('library fixtures list every level once; locked ones cannot be opened', () => {
+  const dir = new URL('../../docs/design/redesign/fixtures/', import.meta.url)
+  let selected = 0
+  for (const file of readdirSync(dir).filter(name => name.startsWith('library_'))) {
+    const screen = JSON.parse(readFileSync(new URL(file, dir), 'utf8'))
+    for (const card of screen.cards) {
+      const view = viewOf(card)
+      if (view?.type !== 'levels_row') continue
+      assert.ok(view.general?.open, file)
+      assert.equal(new Set(view.items.map(item => item.level)).size, view.items.length, file)
+      assert.ok(view.items.every(item => item.state === 'locked' ? !item.open : Boolean(item.open)), file)
+      const opens = [view.general.open, ...view.items.flatMap(item => item.open ?? [])]
+      assert.deepEqual(card.actions, opens, file)
+      selected += view.items.filter(item => item.selected).length
+    }
+  }
+  assert.ok(selected > 0, 'at least one fixture shows a chosen level')
+})
+
+test('switching levels and filters stays on the shelf, a task card does not', () => {
+  for (const target of ['nutrition:0', 'nutrition:1:post', 'nutrition:lv:7', 'nutrition:lv:7:video']) {
+    assert.equal(shelfTopic({ page: 'library', target }), 'nutrition', target)
+  }
+  for (const route of [{ page: 'library' }, { page: 'library', target: 'nutrition:level:7' }, { page: 'path', target: 'nutrition:0' }]) {
+    assert.equal(shelfTopic(route), undefined)
   }
 })

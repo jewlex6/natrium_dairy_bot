@@ -5,7 +5,7 @@ import { createBackgroundPosts } from './background'
 import { createPhotoStore } from './photos'
 import { actionAt, actionPath, fixtureName, heroOf } from './contract'
 import { ScreenContent } from './ScreenContent'
-import { currentRoute, historyDepth, mainLinks, moreLinks, routeUrl, sameRoute, screenRoute, writeHistory } from './navigation'
+import { currentRoute, historyDepth, mainLinks, moreLinks, routeUrl, sameRoute, screenRoute, shelfTopic, writeHistory } from './navigation'
 import { applyTheme, bindBackButton } from './telegram'
 import { Icon } from './icons'
 import { StaticHero } from './views/heroes'
@@ -31,6 +31,8 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
   const [failure, setFailure] = useState<Failure>()
   const [pending, setPending] = useState<Request['kind']>()
   const [menuOpen, setMenuOpen] = useState(false)
+  /** Переход внутри полки библиотеки: пока грузится ответ, прежний экран остаётся на месте. */
+  const [staying, setStaying] = useState(false)
   const [studied, setStudied] = useState<ReadonlySet<string>>(() => new Set())
   const request = useRef<Request | undefined>(undefined)
   const deferredPop = useRef(false)
@@ -109,12 +111,17 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     }
   }, [api, authorized, background])
 
-  const navigate = useCallback((next: Route, mode: 'push' | 'replace' = 'push') => {
+  const navigate = useCallback((next: Route, mode: 'push' | 'replace' | 'stay' = 'push') => {
     if (request.current?.kind === 'post') return
     const previous = currentRoute()
-    if (!sameRoute(next, previous) || mode === 'replace') {
-      const depth = mode === 'push' ? historyDepth() + 1 : 0
-      writeHistory(next, mode, depth)
+    const stay = mode === 'stay' && shelfTopic(next) !== undefined && shelfTopic(next) === shelfTopic(previous)
+    setStaying(stay)
+    if (stay) {
+      // Та же запись истории: «Назад» ведёт в список тем, а не по всем выбранным уровням.
+      writeHistory(next, 'replace', historyDepth())
+    } else if (!sameRoute(next, previous) || mode === 'replace') {
+      const replace = mode === 'replace'
+      writeHistory(next, replace ? 'replace' : 'push', replace ? 0 : historyDepth() + 1)
       focusNext.current = true
       window.scrollTo(0, 0)
     }
@@ -147,7 +154,9 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     else window.close()
   }, [])
 
-  const mountedScreen = view && sameRoute(route, view.route) ? view.screen : undefined
+  const topic = shelfTopic(route)
+  const held = staying && !failure && view && topic !== undefined && shelfTopic(view.route) === topic
+  const mountedScreen = view && (held || sameRoute(route, view.route)) ? view.screen : undefined
   const onboarding = route.page === 'onboarding' || view?.screen.page === 'onboarding'
   const showNavigation = authorized && Boolean(view) && !onboarding
   const canGoBack = authorized && !onboarding && (historyDepth() > 0 || route.page !== 'home' || route.target !== undefined)
@@ -174,6 +183,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
 
     function pop() {
       setMenuOpen(false)
+      setStaying(false)
       focusNext.current = true
       window.scrollTo(0, 0)
       if (request.current?.kind === 'post') {
@@ -312,7 +322,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
 
         {mountedScreen && errorBlock}
         {mountedScreen && (
-          <ScreenContent key={JSON.stringify(route)} screen={mountedScreen} headingRef={heading} studied={studied} photos={photos}
+          <ScreenContent key={topic ? `library:${topic}` : JSON.stringify(route)} screen={mountedScreen} headingRef={heading} studied={studied} photos={photos}
             disabled={Boolean(pending || failure?.checkResult)}
             onNavigate={navigate} onAction={onAction} onExternal={openExternal} onClose={close} onStudy={study} />
         )}

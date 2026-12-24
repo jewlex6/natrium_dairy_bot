@@ -15,13 +15,26 @@
       "title": "Мои уровни",
       "actions": [
         {
+          "label": "Общие материалы темы",
+          "page": "library",
+          "target": "activity:0"
+        },
+        {
           "label": "Прогулка 20 минут",
           "page": "library",
-          "target": "activity:level:3"
+          "target": "activity:lv:3"
         }
       ],
       "view": {
         "type": "levels_row",
+        "general": {
+          "open": {
+            "label": "Общие материалы темы",
+            "page": "library",
+            "target": "activity:0"
+          },
+          "selected": true
+        },
         "items": [
           {
             "level": 1,
@@ -31,14 +44,65 @@
             "open": {
               "label": "Прогулка 20 минут",
               "page": "library",
-              "target": "activity:level:3"
-            }
+              "target": "activity:lv:3"
+            },
+            "selected": false
           },
           {
             "level": 2,
-            "title": "Прогулка 30 минут",
+            "title": "Силовая мини-тренировка",
             "difficulty": 1,
-            "state": "locked"
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 3,
+            "title": "Прогулка 30 минут",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 4,
+            "title": "Прогулка 45 минут",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 5,
+            "title": "Дополнительные тренировки",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 6,
+            "title": "Силовые 2 раза в неделю",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 7,
+            "title": "Прогулка 60 минут",
+            "difficulty": 4,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 8,
+            "title": "Прогулка 75 минут",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 9,
+            "title": "2 силовые и 2–3 дополнительные",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
           }
         ]
       }
@@ -114,7 +178,7 @@
         "url": "https://t.me/natriumcf/3111",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5OjcyIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.d6a840f337682ab573784aa8b97f1303f1a7bc999c6b538a4aafe01bc5af2cfe"
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5Ojg4IiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.b2711899ff6b861f6d506bc40cd81b0de1fb16c06f4062ad07d8afeed0b09fe4"
         },
         "ready": true,
         "studied": false,
@@ -137,7 +201,7 @@
         "url": "https://t.me/natriumcf/3028",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5OjczIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.c00b08966a3be4dee8219fd8a46863e6e43e87833cffe8156e6b3926b3370ffd"
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5Ojg5IiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.2ee8bc4084948c9bf4b559c56078fd0f74a4a855e5f957b05e25fae429a1f88d"
         },
         "ready": true,
         "studied": false,
@@ -160,7 +224,7 @@
         "url": "https://t.me/natriumcf/3236",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5Ojc0IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.b8e788403e78236ce072b054c40949e38cb33dad931962c566dc7e628507d5ba"
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5OjkwIiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.808544cbc8764141af1b1fbf341a76e2159942e0a52a01b3140ef4d1d9d526bd"
         },
         "ready": true,
         "studied": false,
@@ -184,7 +248,7 @@
         "url": "https://youtu.be/ooagM1sLaRg",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5Ojg0IiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.551585b0143fb53274ac9471dd7967f9e457fc2bfca22268bbdefcd4365659b8"
+          "action": "WyJsaWJyYXJ5IiwiYWN0aXZpdHk6MCIsInN0dWR5OjEwMCIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.383da4fb0d169f3f12b8ea3fe31483373fc3c2016b6501126c69f80401950e1d"
         },
         "ready": true,
         "studied": false,

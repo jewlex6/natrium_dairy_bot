@@ -15,30 +15,94 @@
       "title": "Мои уровни",
       "actions": [
         {
-          "label": "Овощи в 2 приёма пищи",
+          "label": "Общие материалы темы",
           "page": "library",
-          "target": "nutrition:level:1"
+          "target": "nutrition:0"
+        },
+        {
+          "label": "2–3 порции овощей в день",
+          "page": "library",
+          "target": "nutrition:lv:1"
         }
       ],
       "view": {
         "type": "levels_row",
+        "general": {
+          "open": {
+            "label": "Общие материалы темы",
+            "page": "library",
+            "target": "nutrition:0"
+          },
+          "selected": true
+        },
         "items": [
           {
             "level": 1,
-            "title": "Овощи в 2 приёма пищи",
+            "title": "2–3 порции овощей в день",
             "difficulty": 1,
             "state": "current",
             "open": {
-              "label": "Овощи в 2 приёма пищи",
+              "label": "2–3 порции овощей в день",
               "page": "library",
-              "target": "nutrition:level:1"
-            }
+              "target": "nutrition:lv:1"
+            },
+            "selected": false
+          },
+          {
+            "level": 2,
+            "title": "2–3 порции белка в день",
+            "difficulty": 1,
+            "state": "locked",
+            "selected": false
           },
           {
             "level": 3,
-            "title": "Белок в каждом приёме пищи",
+            "title": "Полезные жиры",
             "difficulty": 2,
-            "state": "locked"
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 4,
+            "title": "Метод тарелки 2–3 раза в день",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 5,
+            "title": "Вода к еде или с собой",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 6,
+            "title": "Заготовки еды",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 7,
+            "title": "Пищевой дневник",
+            "difficulty": 4,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 8,
+            "title": "Напитки без калорий",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 9,
+            "title": "Нормы овощей и белка",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
           }
         ]
       }
@@ -115,7 +179,7 @@
         "url": "https://youtu.be/FAdnSw8Orwk",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjA6cG9kY2FzdCIsInN0dWR5OjgxIiwiMjAyNi0xMi0xNVQyMDoxNTo1My40MDAzOTErMDA6MDAiXQ==.7575b39d7479a68c370ebbd30811fba58bd51dd152ddd20d3b644a5cae37482a"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjA6cG9kY2FzdCIsInN0dWR5Ojk3IiwiMjAyNi0xMi0yNFQxNzo1Mjo1OS4zODA1MTIrMDA6MDAiXQ==.4427473564391a07fdc52fb072f27ef25ddf39fff290bfff9d20c38ff41921e1"
         },
         "ready": true,
         "studied": false,

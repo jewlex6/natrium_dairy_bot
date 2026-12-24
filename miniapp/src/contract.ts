@@ -98,6 +98,7 @@ export function viewOf(card: Pick<Card, 'view'>): View | undefined {
   if (requiredObjects[type]?.some(key => !isRecord(view[key]))) return undefined
   if (validViews[type]?.(view) === false) return undefined
   if (type === 'next_checklist') return nextChecklist(view) as View
+  if (type === 'levels_row') return levelsRow(view) as View
   return view as View
 }
 
@@ -106,6 +107,13 @@ function nextChecklist(view: Record<string, unknown>) {
   const { send, note, ...rest } = view
   const valid = isRecord(send) && isText(send.label) && isText(send.action)
   return { ...rest, ...(valid ? { send } : {}), ...(isText(note) ? { note } : {}) }
+}
+
+/** Общий пункт списка уровней необязателен: битый отбрасывается, список остаётся. */
+function levelsRow(view: Record<string, unknown>) {
+  const { general, ...rest } = view
+  const valid = isRecord(general) && isRecord(general.open) && isText(general.open.page)
+  return { ...rest, ...(valid ? { general } : {}) }
 }
 
 /** Типизированная шапка экрана либо undefined: тогда рисуются прежние title/subtitle/progress. */

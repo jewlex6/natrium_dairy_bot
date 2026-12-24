@@ -12,6 +12,35 @@ function Flame() {
   )
 }
 
+const bookSizes = ['', 't', 's', '', 's', 't']
+
+/** Паутина в правом верхнем углу полки; книги всегда рисуются поверх неё. */
+function Web() {
+  return (
+    <svg className="web" viewBox="0 0 70 66" width="70" height="66" aria-hidden="true">
+      <path d="M70 0L4.1 3.5M70 0L14.8 23.4M70 0L23.3 46.7M70 0L46.6 55.2M70 0L66.5 65.9M54 .8Q56.6 3.1 55.3 6.3Q58.6 7.7 58.7 11.3Q62.3 11.4 63.7 14.7Q66.9 13.4 69.2 16M40 1.6Q44.9 5.8 42.4 11.7Q48.6 14.4 48.8 21.2Q55.6 21.4 58.3 27.6Q64.2 25.1 68.4 30M26.1 2.3Q33.1 8.5 29.5 17.2Q38.6 21.2 38.9 31.1Q48.8 31.4 52.8 40.5Q61.5 36.9 67.7 43.9M13.1 3Q22.2 11 17.5 22.3Q29.4 27.4 29.7 40.3Q42.6 40.6 47.7 52.5Q59 47.8 67 56.9" />
+      <g className="spider">
+        <path d="M-2-1.6Q-5-3.6-6.5-6.2M-2-.5Q-5-1.3-6.5-1.9M-2 .6Q-5 1.6-6.5 2.6M-2 1.6Q-5 3.6-6.5 6.4M2-1.6Q5-3.6 6.5-6.2M2-.5Q5-1.3 6.5-1.9M2 .6Q5 1.6 6.5 2.6M2 1.6Q5 3.6 6.5 6.4" />
+        <circle cy="1.6" r="3" /><circle cy="-2.2" r="1.9" />
+      </g>
+    </svg>
+  )
+}
+
+/** Деревянная полка: по книге на материал (не больше 40), лишние ряды встают на свои доски. */
+function Bookshelf({ studied, total }: { studied: number; total: number }) {
+  const shown = Math.min(Math.max(total, 0), 40)
+  return (
+    <div className="bshelf" role="img" aria-label={shown ? `Изучено ${studied} из ${total}` : 'Книги скоро появятся'}>
+      <Web />
+      {shown === 0 && <em>Книги скоро появятся</em>}
+      {Array.from({ length: shown }, (_, i) => (
+        <i key={i} className={`${i < studied ? `on c${i % 4}` : 'off'} ${bookSizes[i % bookSizes.length]}`.trim()} />
+      ))}
+    </div>
+  )
+}
+
 const dayMarks: Record<string, string> = { done: '✓', frozen: '❄️', missed: '×' }
 const dayClasses: Record<string, string> = { done: 'ok', frozen: 'fr', today: 'now', missed: 'miss', off: 'off', future: '' }
 
@@ -97,21 +126,17 @@ export function HeroBlock({ hero, screen, headingRef }: {
           {hero.total > 0 && <Progress label="Пройдено" value={hero.done} total={hero.total} />}
         </section>
       )
-    case 'shelf': {
-      const shown = Math.min(Math.max(hero.total, 0), 40)
+    case 'shelf':
       return (
         <section className="hero" aria-labelledby="screen-title">
           <Ring />
           {heading(`${hero.emoji} ${hero.title}`)}
           <p>{hero.text}</p>
-          <div className="shelf" aria-hidden="true">
-            {Array.from({ length: shown }, (_, i) => <i key={i} className={i < hero.studied ? 'on' : undefined} />)}
-          </div>
+          <Bookshelf studied={hero.studied} total={hero.total} />
           <div className="shelf-m"><span>Твоя полка</span><span><b>{hero.studied}</b> / {hero.total} изучено</span></div>
           {hero.hint && <div className="goalm"><span aria-hidden="true">🏅</span><div>{hero.hint}</div></div>}
         </section>
       )
-    }
     case 'onboarding': {
       const done = hero.step >= hero.steps
       return (

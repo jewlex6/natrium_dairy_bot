@@ -1,7 +1,7 @@
 import { useMemo, type Ref } from 'react'
 import type { Card, Route, Screen, View } from './api'
 import { groupCards, heroOf, viewOf } from './contract'
-import { ViewContext, type ViewEnv } from './views/context'
+import { ViewContext, type NavigateMode, type ViewEnv } from './views/context'
 import { HeroBlock } from './views/heroes'
 import { LegacyCard } from './views/legacy'
 import { DiaryDayView, DiaryEmptyView, DiaryEntryView, DiaryFoot, DiaryLockedView } from './views/diary'
@@ -66,7 +66,7 @@ export function ScreenContent({ screen, disabled, headingRef, studied, photos, o
   headingRef: Ref<HTMLHeadingElement>
   studied: ReadonlySet<string>
   photos: PhotoStore
-  onNavigate: (route: Route) => void
+  onNavigate: (route: Route, mode?: NavigateMode) => void
   onAction: ViewEnv['onAction']
   onExternal: (url: string) => void
   onClose: () => void
@@ -115,7 +115,8 @@ export function ScreenContent({ screen, disabled, headingRef, studied, photos, o
               </section>
             )
           }
-          return <CardItem key={index} card={group.cards[0]} />
+          // Заголовок в ключе: при смене уровня раскрытый материал не переезжает на соседнюю карточку.
+          return <CardItem key={`${index}:${group.cards[0].title ?? ''}`} card={group.cards[0]} />
         })}
         {screen.cards.some(card => viewOf(card)?.type === 'diary_entry') && <DiaryFoot />}
       </div>

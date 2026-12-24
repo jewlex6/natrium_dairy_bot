@@ -15,30 +15,94 @@
       "title": "Мои уровни",
       "actions": [
         {
-          "label": "Овощи в 2 приёма пищи",
+          "label": "Общие материалы темы",
           "page": "library",
-          "target": "nutrition:level:1"
+          "target": "nutrition:0"
+        },
+        {
+          "label": "2–3 порции овощей в день",
+          "page": "library",
+          "target": "nutrition:lv:1"
         }
       ],
       "view": {
         "type": "levels_row",
+        "general": {
+          "open": {
+            "label": "Общие материалы темы",
+            "page": "library",
+            "target": "nutrition:0"
+          },
+          "selected": true
+        },
         "items": [
           {
             "level": 1,
-            "title": "Овощи в 2 приёма пищи",
+            "title": "2–3 порции овощей в день",
             "difficulty": 1,
             "state": "current",
             "open": {
-              "label": "Овощи в 2 приёма пищи",
+              "label": "2–3 порции овощей в день",
               "page": "library",
-              "target": "nutrition:level:1"
-            }
+              "target": "nutrition:lv:1"
+            },
+            "selected": false
+          },
+          {
+            "level": 2,
+            "title": "2–3 порции белка в день",
+            "difficulty": 1,
+            "state": "locked",
+            "selected": false
           },
           {
             "level": 3,
-            "title": "Белок в каждом приёме пищи",
+            "title": "Полезные жиры",
             "difficulty": 2,
-            "state": "locked"
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 4,
+            "title": "Метод тарелки 2–3 раза в день",
+            "difficulty": 2,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 5,
+            "title": "Вода к еде или с собой",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 6,
+            "title": "Заготовки еды",
+            "difficulty": 3,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 7,
+            "title": "Пищевой дневник",
+            "difficulty": 4,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 8,
+            "title": "Напитки без калорий",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
+          },
+          {
+            "level": 9,
+            "title": "Нормы овощей и белка",
+            "difficulty": 5,
+            "state": "locked",
+            "selected": false
           }
         ]
       }
@@ -114,7 +178,7 @@
         "url": "https://t.me/natriumcf/3077",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3MCIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.6e47160770d35c2b92a2b81ca53551cb272d227e315d7fea734f50d7fa7314cb"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo4NiIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.cc0a9d88cc154fdf1bdbcfda1eef4beb79a14d5c1e19d384df0078ddeca2de5e"
         },
         "ready": true,
         "studied": true,
@@ -137,7 +201,7 @@
         "url": "https://t.me/natriumcf/3053",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3MSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.8c8dbfe92cbe864959601d71f423a786316af9ce56eb348b5d598c7eb206ce28"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo4NyIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.e76fc375787e7282c5d5405a8fc1494e5ce9bb5f1fe1fcf2ac886437b62d34f9"
         },
         "ready": true,
         "studied": true,
@@ -160,7 +224,7 @@
         "url": "https://t.me/natriumcf/3308",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3NSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.63aac60aca406f5cf1cd2b58d30ad337fe9343577cf767b846fbfb8f28c77f59"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo5MSIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.a7bb41f4973458bc90fdcafda68634d6c75d09d44f470f6c241ff0b4380cbd7a"
         },
         "ready": true,
         "studied": false,
@@ -183,7 +247,7 @@
         "url": "https://t.me/natriumcf/3331",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3NiIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.6f701e2c2e7bd84fab800d491b6260dfb72231d0598ee6e6e81316210d5207fd"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo5MiIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.086045c09d8297cc70b4ef32621b1267be3ff790bb428bfb90584fc9211bceaf"
         },
         "ready": true,
         "studied": false,
@@ -206,7 +270,7 @@
         "url": "https://t.me/natriumcf/3349",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3NyIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.44547b3cd96140823ecf905199e77328e434b08d7b6b140c91cc684ef28c5e17"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo5MyIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.0cab455bd8bd2baccabe2845a7e80c038cc079b44a02bc1e044525acd9694ae2"
         },
         "ready": true,
         "studied": false,
@@ -229,7 +293,7 @@
         "url": "https://t.me/natriumcf/3092",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo3OCIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.a3f2a3ea7e05ad223041bc25a3042277ac8d0a4b9f19e994b8b562bc8401a5d2"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo5NCIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.c27de36411c3946fc2081ff6166f73553cc95ce760d88ebac1feae4935206c51"
         },
         "ready": true,
         "studied": false,
@@ -253,7 +317,7 @@
         "url": "https://youtu.be/FAdnSw8Orwk",
         "study": {
           "label": "Изучить",
-          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo4MSIsIjIwMjYtMTItMTVUMjA6MTU6NTMuNDAwMzkxKzAwOjAwIl0=.af4ea1d16557e9aa83773f7e20500f465de4b4bc0cc86c9399dbd4995397ab4a"
+          "action": "WyJsaWJyYXJ5IiwibnV0cml0aW9uOjAiLCJzdHVkeTo5NyIsIjIwMjYtMTItMjRUMTc6NTI6NTkuMzgwNTEyKzAwOjAwIl0=.bbd2879de1ca61dd5c6348a72e4d029e29aad5643853d18b2ac474982b94d88e"
         },
         "ready": true,
         "studied": false,

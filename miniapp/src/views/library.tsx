@@ -1,7 +1,8 @@
+import { useId, useRef, useState } from 'react'
 import type { View } from '../api'
 import { Icon } from '../icons'
 import { useActivate, useEnv, actionBlocked } from './context'
-import { ActionButton, DifficultyTag, LevelTag } from './parts'
+import { ActionButton, LevelTag } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
@@ -29,28 +30,58 @@ export function TopicView({ view }: { view: Of<'topic'> }) {
   )
 }
 
-const levelState = { done: '✓ Пройден', current: '● В работе', locked: '🔒 Позже' } as const
+const levelState = { done: '✓ Пройден', current: 'В работе', locked: '' } as const
 
+const allIcon = <span className="lvpick-all" aria-hidden="true">📚</span>
+const generalTitle = 'Общие материалы темы'
+
+/** Уровни темы: свёрнутый список, по строке на уровень; в шапке — то, что показано сейчас. */
 export function LevelsRowView({ view }: { view: Of<'levels_row'> }) {
   const env = useEnv()
   const activate = useActivate()
+  const [open, setOpen] = useState(false)
+  const head = useRef<HTMLButtonElement>(null)
+  const rows = useId()
+  const chosen = view.items.find(item => item.selected)
+
+  function choose(action: Parameters<typeof activate>[0], selected?: boolean) {
+    setOpen(false)
+    head.current?.focus({ preventScroll: true })
+    // Ответ прежнего сервера ведёт на карточку задания: это обычный переход, а не `stay`.
+    if (!selected) activate(action, 'stay')
+  }
+
   return (
     <>
       <div className="sec" role="heading" aria-level={2}>Мои уровни</div>
-      <div className="lvrow">
-      {view.items.map((item, i) => {
-        const cls = { done: 'done', current: 'cur', locked: 'lock' }[item.state] ?? 'lock'
-        const body = (
-          <>
-            <span className="lvt"><LevelTag level={item.level} /><DifficultyTag value={item.difficulty} /></span>
-            <b>{item.title}</b><small>{levelState[item.state] ?? ''}</small>
-          </>
-        )
-        return item.open
-          ? <button type="button" key={i} className={`lvc ${cls}`} disabled={actionBlocked(item.open, env.disabled)}
-            onClick={() => activate(item.open!)}>{body}</button>
-          : <div key={i} className={`lvc ${cls}`}>{body}</div>
-      })}
+      <div className="lvpick">
+        <button type="button" ref={head} className="lvpick-head" aria-expanded={open} aria-controls={rows}
+          onClick={() => setOpen(value => !value)}>
+          {open || (!chosen && !view.general?.selected) ? <b>Выбери уровень</b>
+            : chosen ? <><LevelTag level={chosen.level} /><b>{chosen.title}</b></>
+              : <>{allIcon}<b>{generalTitle}</b></>}
+          <span className="lvpick-turn"><Icon name="chevron" /></span>
+        </button>
+        <div id={rows} className="lvpick-rows" hidden={!open}>
+          {view.general && (
+            <button type="button" className={view.general.selected ? 'on' : undefined} aria-current={view.general.selected || undefined}
+              disabled={actionBlocked(view.general.open, env.disabled)}
+              onClick={() => choose(view.general!.open, view.general!.selected)}>
+              {allIcon}<b>{generalTitle}</b>
+            </button>
+          )}
+          {view.items.map((item, i) => item.open ? (
+            <button type="button" key={i} className={item.selected ? 'on' : undefined} aria-current={item.selected || undefined}
+              disabled={actionBlocked(item.open, env.disabled)} onClick={() => choose(item.open!, item.selected)}>
+              <LevelTag level={item.level} /><b>{item.title}</b><small>{levelState[item.state] ?? ''}</small>
+            </button>
+          ) : (
+            <div key={i} className="lock">
+              <LevelTag level={item.level} /><b>{item.title}</b>
+              <small><span aria-hidden="true">🔒</span><span className="visually-hidden">Откроется позже</span></small>
+            </div>
+          ))}
+        </div>
       </div>
     </>
   )
@@ -63,7 +94,7 @@ export function FilterView({ view }: { view: Of<'filter'> }) {
     <div className="fl" role="tablist">
       {view.items.map((item, i) => (
         <button type="button" key={i} role="tab" aria-selected={item.selected} className={item.selected ? 'sel' : undefined}
-          disabled={actionBlocked(item.open, env.disabled)} onClick={() => activate(item.open)}>
+          disabled={actionBlocked(item.open, env.disabled)} onClick={() => activate(item.open, 'stay')}>
           {item.label}<i>{item.count}</i>
         </button>
       ))}

@@ -107,7 +107,12 @@ export type View =
   }
   | {
     type: 'levels_row'
-    items: { level: number; title: string; difficulty: Difficulty; state: 'done' | 'current' | 'locked'; open?: Action }[]
+    /** Общие материалы темы. Нет в ответе прежнего сервера, как и `selected`. */
+    general?: { open: Action; selected: boolean }
+    items: {
+      level: number; title: string; difficulty: Difficulty; state: 'done' | 'current' | 'locked'
+      open?: Action; selected?: boolean
+    }[]
   }
   | { type: 'filter'; items: { label: string; count: number; selected: boolean; open: Action }[] }
   | { type: 'pager'; shown: number; total: number; prev?: Action; next?: Action }

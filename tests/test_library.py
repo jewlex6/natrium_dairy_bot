@@ -2,8 +2,10 @@
 
 import pytest
 from aiogram.methods import CopyMessage, GetChat
+from sqlalchemy import select
 
-from natrium.models import Assignment, ContentItem, UserProfile
+from natrium.models import Assignment, ContentItem, Level, UserProfile
+from natrium.services.assignments import create_setup_assignment
 from natrium.services.library import items_page
 from tests.factories import add_assignment, assignments_of, create_user
 from tests.factories import HABITS, actions, authorization, habit_client, open_page
@@ -77,7 +79,7 @@ async def test_closed_and_current_level_cards_are_private(world, tmp_path, monke
         other = authorization(778, world.clock.now())
         page = await open_page(client, owner, "library", "nutrition:0")
         targets = {action.get("target") for action in actions(page)}
-        assert {f"nutrition:level:{previous.id}", f"nutrition:level:{current_id}"} <= targets
+        assert {f"nutrition:lv:{previous.id}", f"nutrition:lv:{current_id}"} <= targets
         target = f"nutrition:level:{previous.id}"
         previous_card = await open_page(client, owner, "library", target)
         assert "Овощи" in previous_card["title"]
@@ -110,3 +112,67 @@ async def test_library_post_link_does_not_call_telegram(world, tmp_path, monkeyp
         library = await open_page(client, authorization(777, world.clock.now()), "library", "nutrition:0")
     assert any(action.get("url") == "https://t.me/natriumcf/3077" for action in actions(library))
     assert not world.rec.sent(CopyMessage) and not world.rec.sent(GetChat)
+
+
+async def test_library_level_selection_and_kind_filter(world, tmp_path, monkeypatch):
+    uid = await create_user(world, levels={"nutrition.vegetables": {}})
+    (current,) = await assignments_of(world, uid, "active")
+    async with world.session_factory() as session:
+        for number, (role, source_type) in enumerate((("how", "video"), ("why", "card"), ("library", "podcast"))):
+            session.add(ContentItem(
+                key=f"test-level-{number}", topic="nutrition", role=role, source_type=source_type,
+                level_id=current.level_id if role != "library" else None, title=f"Уровневый {number}",
+                status="ready", body="текст", position=200 + number))
+        await session.commit()
+
+    async with habit_client(world, tmp_path, monkeypatch) as client:
+        headers = authorization(777, world.clock.now())
+        base = f"nutrition:lv:{current.id}"
+        page = await open_page(client, headers, "library", base)
+        [row] = [c["view"] for c in page["cards"] if c.get("view", {}).get("type") == "levels_row"]
+        assert [item["selected"] for item in row["items"]].count(True) == 1 and not row["general"]["selected"]
+        titles = [c["view"]["title"] for c in page["cards"] if c.get("view", {}).get("type") == "material"]
+        assert {"Уровневый 0", "Уровневый 1"} <= set(titles) and "Уровневый 2" not in titles
+        card = await open_page(client, headers, "library", f"nutrition:level:{current.id}")
+        in_card = [c["view"]["title"] for c in card["cards"] if c.get("view", {}).get("type") == "material"]
+        assert sorted(in_card) == sorted(titles) and card["hero"]["type"] == "task"
+
+        video = await open_page(client, headers, "library", f"{base}:video")
+        shown = [c["view"] for c in video["cards"] if c.get("view", {}).get("type") == "material"]
+        assert shown and all(item["kind"] == "video" for item in shown)
+        [chips] = [c["view"]["items"] for c in video["cards"] if c.get("view", {}).get("type") == "filter"]
+        assert all(chip["open"]["target"].startswith(base) for chip in chips)
+        assert [chip["open"]["target"] for chip in chips if chip["selected"]] == [f"{base}:video"]
+        empty = await open_page(client, headers, "library", f"{base}:template")
+        assert empty["cards"][-1]["text"] == "К этому уровню пока нет материалов"
+
+
+async def test_library_levels_are_complete_and_private(world, tmp_path, monkeypatch):
+    uid = await create_user(world, levels={"nutrition.vegetables": {}})
+    other = await create_user(world, telegram_id=778, levels={"nutrition.vegetables": {}})
+    (mine,) = await assignments_of(world, uid, "active")
+    (foreign,) = await assignments_of(world, other, "active")
+    async with world.session_factory.begin() as session:
+        (await session.get(Assignment, mine.id)).status = "closed"
+        await session.flush()
+        waiting = await create_setup_assignment(
+            session, uid, await session.scalar(select(Level).where(Level.key == "nutrition.meal_prep")))
+        waiting_id = waiting.id
+    async with world.session_factory() as session:
+        catalog = list(await session.scalars(select(Level.position).where(
+            Level.direction_code == "nutrition", Level.is_active.is_(True)).order_by(Level.position)))
+
+    async with habit_client(world, tmp_path, monkeypatch) as client:
+        headers = authorization(777, world.clock.now())
+        page = await open_page(client, headers, "library", "nutrition:0")
+        [card] = [c for c in page["cards"] if c.get("view", {}).get("type") == "levels_row"]
+        items = card["view"]["items"]
+        assert [item["level"] for item in items] == catalog
+        assert [item["state"] for item in items] == ["done"] + ["locked"] * (len(catalog) - 1)
+        assert all(("open" in item) == (item["state"] != "locked") for item in items)
+        assert card["actions"] == [card["view"]["general"]["open"], *(i["open"] for i in items if "open" in i)]
+        for target in (f"nutrition:lv:{foreign.id}", f"nutrition:lv:{waiting_id}", "nutrition:lv:999999",
+                       f"sleep:lv:{mine.id}", f"habits:lv:{mine.id}", f"nutrition:lv:{mine.id}:unknown",
+                       f"nutrition:level:{waiting_id}"):
+            response = await client.get(HABITS, headers=headers, params={"page": "library", "target": target})
+            assert response.status_code == 404, target

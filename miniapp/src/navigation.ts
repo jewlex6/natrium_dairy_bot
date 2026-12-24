@@ -51,3 +51,12 @@ export function writeHistory(route: Route, mode: 'push' | 'replace', depth: numb
   if (mode === 'push') window.history.pushState(state, '', url)
   else window.history.replaceState(state, '', url)
 }
+
+/**
+ * Тема библиотеки, если это её полка: общий список или материалы уровня (не карточка задания).
+ * Переходы внутри одной темы (выбор уровня, фильтр) остаются на месте: без прокрутки и без экрана загрузки.
+ */
+export function shelfTopic({ page, target }: { page: string; target?: string }) {
+  if (page !== 'library') return undefined
+  return /^([a-z]+):(?:lv:)?\d+(?::[a-z]+)?$/.exec(target ?? '')?.[1]
+}

@@ -184,9 +184,17 @@ async def test_library_topics_shelf_filter_and_pager(scenes):
     order = [view["type"] for view in views(topic)]
     assert order[:2] == ["levels_row", "filter"] and order[-1] == "pager"
     [levels] = views_of(topic, "levels_row")
-    assert [item["state"] for item in levels["items"]] == ["current", "locked"] and levels["items"][0]["open"]
-    assert [item["level"] for item in levels["items"]] == [1, 3] and "open" not in levels["items"][1]
-    assert [item["difficulty"] for item in levels["items"]] == [1, 2]
+    assert levels["general"]["selected"] is True and levels["general"]["open"]["target"] == "nutrition:0"
+    numbers = [item["level"] for item in levels["items"]]
+    assert numbers == sorted(set(numbers)) and len(numbers) > 2
+    assert levels["items"][0]["state"] == "current" and levels["items"][0]["open"]
+    assert all(item["state"] == "locked" and "open" not in item for item in levels["items"][1:])
+    assert not any(item["selected"] for item in levels["items"])
+    assert [item["difficulty"] for item in levels["items"][:3]] == DIFFICULTIES[:3]
+    chosen = scenes["library_nutrition_level"]
+    [row] = views_of(chosen, "levels_row")
+    assert row["general"]["selected"] is False and [item["selected"] for item in row["items"]].count(True) == 1
+    assert chosen["hero"] == hero and not views_of(chosen, "pager")
     [pager] = views_of(topic, "pager")
     assert pager["total"] == hero["total"] and pager["shown"] == min(8, hero["total"])
     assert "next" not in pager and "prev" not in pager

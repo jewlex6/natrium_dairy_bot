@@ -29,23 +29,45 @@ function useFreezePurchase(view: Of<'freeze_purchase'>, onDone: () => void) {
   return { purchase, pending, disabled }
 }
 
+function Snowflake() {
+  return (
+    <svg className="flake" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {[0, 60, 120, 180, 240, 300].map(angle => <path key={angle} transform={`rotate(${angle} 32 32)`} d="M32 32V6M24.5 10.5L32 18l7.5-7.5" />)}
+    </svg>
+  )
+}
+
+const genitiveCounts = ['нуля', 'одной', 'двух', 'трёх', 'четырёх', 'пяти']
+
 /** Почему заморозку нельзя купить: запас полон или не хватает очков. */
 function FreezeBlocked({ view }: { view: Of<'freeze_purchase'> }) {
   return <p className="freeze-note">{view.freezes >= view.capacity ? 'Запас уже полный'
     : `Цена — ${view.price} очков. Не хватает ${view.missing_points} ${plural(view.missing_points, ['очка', 'очков', 'очков'])}.`}</p>
 }
 
+function FreezeSum({ label, from, to }: { label: string; from: number; to: number }) {
+  return (
+    <div className="freeze-sum">
+      <span>{label}</span>
+      <b>{from} <i aria-hidden="true">→</i><span className="visually-hidden">станет</span> {to}</b>
+    </div>
+  )
+}
+
 function FreezeConfirm({ view, onClose }: { view: Of<'freeze_purchase'>; onClose: () => void }) {
   const { purchase, pending, disabled } = useFreezePurchase(view, onClose)
-  const left = view.available_points - view.price
   return (
-    <div className="freeze-confirm">
-      <p>Списать {view.price} из {view.available_points} {plural(view.available_points, ['очка', 'очков', 'очков'])}? Останется {left} {plural(left, ['очко', 'очка', 'очков'])}. Статус не изменится.</p>
+    <>
+      <FreezeSum label="Заморозки" from={view.freezes} to={view.freezes + 1} />
+      <FreezeSum label="Очки" from={view.available_points} to={view.available_points - view.price} />
+      <p className="freeze-cap">
+        Больше {genitiveCounts[view.capacity] ?? view.capacity} заморозок хранить нельзя.<br />Статус не изменится.
+      </p>
       <button type="button" className="freeze-buy" disabled={disabled} onClick={purchase}>
-        {pending ? 'Покупаем…' : 'Подтвердить покупку'}
+        {pending ? 'Покупаем…' : `Купить за ${view.price} ${plural(view.price, ['очко', 'очка', 'очков'])}`}
       </button>
       <button type="button" className="freeze-cancel" disabled={disabled} onClick={onClose}>Отмена</button>
-    </div>
+    </>
   )
 }
 
@@ -60,13 +82,19 @@ function FreezeDialog({ view, onClose }: { view: Of<'freeze_purchase'>; onClose:
   return (
     <dialog ref={dialog} className="freeze-dialog" aria-labelledby="freeze-dialog-title" onClose={onClose}
       onClick={event => { if (event.target === event.currentTarget) close() }}>
-      <div className="freeze-dialog-body">
-        <h2 id="freeze-dialog-title">{view.buy ? `Купить заморозку за ${view.price} очков?` : 'Заморозка серии'}</h2>
-        <p>Сохранит серию при пропуске чек-листа. Запас: {view.freezes} из {view.capacity}.</p>
-        {view.buy ? <FreezeConfirm view={view} onClose={close} /> : <>
-          <FreezeBlocked view={view} />
-          <button type="button" className="freeze-cancel" onClick={close}>Понятно</button>
-        </>}
+      {/* Обёртка закрывает весь диалог: щелчок по самому `dialog` — это щелчок по фону. */}
+      <div>
+        <div className="freeze-top">
+          <span className="freeze-ic"><Snowflake /></span>
+          <h2 id="freeze-dialog-title">{view.buy ? 'Купить заморозку?' : 'Заморозка серии'}</h2>
+          <p>Сохранит серию, если пропустишь чек-лист</p>
+        </div>
+        <div className="freeze-body">
+          {view.buy ? <FreezeConfirm view={view} onClose={close} /> : <>
+            <FreezeBlocked view={view} />
+            <button type="button" className="freeze-cancel" onClick={close}>Понятно</button>
+          </>}
+        </div>
       </div>
     </dialog>
   )
@@ -76,13 +104,16 @@ function FreezeDialog({ view, onClose }: { view: Of<'freeze_purchase'>; onClose:
 function FreezeTile({ freezes, offer }: { freezes: number; offer?: Of<'freeze_purchase'> }) {
   const env = useEnv()
   const [open, setOpen] = useState(false)
-  const stock = <><small>Заморозки</small><b>❄️ {freezes}</b></>
   // Нет предложения (старый сервер или битые данные) — остаётся обычный показатель.
-  if (!offer) return <div className="m">{stock}</div>
+  if (!offer) return <div className="m"><small>Заморозки</small><b>❄️ {freezes}</b></div>
   return (
     <>
       <button type="button" className="m freeze-tile" aria-haspopup="dialog" disabled={env.disabled} onClick={() => setOpen(true)}>
-        <span>{stock}</span>
+        <span>
+          <small>Заморозки</small>
+          <b aria-hidden="true">❄️ {freezes}<i className="of">/{offer.capacity}</i></b>
+          <span className="visually-hidden">{freezes} из {offer.capacity}</span>
+        </span>
         <span className="visually-hidden">Купить заморозку</span>
         <svg className="freeze-plus" aria-hidden="true" width="26" height="26" viewBox="0 0 26 26">
           <circle cx="13" cy="13" r="13" fill="#e3194b" />
@@ -123,12 +154,12 @@ export function PlatesView({ view }: { view: Of<'plates'> }) {
   return (
     <section className="card">
       <h2>{view.title}</h2>
-      {/* Подпись объясняет рисунок, поэтому живёт рядом с ним; серверный `view.text` описывает прежние блины. */}
-      <p>Каждый слой гири — день, когда задание сделано.</p>
+      <p>{view.text}</p>
       <div className="stack">
         {view.rows.map((row, i) => (
           <div className="stk" key={i}>
-            <span>{row.emoji} {row.title}<small>{row.done} из {row.total}</small></span>
+            <i className="stk-ic" aria-hidden="true">{row.emoji}</i>
+            <span>{row.title}<small>{row.done} из {row.total}</small></span>
             <WeekBell done={row.done} total={row.total} />
           </div>
         ))}
