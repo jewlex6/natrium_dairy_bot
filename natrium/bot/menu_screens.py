@@ -28,7 +28,7 @@ from natrium.services import assignments as asg
 from natrium.services.checklists import open_checklists, week_done_counts
 from natrium.services.content import render_card
 from natrium.services.path import TRANSITION_EXPLANATION, current_week_progress, direction_paths, level_bar
-from natrium.services.progression import challenge_for_week, pending_setup_assignments
+from natrium.services.progression import current_challenge, pending_setup_assignments
 from natrium.services.progression_messages import CB_CARD, CB_CHALLENGE
 from natrium.services.progression_rules import stage_of, stage_title
 from natrium.services.rewards import CheckpointProgress, checkpoint_progress, list_achievements, rewards_overview
@@ -79,6 +79,8 @@ async def header(session: AsyncSession, user_id: int, now: datetime, title_key: 
     week = await display_week(session, user_id)
     stage = stage_of(week)
     t = await load_texts(session, ["menu.header", title_key])
+    if week > 18:
+        return f"{render(t[title_key], **values)}\nНеделя {week} · этап 5 завершён"
     return render(t["menu.header"], raw={"title": render(t[title_key], **values)}, week=week, stage=stage,
                   stage_title=stage_title(stage))
 
@@ -182,7 +184,7 @@ async def build_tasks(
         task = (snap.get("task_text") or "").strip()
         if task:
             lines.append(render(t["tasks.what"], task=task))
-        line_text = asg.render_line_text(snap, a.params, plan_b=a.plan_b)
+        line_text = asg.render_line_text(snap, a.params, plan_b=a.plan_b, per_week=asg.week_target(a))
         if line_text and html.escape(task, quote=False) != line_text:
             lines.append(render(t["tasks.line"], raw={"line": line_text}))
         daily = snap.get("cadence") == "daily"
@@ -193,7 +195,7 @@ async def build_tasks(
         if cp:
             lines.append(cp)
         position = next((p.position for p in dp.levels if p.assignment_id == a.id), None)
-        nxt = next((p for p in dp.levels if position is not None and p.position > position), None)
+        nxt = next((p for p in dp.levels if p.state != "done" and (position is None or p.position > position)), None)
         if nxt is not None:
             lines.append(render(t["tasks.next_advanced" if nxt.tier == "advanced" else "tasks.next"], title=nxt.title))
         else:
@@ -215,6 +217,8 @@ async def build_tasks(
     for code, dp in paths.items():
         if dp.maintenance:
             blocks.append(render(t["tasks.maintenance"], emoji=dp.emoji, title=dp.title))
+            if dp.code == "nutrition":
+                blocks.append("Правило 80/20: 80% еды — по закреплённым привычкам, 20% — без чувства вины.")
     for a in pending:
         d = directions[a.direction_code]
         blocks.append(render(t["tasks.pending"], emoji=d.emoji, title=a.level_snapshot["title"]))
@@ -222,13 +226,13 @@ async def build_tasks(
     if not actives and not pending and not any(p.maintenance for p in paths.values()):
         blocks.append(t["tasks.empty"])
 
-    challenge = await challenge_for_week(session, week)
+    challenge = await current_challenge(session, user_id)
     if challenge is not None:
         completed = await session.scalar(select(exists().where(
-            ChallengeCompletion.user_id == user_id, ChallengeCompletion.program_week == week)))
+            ChallengeCompletion.user_id == user_id, ChallengeCompletion.program_week == challenge.week)))
         blocks.append(render(t["tasks.challenge"], text=challenge.text))
         rows.append([button(t["menu.btn.challenge_done" if completed else "menu.btn.challenge"],
-                            f"{CB_CHALLENGE}{week}")])
+                            f"{CB_CHALLENGE}{challenge.week}")])
     if goals:
         summary = render(t["tasks.goals"], goals=" · ".join(goals))
         if nearest is not None:
@@ -320,8 +324,8 @@ async def build_path(session: AsyncSession, user_id: int, now: datetime) -> tupl
     nearest: tuple[int, str, str] | None = None
     for dp in await direction_paths(session, user_id):
         key = "path.direction_done" if dp.maintenance else "path.direction"
-        head = render(t[key], emoji=dp.emoji, title=dp.title, position=dp.current_position, total=dp.total,
-                      bar=level_bar(dp.current_position, dp.total))
+        head = render(t[key], emoji=dp.emoji, title=dp.title, position=dp.current_index, total=dp.total,
+                      bar=level_bar(dp.current_index, dp.total))
         lines = [head]
         for level in dp.levels:
             tail = ""
@@ -385,8 +389,8 @@ def stats_text(t: dict[str, str], s: UserStats) -> list[str]:
     levels = []
     for dp in s.levels:
         key = "stats.level_done" if dp.maintenance else "stats.level_line"
-        levels.append(render(t[key], emoji=dp.emoji, title=dp.title, position=dp.current_position, total=dp.total,
-                             bar=level_bar(dp.current_position, dp.total)))
+        levels.append(render(t[key], emoji=dp.emoji, title=dp.title, position=dp.current_index, total=dp.total,
+                             bar=level_bar(dp.current_index, dp.total)))
     blocks.append(t["stats.levels_head"] + "\n" + "\n".join(levels))
     return blocks
 
@@ -511,7 +515,8 @@ async def build_achievements(session: AsyncSession, user_id: int, now: datetime)
         head += "\n" + t["stats.last_status"]
     rows = (await session.execute(
         select(PointsLedger.reason, func.sum(PointsLedger.points)).where(
-            PointsLedger.user_id == user_id, PointsLedger.created_at > now - timedelta(days=7))
+            PointsLedger.user_id == user_id, PointsLedger.reason.in_(REASONS),
+            PointsLedger.created_at > now - timedelta(days=7))
         .group_by(PointsLedger.reason)
     )).all()
     by_reason = {r: int(p) for r, p in rows if p}

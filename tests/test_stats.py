@@ -29,7 +29,7 @@ from tests.test_rewards import finish, open_day, press_day
 from tests.telegram import text_update, tg_user
 
 VEG = {"nutrition.vegetables": {}}
-WEEKEND = {"activity.active_weekend": {"days": [5]}, "nutrition.vegetables": {}}
+WEEKLY_STRENGTH = {"activity.strength_mini": {"days": [5]}, "nutrition.vegetables": {}}
 
 
 async def stats(world, uid):
@@ -120,11 +120,11 @@ async def test_undelivered_day_is_excluded_from_both_percentages(world):
 # --- 4. перенос — не возможность; внеплановая строка — только если выполнена ------------------------------------------
 
 async def test_postponed_is_not_an_opportunity_and_offplan_counts_only_when_done(world):
-    uid = await setup(world, {"nutrition.shopping": {"days": [0]}, "activity.active_weekend": {"days": [5]}})
+    uid = await setup(world, {"nutrition.meal_prep": {"days": [0]}, "activity.strength_mini": {"days": [5]}})
     c0 = await open_day(world, uid, 0)
-    shop, offplan0 = await world.lines(c0.id)
-    assert (shop.kind, offplan0.kind) == ("weekly_planned", "weekly_offplan")
-    await mark(world, uid, shop.id, "p")  # перенос на завтра
+    meal_prep, offplan0 = await world.lines(c0.id)
+    assert (meal_prep.kind, offplan0.kind) == ("weekly_planned", "weekly_offplan")
+    await mark(world, uid, meal_prep.id, "p")  # перенос на завтра
     c1 = await open_day(world, uid, 1)
     carried, offplan1 = await world.lines(c1.id)
     await mark(world, uid, carried.id, "d")

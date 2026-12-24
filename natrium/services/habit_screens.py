@@ -2,38 +2,44 @@
 
 import html
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
-from natrium.models import Assignment, ContentItem, Direction, Level
+from natrium.models import Assignment, Checklist, ContentItem, Direction, Level
 from natrium.services import (
-    assignments, checklists, content, content_progress, library, path, progression, rewards, schedule, stats,
+    assignments, checklists, content, content_progress, early_checklist, food_journal, library, path, progression,
+    rewards, schedule, stats,
 )
 from natrium.services.access import get_access_status
 from natrium.services.habit_actions import (
-    Action, Calendar, CalendarDay, Card, ChallengeView, ChecklistRow, ChecklistView, DonutItem, DonutsView,
-    ExplainView, FilterItem, FilterView, HabitContext, HabitError, HeadingView, HeroDay, HeroDirection, HeroShelf,
-    HeroStreak, HeroTask, HeroTitle, LadderLevel, LadderView, LevelsRowGeneral, LevelsRowItem, LevelsRowView,
-    MaterialView, MedalView,
+    Action, Calendar, CalendarDay, Card, ChallengeView, ChecklistRow, ChecklistView, DiaryDayView, DiaryEmptyView,
+    DiaryEntryView, DiaryLockedView, DonutItem, DonutsView,
+    ExplainView, FilterItem, FilterView, FreezePurchaseView, HabitContext, HabitError, HeadingView, HeroDay, HeroDirection, HeroShelf,
+    HeroStreak, HeroTask, HeroTitle, LadderLevel, LadderView, LevelsRowGeneral, LevelsRowItem, LevelsRowView, MaterialView, MedalView,
     Metric, NextChecklistView, Page, PagerView, PlatesRow, PlatesView, PointsStep, PointsView, PrepView, Progress,
-    RopeView, STALE, Screen, SectionsView, TaskPrep, TaskView, TaskWhatView, TimeWindow, TopicView, TransitionView,
+    RopeView, STALE, Screen, SectionsView, TaskView, TaskWhatView, TimeWindow, TopicView, TransitionView,
     WhyView,
 )
 from natrium.services.habit_setup import (
     assignment_version, onboarding_screen, settings_screen, setup_cards, setup_target,
 )
-from natrium.services.progression_rules import stage_of, stage_title
-from natrium.services.rewards_rules import POINTS, STATUSES
+from natrium.services.progression_rules import stage_of, stage_title, NUTRITION_80_20
+from natrium.services.rewards_rules import FREEZE_PRICE, MAX_FREEZES, POINTS, STATUSES
 from natrium.services.texts import format_date, format_report_date, load_texts, text
 
 TOPICS = {"nutrition": "Питание", "sleep": "Сон", "activity": "Активность", "habits": "Привычки"}
 LEVEL_STATES = {
     "current": "В работе", "done": "Пройден", "pending": "Нужна настройка",
     "scheduled": "Запланирован", "locked": "Закрыт",
+}
+EARLY_NOTES = {
+    "requested": "Отправляем в Telegram",
+    "used": "Отправить досрочно можно раз в день",
+    "open": "Сначала заполните текущий чек-лист",
 }
 LADDER_NOTES = {**LEVEL_STATES, "locked": "Откроется позже"}
 CHECKLIST_ANSWERS = {
@@ -134,26 +140,102 @@ def heading(label: str) -> Card:
     return Card(title=label, view=HeadingView(text=label))
 
 
+async def send_early(ctx: HabitContext, report_date: date, _value: str | None) -> None:
+    if not await early_checklist.request(ctx.session, ctx.user_id, report_date=report_date, now=ctx.now):
+        raise HabitError(STALE, 409)
+    ctx.notice = "Чек-лист придёт в Telegram в течение минуты"
+
+
 async def next_slot(ctx: HabitContext) -> Card:
     plan = await checklists.next_checklist_plan(ctx.session, ctx.user_id, now=ctx.now)
     status = await get_access_status(ctx.session, ctx.user_id, now=ctx.now)
     if plan is None or status.ends_at is None or plan.slot >= status.ends_at:
         return Card(title="Следующий чек-лист", text="До окончания доступа следующего чек-листа по расписанию нет.")
     when = plan.slot.astimezone(schedule.zone(ctx.profile.timezone))
+    early = await early_checklist.availability(ctx.session, ctx.user_id, now=ctx.now)
+    send = None
+    note = EARLY_NOTES.get(early.reason)
+    if early.reason is None:
+        send = ctx.button(
+            "Отправить сейчас", f"early:{early.report_date.isoformat()}",
+            partial(send_early, ctx, early.report_date),
+        )
+        if early.closes_current:
+            note = "Текущий чек-лист закроется для отметок"
     return Card(
         title="Следующий чек-лист",
         text=f"{format_date(plan.slot, ctx.profile.timezone)}, {schedule.format_time(when.time())}\n"
              f"За {format_report_date(plan.report_date)}. Чек-лист придёт в Telegram.",
         view=NextChecklistView(
             when=format_report_date(when.date()), time=when.strftime("%H:%M"),
-            relative=relative_text(plan.slot - ctx.now),
+            relative=relative_text(plan.slot - ctx.now), send=send, note=note,
         ),
     )
 
 
 def stage_label(week: int) -> str:
+    if week > 18:
+        return "5 завершён"
     stage = stage_of(week)
     return f"{stage} «{stage_title(stage)}»"
+
+
+async def buy_freeze(
+    ctx: HabitContext, key: str, points: int, freezes: int, _value: str | None,
+) -> None:
+    if not await rewards.purchase_freeze(
+        ctx.session, ctx.user_id, key=key, now=ctx.now, expected_points=points, expected_freezes=freezes,
+    ):
+        raise HabitError(STALE, 409)
+    ctx.notice = "Заморозка куплена"
+
+
+def freeze_offer(ctx: HabitContext, info: stats.UserStats) -> FreezePurchaseView:
+    """Предложение купить заморозку: блок «Заморозки» в статистике."""
+    missing_points = max(FREEZE_PRICE - info.available_points, 0)
+    action = None
+    if info.freezes < MAX_FREEZES and not missing_points:
+        key = f"freeze:{FREEZE_PRICE}:{info.freezes}:{info.available_points}"
+        # Расходы растут с каждой покупкой: ключ не повторится, даже если баланс и запас вернулись к прежним.
+        spent = info.points - info.available_points
+        ledger_key = f"{key}:{spent}:{ctx.user_id}:{ctx.profile.updated_at.isoformat()}"
+        action = ctx.button(
+            f"Купить за {FREEZE_PRICE} очков", key,
+            partial(buy_freeze, ctx, ledger_key, info.available_points, info.freezes),
+        )
+    return FreezePurchaseView(
+        freezes=info.freezes, capacity=MAX_FREEZES, price=FREEZE_PRICE,
+        available_points=info.available_points, missing_points=missing_points, buy=action,
+    )
+
+
+async def mark_challenge(ctx: HabitContext, week: int, _value: str | None) -> None:
+    result = await progression.complete_challenge(ctx.session, ctx.user_id, week, ctx.now)
+    if result.status == "unavailable":
+        raise HabitError(STALE, 409)
+    ctx.notice = "Мини-челлендж выполнен!"
+    ctx.redraw_ids.extend(await ctx.session.scalars(select(Checklist.id).where(
+        Checklist.user_id == ctx.user_id, Checklist.program_week == week, Checklist.closed_at.is_(None))))
+
+
+def challenge_card(ctx: HabitContext, challenge) -> Card:
+    button = None if challenge.completed else ctx.button(
+        "Отметить", f"challenge:{challenge.week}:{challenge.position}", partial(mark_challenge, ctx, challenge.week)
+    )
+    return Card(
+        title=f"Мини-челлендж недели {challenge.week}", text=challenge.text,
+        metrics=[metric("Статус", "Выполнен" if challenge.completed else "По желанию")],
+        view=ChallengeView(week=challenge.week, title=challenge.text, text="Бонус вне основных заданий.",
+                           points=POINTS["challenge"], completed=challenge.completed, open=button),
+    )
+
+
+def diary_card() -> Card:
+    return Card(
+        title="Пищевой дневник",
+        text="Присылай фото еды в чат с ботом: спрошу, какой это приём пищи, и сохраню в дневник. Текстом: /food.",
+        actions=[navigation("Открыть дневник", "diary")],
+    )
 
 
 async def home_screen(ctx: HabitContext) -> Screen:
@@ -162,11 +244,12 @@ async def home_screen(ctx: HabitContext) -> Screen:
     today = schedule.local_today(ctx.now, ctx.profile.timezone)
     strip = await stats.week_strip(ctx.session, ctx.user_id, today)
     hero = HeroStreak(
-        week=week, stage=stage_label(week), streak=overview.streak, points=overview.points,
+        week=week, stage=stage_label(week), streak=overview.streak, points=overview.available_points,
         status=overview.status_title,
         days=[HeroDay(label=DAY_LABELS[day.weekday()], state=state) for day, state in strip],
     )
     cards = []
+    challenge_weeks = set()
     for checklist in await checklists.open_checklists(ctx.session, ctx.user_id, now=ctx.now):
         snap = await checklists.load_snapshot(ctx.session, checklist.id, now=ctx.now)
         if snap is None or snap.closed:
@@ -175,26 +258,96 @@ async def home_screen(ctx: HabitContext) -> Screen:
             title=f"Чек-лист · {format_report_date(snap.report_date)}",
             text="\n".join(
                 f"{line.emoji} {html.unescape(line.text)} · {CHECKLIST_ANSWERS.get(line.answer, 'Ждёт ответа')}"
+                + (f"\n{line.diary_prompt}" if line.diary_prompt and line.answer is None else "")
                 for line in snap.lines
             ) + "\nОтветить можно в Telegram.",
             view=ChecklistView(
                 date=f"{WEEKDAYS[snap.report_date.weekday()]} · {snap.report_date:%d.%m}",
                 rows=[ChecklistRow(
-                    emoji=line.emoji, text=html.unescape(line.text),
+                    emoji=line.emoji, text=html.unescape(line.text) + ("\n" + line.diary_prompt if line.diary_prompt and line.answer is None else ""),
                     hint=f"на неделе {line.week_done} из {line.week_target}" if line.week_target else None,
                     state=line.answer if line.answer in CHECKLIST_STATES else "wait",
                 ) for line in snap.lines],
             ),
         ))
+        if snap.challenge and snap.challenge.week not in challenge_weeks:
+            cards.append(challenge_card(ctx, snap.challenge))
+            challenge_weeks.add(snap.challenge.week)
+    if (challenge := await progression.current_challenge(ctx.session, ctx.user_id)) and challenge.week not in challenge_weeks:
+        cards.append(challenge_card(ctx, challenge))
+    if any(
+        a.level_snapshot["key"] == food_journal.LEVEL_KEY
+        for a in await assignments.active_assignments(ctx.session, ctx.user_id)
+    ):
+        cards.append(diary_card())
     cards.append(await next_slot(ctx))
     links = [
         navigation("Мои задания", "tasks"), navigation("Настройки", "settings"),
         navigation("Статистика", "stats"), navigation("Путь", "path"),
         navigation("Достижения", "achievements"), navigation("Библиотека", "library"),
+        navigation("Дневник питания", "diary"),
     ]
     cards.append(Card(actions=links, view=SectionsView(links=links)))
     return Screen(
-        page="home", title="Натриум", subtitle=f"Неделя {week} · Этап {stage_of(week)}", hero=hero, cards=cards,
+        page="home", title="Натриум", subtitle=f"Неделя {week} · Этап {stage_label(week)}", hero=hero, cards=cards,
+    )
+
+
+def diary_day_target(value: str | None, today: date) -> date:
+    if value is None:
+        return today
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            raise missing() from None
+        if day <= today:
+            return day
+    raise missing()
+
+
+async def diary_screen(ctx: HabitContext) -> Screen:
+    access = await food_journal.get_access(ctx.session, ctx.user_id, ctx.now)
+    title = "Дневник питания"
+    if not access.is_open:
+        reason = "\n\n".join(access.locked_reason())
+        path_link = navigation("Посмотреть путь", "path", "nutrition")
+        card = Card(title="Пока закрыто", text=reason, actions=[path_link], view=DiaryLockedView(
+            level=access.level, current=access.current, total=access.total, title="Пока закрыто",
+            text="\n\n".join(access.locked_reason(numbered=False)), open=path_link,
+        ))
+        return Screen(page="diary", title=title, hero=HeroTitle(title=title, text="Пока закрыт"), cards=[card])
+    today = schedule.local_today(ctx.now, access.timezone)
+    day = diary_day_target(ctx.target, today)
+    entries = await food_journal.day_entries(ctx.session, ctx.user_id, day)
+    previous, following = await food_journal.neighbor_days(ctx.session, ctx.user_id, day, today)
+
+    def day_link(value: date | None) -> Action | None:
+        return None if value is None else navigation(food_journal.short_date(value), "diary", value.isoformat())
+
+    label, shown = food_journal.day_label(day, today), food_journal.short_date(day)
+    links = [link for link in (day_link(previous), day_link(following)) if link]
+    cards = [Card(title=label, text=shown, actions=links or None, view=DiaryDayView(
+        label=label, date=shown, prev=day_link(previous), next=day_link(following),
+    ))]
+    for entry in entries:
+        emoji, meal = food_journal.meal_info(entry.meal)
+        at = food_journal.entry_time(entry, access.timezone)
+        cards.append(Card(title=f"{emoji} {meal} · {at}", text=entry.body or "Без подписи", view=DiaryEntryView(
+            emoji=emoji, meal=meal, time=at, text=entry.body,
+            photos=[f"/api/diary/photo/{entry.message_id}/{index}" for index in range(len(entry.photo_ids))],
+            unset=True if entry.meal is None else None,
+        )))
+    if not entries:
+        empty = (
+            ("Пока пусто", "Пришли фото еды в чат с ботом: спрошу приём пищи и добавлю запись сюда.")
+            if day == today else ("Записей нет", "За этот день ничего не записано.")
+        )
+        cards.append(Card(title=empty[0], text=empty[1], view=DiaryEmptyView(title=empty[0], text=empty[1])))
+    count = f"{len(entries)} {plural(len(entries), ('приём', 'приёма', 'приёмов'))}" if entries else "записей нет"
+    return Screen(
+        page="diary", title=title,
+        hero=HeroTitle(title=title, text=f"{'Сегодня' if day == today else shown} · {count}"), cards=cards,
     )
 
 
@@ -211,23 +364,6 @@ async def study_material(ctx: HabitContext, content_item_id: int, _value: str | 
         await content_progress.mark_studied(ctx.session, ctx.user_id, content_item_id, ctx.now)
     except content_progress.NotStudiable:
         raise HabitError(STALE, 409) from None
-
-
-def task_prep(
-    ctx: HabitContext, week: int, a: Assignment, preps: dict[int, Assignment],
-) -> tuple[TaskPrep | None, Action | None]:
-    """Подготовка задания: состояние для карточки и кнопка «Сделано» (одна и та же в `view` и `actions`)."""
-    prep = preps.get(a.id)
-    if prep is None:
-        return None, None
-    done = prep.prep_step_done_at is not None
-    action = None if done else ctx.button(
-        "Сделано", f"prep-later:{week}:{assignment_version(a)}", partial(complete_preparation, ctx, a.id),
-    )
-    return TaskPrep(
-        state="done" if done else "available", points=POINTS["prep_step"], action=action,
-        text=a.level_snapshot["prep_step_text"],
-    ), action
 
 
 async def tasks_screen(ctx: HabitContext) -> Screen:
@@ -298,13 +434,14 @@ async def tasks_screen(ctx: HabitContext) -> Screen:
             ),
         ))
     checkpoint = {item.direction: item for item in await rewards.checkpoint_progress(session, uid)}
-    preps = {a.id: a for a in await assignments.current_prep_assignments(session, uid, week)}
     for item in await path.current_week_progress(session, uid, week):
         a, basis = item.assignment, item.basis
         if a.status != "active":
             continue
         direction = directions[a.direction_code]
-        details = "\n".join(filter(None, (basis.plan_b_task or basis.task, item.workout_progress_text)))
+        details = "\n".join(filter(None, (
+            basis.report_text if basis.typed else basis.plan_b_task or basis.task, item.workout_progress_text,
+        )))
         metrics = [
             metric("Зачтено за неделю", f"{item.credited} / {basis.per_week}"),
             metric("Полная цель в неделю", basis.target),
@@ -313,27 +450,29 @@ async def tasks_screen(ctx: HabitContext) -> Screen:
         if cp and cp.weeks_left > 0:
             metrics.append(metric("Недель до чек-пойнта", cp.weeks_left))
         about = navigation("О задании", "tasks", f"card:{a.id}")
-        prep, prep_action = task_prep(ctx, week, a, preps)
         tasks.append(Card(
             title=f"{direction.emoji} {basis.title}", text=details, metrics=metrics,
-            actions=[about, *([prep_action] if prep_action else [])],
+            actions=[about],
             view=TaskView(
                 emoji=direction.emoji, direction=direction.title, title=basis.title, level=level_of(a),
                 difficulty=path.snapshot_difficulty(a, infos), text=details, week_done=item.credited,
                 week_total=basis.per_week, goal=f"{basis.target} в неделю",
-                checkpoint_weeks=cp.weeks_left if cp and cp.weeks_left > 0 else None, prep=prep, about=about,
+                checkpoint_weeks=cp.weeks_left if cp and cp.weeks_left > 0 else None, about=about,
             ),
         ))
     cards: list[Card] = []
     if challenge := await progression.current_challenge(session, uid):
-        cards.append(Card(
-            title="Мини-челлендж", text=challenge.text,
-            metrics=[metric("Статус", "Выполнен" if challenge.completed else "Отметка в Telegram")],
-            view=ChallengeView(
-                title=challenge.text, text="Бонус вне основных заданий: отметить выполнение можно в Telegram.",
-                points=POINTS["challenge"], completed=challenge.completed,
-            ),
-        ))
+        cards.append(challenge_card(ctx, challenge))
+    diary_assignments = (await session.scalars(select(Assignment).where(
+        Assignment.user_id == uid,
+        Assignment.level_snapshot["key"].astext == food_journal.LEVEL_KEY,
+        Assignment.status.in_(("active", "closed", "deferred")),
+    ))).all()
+    if diary_assignments and (await get_access_status(session, uid, now=ctx.now)).is_active:
+        cards.append(diary_card())
+    nutrition = next((dp for dp in await path.direction_paths(session, uid) if dp.code == "nutrition"), None)
+    if any(a.checkpoint_week is not None for a in diary_assignments) or (nutrition and nutrition.maintenance):
+        cards.append(Card(title="Правило 80/20", text=NUTRITION_80_20))
     if tasks:
         cards.extend([heading("Основные задания"), *tasks])
     if not cards:
@@ -394,6 +533,7 @@ async def stats_screen(ctx: HabitContext) -> Screen:
             points=info.points, status=info.status_title,
             ladder=[PointsStep(title=titles[f"status.{key}"], from_=threshold) for key, threshold in STATUSES],
             next_hint=next_hint, streak=info.streak, best=info.best_streak, freezes=info.freezes,
+            freeze=freeze_offer(ctx, info),
             calendar=calendar_link,
         ),
     )]
@@ -453,10 +593,9 @@ async def path_screen(ctx: HabitContext) -> Screen:
                     maintenance=d.maintenance, open=open_levels,
                 ),
             ))
-        knots = directions[0].total if directions else 0
         return Screen(
             page="path", title="Путь", progress=Progress(current=current, total=total),
-            hero=HeroTitle(title="Путь", text=f"Три каната по {knots} узлов. Каждый узел — закреплённая привычка."),
+            hero=HeroTitle(title="Путь", text="Три каната. Каждый узел — закреплённая привычка."),
             cards=cards,
         )
     chosen = next((d for d in directions if d.code == ctx.target), None)
@@ -501,7 +640,7 @@ async def achievements_screen(ctx: HabitContext) -> Screen:
     overview = await rewards.rewards_overview(ctx.session, ctx.user_id)
     achievements = await rewards.list_achievements(ctx.session, ctx.user_id)
     count = sum(a.unlocked_at is not None for a in achievements)
-    metrics = [metric("Статус", overview.status_title), metric("Очки", overview.points)]
+    metrics = [metric("Статус", overview.status_title), metric("Заработано очков", overview.points)]
     if overview.next_status_title and overview.next_status_points is not None:
         metrics.append(metric(f"До статуса «{overview.next_status_title}»", overview.next_status_points - overview.points))
 
@@ -587,10 +726,14 @@ async def assignment_screen(ctx: HabitContext, assignment: Assignment, page: Pag
         week_done=progress.credited if progress else None, week_total=basis.per_week if progress else None,
     )
     task = basis.plan_b_task or basis.task
+    if basis.typed or snap.get("required_params"):
+        task = basis.report_text or task
     chips = [f"✅ {basis.per_week} в неделю"]
     window = None
     rules = snap.get("rules") or {}
-    minutes = rules.get("plan_b_wake_window_minutes" if basis.plan_b else "wake_window_minutes")
+    minutes = rules.get("wake_window_minutes")
+    if basis.plan_b:
+        minutes = rules.get("plan_b_wake_window_minutes", minutes)
     start = (assignment.params or {}).get("wake_window_start")
     if minutes and start:
         begin = datetime.strptime(start, "%H:%M")
@@ -604,14 +747,21 @@ async def assignment_screen(ctx: HabitContext, assignment: Assignment, page: Pag
     if basis.accelerated:
         chips.append("⚡ Ускоренный уровень")
     if basis.requires_composition:
-        chips.append("💪 До 2 силовых + 1 другая")
+        other = basis.per_week - 2
+        chips.append(f"💪 2 силовые + {other} " + ("дополнительная" if other == 1 else "дополнительные"))
     cards = [Card(title="Задание", text=task, view=TaskWhatView(text=task, chips=chips, window=window))]
     if snap.get("why_text"):
         cards.append(Card(title="Зачем", text=snap["why_text"], view=WhyView(text=snap["why_text"])))
     if snap.get("prep_step_text"):
-        preps = {a.id: a for a in await assignments.current_prep_assignments(session, uid, week)}
-        _, action = task_prep(ctx, week, assignment, preps)
         done = assignment.prep_step_done_at is not None
+        action = None
+        if not done and any(
+            a.id == assignment.id for a in await assignments.current_prep_assignments(session, uid, week)
+        ):
+            action = ctx.button(
+                "Сделано", f"prep-later:{week}:{assignment_version(assignment)}",
+                partial(complete_preparation, ctx, assignment.id),
+            )
         cards.append(Card(
             title="Подготовка", text=snap["prep_step_text"], actions=[action] if action else None,
             view=PrepView(
@@ -797,7 +947,7 @@ async def habit_screen(ctx: HabitContext) -> Screen:
         else:
             renderer = {
                 "home": home_screen, "tasks": tasks_screen, "stats": stats_screen, "path": path_screen,
-                "achievements": achievements_screen, "library": library_screen,
+                "achievements": achievements_screen, "library": library_screen, "diary": diary_screen,
             }.get(ctx.page)
             if renderer is None:
                 raise missing()

@@ -34,7 +34,7 @@ from natrium.models import (
 )
 from natrium.services.events import record_event
 from natrium.services.progression_outbox import enqueue_message, morning_not_before
-from natrium.services.progression_rules import PrevWeek, WeekInput, inherited
+from natrium.services.progression_rules import PrevWeek, WeekInput, inherited, STAGE_END_WEEKS, stage_of
 from natrium.services.rewards_rules import (
     ACHIEVEMENT_BY_KEY,
     BREAK_DAYS,
@@ -42,6 +42,7 @@ from natrium.services.rewards_rules import (
     EFFECT_PARTY,
     EXPLORER_CHALLENGES,
     HONEST_DAYS,
+    FREEZE_PRICE,
     MAX_FREEZES,
     MILESTONE_ACHIEVEMENTS,
     MILESTONES,
@@ -310,20 +311,46 @@ async def award(
     return True
 
 
+async def purchase_freeze(
+    session: AsyncSession, user_id: int, *, key: str, now: datetime,
+    expected_points: int, expected_freezes: int,
+) -> bool:
+    """Списание и пополнение запаса под блокировкой наград."""
+    r = await get_rewards(session, user_id)
+    if r.freezes != expected_freezes or r.points != expected_points:
+        return False
+    if r.freezes >= MAX_FREEZES or r.points < FREEZE_PRICE:
+        return False
+    inserted = await session.scalar(
+        insert(PointsLedger)
+        .values(user_id=user_id, event_key=key, reason="freeze_purchase",
+                points=-FREEZE_PRICE, created_at=now)
+        .on_conflict_do_nothing(index_elements=[PointsLedger.event_key])
+        .returning(PointsLedger.id)
+    )
+    if inserted is None:
+        return False
+    r.points -= FREEZE_PRICE
+    r.spent_points += FREEZE_PRICE
+    r.freezes += 1
+    await session.flush()
+    return True
+
+
 async def _check_status(session: AsyncSession, r: UserRewards, now: datetime, *, notify: bool, immediate: bool) -> None:
-    new = status_for_points(r.points)
+    new = status_for_points(r.earned_points)
     old_index, new_index = STATUS_KEYS.index(r.status_key), STATUS_KEYS.index(new)
     if new_index <= old_index:
         return
     for key in STATUS_KEYS[old_index + 1:new_index + 1]:
         await record_event(
             session, user_id=r.user_id, kind="status_reached", event_key=f"status_reached:{r.user_id}:{key}",
-            occurred_at=now, payload={"status": key, "points": r.points},
+            occurred_at=now, payload={"status": key, "points": r.earned_points},
         )
     r.status_key = new
     if notify:
         t = await load_texts(session, ["rewards.status_reached", f"status.{new}"])
-        body = render(t["rewards.status_reached"], status=t[f"status.{new}"], points=r.points)
+        body = render(t["rewards.status_reached"], status=t[f"status.{new}"], points=r.earned_points)
         await _notify(session, r.user_id, kind="status", ref_key=f"status:{r.user_id}:{new}", body=body, now=now,
                       immediate=immediate, effect_id=EFFECT_PARTY)
 
@@ -430,18 +457,19 @@ class RewardsOverview:
     streak: int  # для показа (см. display_streak)
     best_streak: int
     freezes: int
+    available_points: int
 
 
 async def rewards_overview(session: AsyncSession, user_id: int) -> RewardsOverview:
     """Очки, статус, серия, заморозки — для экранов «Статистика» и «Достижения» и итогов."""
     r = await get_rewards(session, user_id, lock=False)
-    nxt = next_status(r.points)
+    nxt = next_status(r.earned_points)
     keys = [f"status.{r.status_key}"] + ([f"status.{nxt[0]}"] if nxt else [])
     t = await load_texts(session, keys)
     streak = await display_streak(session, user_id)
     return RewardsOverview(
-        r.points, r.status_key, t[f"status.{r.status_key}"], t[f"status.{nxt[0]}"] if nxt else None,
-        nxt[1] if nxt else None, streak, max(r.best_streak, streak), r.freezes,
+        r.earned_points, r.status_key, t[f"status.{r.status_key}"], t[f"status.{nxt[0]}"] if nxt else None,
+        nxt[1] if nxt else None, streak, max(r.best_streak, streak), r.freezes, r.points,
     )
 
 
@@ -564,8 +592,8 @@ async def apply_week_rewards(session: AsyncSession, user_id: int, week: int, now
     if goals[0] >= 1 and goals[0] == goals[1]:
         await unlock(session, user_id, "perfect_week", source_key=f"perfect_week:{user_id}:{week}", context=context,
                      now=now, notify=notify)
-    if week % 4 == 0 and 1 <= week // 4 <= 4:
-        stage = week // 4
+    if week in STAGE_END_WEEKS:
+        stage = stage_of(week)
         if await session.scalar(select(func.count()).select_from(UserEvent).where(
                 UserEvent.event_key == f"stage_completed:{user_id}:{stage}")):
             await unlock(session, user_id, f"stage_{stage}", source_key=f"stage_completed:{user_id}:{stage}",
@@ -639,10 +667,14 @@ async def rebuild_rewards(session: AsyncSession, user_id: int, now: datetime) ->
         await apply_week_rewards(session, user_id, week, closed_at or now, notify=False)
     await settle_streak(session, user_id, now, notify=False)
     # сумма очков — строго по журналу (на случай начислений до пересборки)
-    total = int(await session.scalar(
-        select(func.coalesce(func.sum(PointsLedger.points), 0)).where(PointsLedger.user_id == user_id)) or 0)
+    total, spent = (await session.execute(
+        select(func.coalesce(func.sum(PointsLedger.points), 0),
+               func.coalesce(-func.sum(PointsLedger.points).filter(PointsLedger.reason == "freeze_purchase"), 0))
+        .where(PointsLedger.user_id == user_id)
+    )).one()
     r.points = total
-    r.status_key = status_for_points(total)
+    r.spent_points = spent
+    r.status_key = status_for_points(r.earned_points)
     await session.flush()
     count = int(await session.scalar(
         select(func.count()).select_from(UserAchievement).where(UserAchievement.user_id == user_id)) or 0)

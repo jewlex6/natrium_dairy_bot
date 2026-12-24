@@ -258,10 +258,10 @@ async def show_open_checklists(
     status = await get_access_status(session, user.id, now=now)
     profile = await get_profile(session, user.id)
     if profile is None or profile.onboarding_completed_at is None:
-        body, markup = await entry_screen("onboarding", session, profile, status, settings)
+        body, markup = await entry_screen("onboarding", session, user.id, profile, status, settings)
         await send_text(bot, chat_id, body, markup)
         return
-    access = await access_status_text(session, status, profile.timezone, settings)
+    access = await access_status_text(session, user.id, status, profile.timezone, settings)
     stage = await stage_timing_text(session, user.id, status)
     notice = f"{access}\n\n{stage}"
     open_list = await open_checklists(session, user.id, now=now)

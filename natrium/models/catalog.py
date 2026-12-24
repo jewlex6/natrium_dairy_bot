@@ -1,4 +1,4 @@
-"""Каталог программы: направления, 24 уровня и записи контента.
+"""Каталог программы: направления, уровни и записи контента.
 
 Сидовые записи хранят seed_snapshot — значения полей на момент последней загрузки сида.
 Повторная загрузка обновляет только поля, которые администратор не менял (см. services/catalog.py).
@@ -150,6 +150,17 @@ class ContentItem(TimestampMixin, Base):
     level: Mapped[Level | None] = relationship(back_populates="content_items", lazy="raise")
 
 
+class DeletedContentItem(Base):
+    """Ключ материала из сида, удалённого в админке: повторная загрузка сида его не создаёт."""
+
+    __tablename__ = "deleted_content_items"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
 class ContentProgress(Base):
     """Материал, который пользователь открыл из Mini App («изучено»). Очков за изучение нет."""
 
@@ -165,7 +176,7 @@ class ContentProgress(Base):
 
 
 class MiniChallenge(TimestampMixin, Base):
-    """Мини-челлендж недели: привязан к номеру программной недели ((неделя - 1) % 16 + 1), а не к уровню."""
+    """Позиция в каталоге персональных мини-челленджей."""
 
     __tablename__ = "mini_challenges"
     __table_args__ = (CheckConstraint("position >= 1", name="position_positive"),)

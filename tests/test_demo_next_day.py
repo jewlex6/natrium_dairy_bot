@@ -209,6 +209,6 @@ async def test_demo_next_day_delivers_checklist_and_keeps_materials_in_mini_app(
         data = await open_page(client, headers, details["page"], details["target"])
 
     (task,) = [card for card in data["cards"] if card.get("title") == "Задание"]
-    assert task["text"] == "Овощи: порция размером с кулак в 2 приёмах пищи"
+    assert task["text"] == "Овощи: 2–3 порции в день (порция — с кулак)"
     (material,) = [card for card in data["cards"] if "Витамины в свежих и замороженных овощах" in card.get("title", "")]
     assert material["actions"] == [{"label": "Открыть материал", "url": "https://t.me/natriumcf/3262"}]

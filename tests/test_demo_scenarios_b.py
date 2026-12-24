@@ -27,9 +27,9 @@ from tests.test_onboarding import buttons
 
 KEYS = ("accelerated", "raise_frequency", "low_performance", "habit_slipping", "level8_maintenance")
 HISTORY_DAYS = {"accelerated": 7, "raise_frequency": 14, "low_performance": 14, "habit_slipping": 21,
-                "level8_maintenance": 63}
+                "level8_maintenance": 70}
 CLOSED_WEEKS = {"accelerated": 0, "raise_frequency": 1, "low_performance": 1, "habit_slipping": 2,
-                "level8_maintenance": 8}
+                "level8_maintenance": 9}
 
 
 async def tick_after(world, key: str):
@@ -80,7 +80,7 @@ async def test_accelerated_summary_checkpoint_then_card_with_already_doing(dworl
     summary, checkpoint = find(w, "Итоги недели 1"), find(w, "Чек-поинт")
     assert w.sends().index(summary) < w.sends().index(checkpoint)
     assert "Закреплено: «Прогулка 20 минут»" in summary.text and "Прогулка 20 минут: <b>6 из 6</b>" in summary.text
-    assert "задание «Прогулка 20 минут» закреплено" in checkpoint.text and "Новое задание: <b>Прогулка 30 минут</b>" in checkpoint.text
+    assert "задание «Прогулка 20 минут» закреплено" in checkpoint.text and "Новое задание: <b>Силовая мини-тренировка</b>" in checkpoint.text
     assert checkpoint.reply_markup.inline_keyboard[0][0].web_app is not None
     (row,) = await db_all(w, DirectionWeek, DirectionWeek.user_id == uid, DirectionWeek.program_week == 1,
                           DirectionWeek.direction_code == "activity")
@@ -93,7 +93,7 @@ async def test_accelerated_summary_checkpoint_then_card_with_already_doing(dworl
         card = await open_page(client, headers, "tasks", f"setup:{pending.id}")
         await submit(client, headers, card, label="Уже делаю это")
     (setup,) = await assignments_of(w, uid, "setup")
-    assert setup.level_snapshot["key"] == "activity.walk_30" and setup.already_doing and setup.setup_step == "days"
+    assert setup.level_snapshot["key"] == "activity.strength_mini" and setup.already_doing and setup.setup_step == "days"
 
 
 # --- 2. raise_frequency ---------------------------------------------------------------------------------------------------
@@ -162,36 +162,36 @@ async def test_habit_slipping_second_no_gives_tips_or_return_offer(dworld):
     await w.press(f"po:{offer.id}:tips", DEMO_TG, message_id=900)
     assert (await one_offer(w, uid, "habit_slipping")).status == "open"  # «Советы» оставляют «Вернуть привычку»
     await w.press(f"po:{offer.id}:return", DEMO_TG, message_id=900)
-    # тик уже выдал чек-лист недели 4, поэтому возврат действует сразу: копия активна, «Закупка» отложена
+    # тик уже выдал чек-лист недели 4, поэтому возврат действует сразу: копия активна, «Белок» отложена
     (copy,) = [a for a in await assignments_of(w, uid, "active", direction="nutrition")]
     assert copy.return_of_assignment_id is not None and copy.level_snapshot["key"] == "nutrition.vegetables"
-    (shopping,) = await assignments_of(w, uid, "deferred", direction="nutrition")
-    assert shopping.level_snapshot["key"] == "nutrition.shopping"
+    (protein,) = await assignments_of(w, uid, "deferred", direction="nutrition")
+    assert protein.level_snapshot["key"] == "nutrition.protein"
 
 
 # --- 5. level8_maintenance -------------------------------------------------------------------------------------------------------
 
-async def test_level8_checkpoint_then_maintenance(dworld):
+async def test_level9_checkpoint_then_maintenance(dworld):
     w = dworld
     uid = await tick_after(w, "level8_maintenance")
-    summary, final, habits = find(w, "Итоги недели 9"), find(w, "Направление «Активность» пройдено"), find(w, "Держится ли это сейчас")
+    summary, final, habits = find(w, "Итоги недели 10"), find(w, "Направление «Активность» пройдено"), find(w, "Держится ли это сейчас")
     order = w.sends()
     assert order.index(summary) < order.index(final) < order.index(habits)
     assert "поддержания" in final.text and callbacks_of(final.reply_markup) == []  # нового уровня нет: кнопки настройки нет
     rows = await db_all(w, DirectionWeek, DirectionWeek.user_id == uid, DirectionWeek.direction_code == "activity",
                         order=DirectionWeek.program_week)
-    assert [r.level_position for r in rows] == [1, 2, 3, 4, 5, 6, 7, 8, 8]
-    assert [r.outcome for r in rows] == ["checkpoint"] * 7 + ["success", "checkpoint"]
+    assert [r.level_position for r in rows] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 9]
+    assert [r.outcome for r in rows] == ["checkpoint"] * 8 + ["success", "checkpoint"]
     workouts = await db_all(
-        w, ChecklistLine, ChecklistLine.assignment_id == rows[5].assignment_id, ChecklistLine.answer == "done",
+        w, ChecklistLine, ChecklistLine.assignment_id == rows[8].assignment_id, ChecklistLine.answer == "done",
         order=ChecklistLine.id,
     )
-    assert [line.workout_type for line in workouts] == ["strength", "strength", "other"]
-    # поддержание: тик закрыл неделю 9 и выдал первый чек-лист недели 10 — задания в нём уже нет, привычка закреплена
+    assert [line.workout_type for line in workouts] == ["strength", "strength", "other", "other"] * 2
+    # поддержание: тик закрыл неделю 10 и выдал первый чек-лист недели 11 — задания в нём уже нет, привычка закреплена
     assert await assignments_of(w, uid, "active", "setup", "scheduled", direction="activity") == []
     (last,) = [a for a in await assignments_of(w, uid, "closed", direction="activity")
-               if a.level_snapshot["key"] == "activity.active_weekend"]
-    assert (last.close_reason, last.ended_week) == ("consolidated", 10)
+               if a.level_snapshot["key"] == "activity.combined_training"]
+    assert (last.close_reason, last.ended_week) == ("consolidated", 11)
     assert callbacks_of(habits.reply_markup) and all(d.startswith("hc:") for d in callbacks_of(habits.reply_markup))
     # другие направления идут своим темпом: без чек-поинтов и карточек
     assert await assignments_of(w, uid, "setup") == []
@@ -216,7 +216,7 @@ async def test_prepare_twice_gives_same_rows_and_no_old_messages(dworld, key):
     assert runs[0] == runs[1]
     assert len(runs[0][1]) == len({m.ref_key for m in await outbox_of(w)})
     if key != "accelerated":  # у «ускоренного» неделя 1 — и есть событие сценария; у остальных история в чат не уходит
-        assert "Итоги недели 1" not in "".join(runs[0][2])
+        assert "Итоги недели 1</b>" not in "".join(runs[0][2])
 
 
 async def test_other_student_data_is_untouched(dworld):
@@ -261,7 +261,7 @@ async def test_rewards_match_rebuild_and_user_stats(dworld, key):
     assert seen[0] == seen[1]
 
 
-async def test_level8_stats_show_activity_levels_passed(dworld):
+async def test_level9_stats_show_activity_levels_passed(dworld):
     w = dworld
     w.clock.set(NOW)
     uid = await make_demo_user(w)
@@ -269,8 +269,8 @@ async def test_level8_stats_show_activity_levels_passed(dworld):
     async with w.session_factory() as s:
         stats = await user_stats(s, uid, NOW)
     activity = next(d for d in stats.levels if d.code == "activity")
-    assert [lv.position for lv in activity.levels][:8] == list(range(1, 9))
-    assert [lv.state for lv in activity.levels][:7] == ["done"] * 7
+    assert [lv.position for lv in activity.levels][:9] == list(range(1, 10))
+    assert [lv.state for lv in activity.levels][:8] == ["done"] * 8
 
 
 @pytest.mark.parametrize("key", ["accelerated", "week_close", "stage_end", "habit_slipping"])

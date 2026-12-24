@@ -46,7 +46,7 @@ async def show_settings(ctx: Ctx, message_id: int | None = None) -> None:
         reminders=await text(ctx.session, "settings.on" if p.reminders_enabled else "settings.off"),
     )
     status = await get_access_status(ctx.session, ctx.user.id, now=ctx.now)
-    access = await access_status_text(ctx.session, status, p.timezone, ctx.settings)
+    access = await access_status_text(ctx.session, ctx.user.id, status, p.timezone, ctx.settings)
     stage = await stage_timing_text(ctx.session, ctx.user.id, status)
     body = f"{body}\n\n{access}\n\n{stage}"
     markup = kb.settings_keyboard(p.reminders_enabled)
@@ -72,7 +72,7 @@ async def _after_change(ctx: Ctx, message_id: int | None, *, summary: str | None
     )
     result = body or await text(ctx.session, "settings.saved")
     if status.is_active:
-        access = await access_status_text(ctx.session, status, ctx.profile.timezone, ctx.settings)
+        access = await access_status_text(ctx.session, ctx.user.id, status, ctx.profile.timezone, ctx.settings)
         result = f"{result}\n\n{access}"
     stage = await stage_timing_text(ctx.session, ctx.user.id, status)
     result = f"{result}\n\n{stage}"

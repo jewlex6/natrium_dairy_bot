@@ -16,6 +16,7 @@ from aiogram.types import BufferedInputFile
 from sqlalchemy import and_, case, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from natrium.bot.checklist_message import redraw_checklist
 from natrium.bot.content_delivery import copy_source_chat
 from natrium.bot.miniapp import with_task_links
 from natrium.bot.telegram_io import Outcome, copy_message, send_photo, send_text
@@ -142,6 +143,14 @@ async def send_outbox_message(
             update(BotOutbox).where(BotOutbox.id == outbox_id, BotOutbox.state == "sending").values(**values)
         )
         await s.commit()
+        if outcome.ok and isinstance(row.payload, dict):
+            # Постановщик без бота (админка) просит перерисовать уже доставленные чек-листы.
+            try:
+                for checklist_id in row.payload.get("redraw_checklist_ids", ()):
+                    await redraw_checklist(bot, s, checklist_id, finished)
+            except Exception:  # noqa: BLE001 — сообщение уже отправлено, перерисовка по возможности
+                record_tick_error()
+                log.warning("Не удалось перерисовать чек-лист после сообщения очереди")
     return outcome.kind != "retry_after"
 
 

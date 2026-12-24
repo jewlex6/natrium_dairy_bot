@@ -1,5 +1,5 @@
 """Команды обслуживания: `natrium migrate [--seed]`, `natrium seed`, `natrium create-admin`, `natrium check`,
-демо: `natrium demo-list | demo-seed | demo-prepare | demo-next-day` (только при DEMO_MODE=true)."""
+демо: `natrium demo-list | demo-seed | demo-prepare | demo-next-day | demo-food-diary` (только при DEMO_MODE=true)."""
 
 import argparse
 import asyncio
@@ -142,17 +142,34 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
 
 
 def cmd_check(_: argparse.Namespace) -> int:
+    from sqlalchemy import select
+
+    from natrium.models import MiniChallenge
+    from natrium.seed.catalog_data import LEVELS, MINI_CHALLENGES
     from natrium.services.catalog import catalog_counts, ordered_levels
 
-    async def run(session):
-        return await catalog_counts(session), await ordered_levels(session)
+    expected_levels = {level["key"] for level in LEVELS}
+    expected_challenges = {challenge["key"] for challenge in MINI_CHALLENGES}
+    challenge_positions = {challenge["position"] for challenge in MINI_CHALLENGES}
 
-    counts, levels = asyncio.run(_with_session(run))
+    async def run(session):
+        challenge_keys = set((await session.scalars(
+            select(MiniChallenge.key).where(MiniChallenge.position.in_(challenge_positions))
+        )).all())
+        return await catalog_counts(session), await ordered_levels(session), challenge_keys
+
+    counts, levels, challenge_keys = asyncio.run(_with_session(run))
     print("В базе:", ", ".join(f"{k}={v}" for k, v in counts.items()))
     for lvl in levels:
         target = "/".join(map(str, lvl.target_choices)) if lvl.target_choices else str(lvl.target_per_week)
         print(f"  {lvl.direction_code:<9} {lvl.position}  {lvl.key:<30} {lvl.cadence:<6} цель {target}  {lvl.title}")
-    return 0 if counts["levels"] == 24 else 2
+    missing_levels = expected_levels - {level.key for level in levels}
+    missing_challenges = expected_challenges - challenge_keys
+    if missing_levels:
+        print("Отсутствуют уровни:", ", ".join(sorted(missing_levels)), file=sys.stderr)
+    if missing_challenges:
+        print("Отсутствуют мини-челленджи:", ", ".join(sorted(missing_challenges)), file=sys.stderr)
+    return 2 if missing_levels or missing_challenges else 0
 
 
 # --- демо (этап 06) -------------------------------------------------------------------------------------------------
@@ -296,6 +313,18 @@ def cmd_demo_next_day(args: argparse.Namespace) -> int:
     return _run_demo(run)
 
 
+def cmd_demo_food_diary(args: argparse.Namespace) -> int:
+    from natrium.clock import SystemClock
+    from natrium.services.demo import open_food_diary
+
+    async def run(session):
+        user = await _demo_user(session, args)
+        print(await open_food_diary(session, user, SystemClock().now(), get_settings()))
+        return 0
+
+    return _run_demo(run)
+
+
 def _add_user_args(p: argparse.ArgumentParser, *, name: bool = False) -> None:
     who = p.add_mutually_exclusive_group(required=True)
     who.add_argument("--user-id", type=int, help="id ученика в базе")
@@ -354,6 +383,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("demo-next-day", help="Демо: «Следующий день» для демо-ученика")
     _add_user_args(p)
     p.set_defaults(func=cmd_demo_next_day)
+
+    p = sub.add_parser("demo-food-diary", help="Демо: открыть пищевой дневник демо-ученику без сброса")
+    _add_user_args(p)
+    p.set_defaults(func=cmd_demo_food_diary)
 
     args = parser.parse_args(argv)
     return args.func(args)

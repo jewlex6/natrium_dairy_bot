@@ -15,14 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.bot.checklist_message import redraw_checklist
-from natrium.bot.handlers.navigation import send_page
-from natrium.bot.menu_screens import is_tasks_message
 from natrium.bot.miniapp import with_task_links
 from natrium.bot.outbox_sender import flush_user_outbox, send_outbox_message
 from natrium.bot.telegram_io import edit_markup, edit_text, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
-from natrium.models import BotOutbox, TelegramUser
+from natrium.models import BotOutbox, Checklist, TelegramUser
 from natrium.services.progression import answer_habit_check, answer_offer, complete_challenge
 from natrium.services.progression_messages import CB_CHALLENGE
 from natrium.services.rewards import choose_praise
@@ -94,19 +92,22 @@ async def on_challenge(
     callback: CallbackQuery, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
     db_user: TelegramUser, clock: Clock, settings: Settings,
 ) -> None:
-    if isinstance(callback.message, Message) and is_tasks_message(callback.message):
-        await callback.answer()
-        await send_page(callback.message, "tasks", session, db_user, clock, settings)
-        return
     week = int((callback.data or "").removeprefix(CB_CHALLENGE))
     now = clock.now()
     result = await complete_challenge(session, db_user.id, week, now)
     await session.commit()
     message = callback.message
     if result.status in ("ok", "already") and message is not None:
-        done = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-            text=await text(session, "progress.btn.challenge_done"), callback_data=f"{CB_CHALLENGE}{week}")]])
-        await edit_markup(bot, message.chat.id, message.message_id, done)
+        checklist_id = await session.scalar(select(Checklist.id).where(
+            Checklist.user_id == db_user.id, Checklist.message_id == message.message_id,
+            Checklist.chat_id == message.chat.id))
+        if checklist_id is not None:
+            await redraw_checklist(bot, session, checklist_id, now)
+        elif isinstance(message, Message) and message.reply_markup:
+            rows = [[InlineKeyboardButton(text=await text(session, "progress.btn.challenge_done"),
+                        callback_data=btn.callback_data) if btn.callback_data == f"{CB_CHALLENGE}{week}" else btn
+                     for btn in row] for row in message.reply_markup.inline_keyboard]
+            await edit_markup(bot, message.chat.id, message.message_id, InlineKeyboardMarkup(inline_keyboard=rows))
     if result.status == "ok":
         await flush_user_outbox(bot, session_factory, clock, db_user.id, settings=settings, habits_only=True)
     key = {"ok": "progress.cb_challenge_done", "already": "progress.cb_challenge_already"}.get(

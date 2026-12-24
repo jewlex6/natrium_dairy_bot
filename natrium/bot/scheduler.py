@@ -14,6 +14,11 @@
   1в. outbox — сообщения прогрессии (итог недели, предложения, чек-поинт, привычки) из bot_outbox: захват
               условным UPDATE pending → sending, commit, отправка, sent / uncertain / failed; at-most-once.
               Итоги и предложения уходят и при истёкшем доступе: это результат уже прошедшей недели;
+  1г. trainers — уведомления тренерам из trainer_notifications (bot/trainer_sender.py): только тем, у кого
+              есть диалог с ботом и он не заблокирован; остальные ждут без срока;
+  1д. early  — запросы «Отправить сейчас» из Mini App (services/early_checklist.py), каждый ученик в своей
+              транзакции: ждёт, пока закрыты прежние чек-листы и неделя, затем выдаёт следующий раньше слота;
+              если условия пропали, снимает запрос и возвращает дневную попытку;
   2. issue  — для пользователей с активным доступом: алгоритм следующей отчётной даты
               (services/checklists.issue_checklist), INSERT ... ON CONFLICT DO NOTHING, строки в той же
               транзакции под блокировкой профиля;
@@ -31,6 +36,8 @@
     чем прислать дважды. Для напоминания «захват» — условный UPDATE reminder_state NULL → sending.
   * bot_outbox — at-most-once: `uncertain` не повторяется; TelegramRetryAfter возвращает сообщение в `pending`
     с not_before = now + retry_after; recover() переводит `sending` в `uncertain`.
+  * trainer_notifications — at-most-once, как bot_outbox. Forbidden и «chat not found» возвращают сообщение
+    в `pending` и ставят тренеру blocked_at: уйдёт после того, как тренер напишет боту.
   * Редактирование сообщения идемпотентно и при ошибке не повторяется: следующая отметка или закрытие
     перерисуют сообщение заново из БД.
   * recover() при старте процесса переводит все `sending` (доставка, напоминание, итог) в `uncertain`:
@@ -51,9 +58,11 @@ from natrium.bot.checklist_message import build_message, redraw_checklist
 from natrium.bot.checklist_view import reminder_keyboard
 from natrium.bot.outbox_sender import WEB_ONLY_KINDS, send_outbox_message
 from natrium.bot.telegram_io import Outcome, edit_text, send_text
+from natrium.bot.trainer_sender import flush_notifications
 from natrium.clock import Clock
 from natrium.config import Settings
-from natrium.models import BotOutbox, Checklist, ProgramWeek, UserProfile, UserRewards
+from natrium.models import BotOutbox, Checklist, ProgramWeek, TrainerNotification, UserProfile, UserRewards
+from natrium.services import early_checklist
 from natrium.services.access import get_access_statuses
 from natrium.services.checklists import close_checklist, continuous_access_start, due_checklist_ids, issue_checklist
 from natrium.services.progression import close_due_weeks_detailed
@@ -98,6 +107,9 @@ class ChecklistScheduler:
                 update(BotOutbox).where(BotOutbox.state == "sending")
                 .values(state="uncertain")
             )
+            await s.execute(
+                update(TrainerNotification).where(TrainerNotification.state == "sending").values(state="uncertain")
+            )
             await s.commit()
         await self.init_rewards()
 
@@ -124,7 +136,7 @@ class ChecklistScheduler:
         steps = [self._close, self._weeks]
         if self.settings.demo_mode:
             steps.append(self._demo)
-        steps += [self._outbox, self._issue, self._deliver, self._remind]
+        steps += [self._outbox, self._trainers, self._early, self._issue, self._deliver, self._remind]
         for step in steps:
             try:
                 await step()
@@ -206,6 +218,24 @@ class ChecklistScheduler:
         return await send_outbox_message(
             self.bot, self.session_factory, self.clock, outbox_id, settings=self.settings, habits_only=True,
         )
+
+    async def _trainers(self) -> None:
+        await flush_notifications(self.bot, self.session_factory, self.clock)
+
+    async def _early(self) -> None:
+        async with self.session_factory() as s:
+            user_ids = list((await s.scalars(
+                select(UserProfile.user_id).where(UserProfile.early_checklist_requested_at.is_not(None))
+                .order_by(UserProfile.user_id)
+            )).all())
+        for user_id in user_ids:
+            try:
+                async with self.session_factory() as s:
+                    await early_checklist.process(s, user_id, now=self.clock.now())
+                    await s.commit()
+            except Exception:
+                record_tick_error()
+                log.error("Сбой досрочной выдачи чек-листа")
 
     async def _issue(self) -> None:
         now = self.clock.now()

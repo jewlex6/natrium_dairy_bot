@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import UserProfile
 
-Page = Literal["home", "tasks", "settings", "stats", "path", "achievements", "library", "onboarding"]
+Page = Literal["home", "tasks", "settings", "stats", "path", "achievements", "library", "onboarding", "diary"]
 FieldType = Literal["text", "time", "timezone", "number"]
 Handler = Callable[[str | None], Awaitable[None]]
 STALE = "Экран изменился. Откройте его заново"
@@ -148,6 +148,7 @@ class HeroOnboarding(Strict):
     label: str | None = None
     title: str
     text: str | None = None
+    back: Action | None = None
 
 
 Hero = Annotated[
@@ -176,6 +177,28 @@ class NextChecklistView(Strict):
     when: str
     time: str | None = None
     relative: str | None = None
+    send: Action | None = None
+    note: str | None = None
+
+
+class FreezePurchaseView(Strict):
+    type: Literal["freeze_purchase"] = "freeze_purchase"
+    freezes: int = Field(ge=0, le=2)
+    capacity: Literal[2] = 2
+    price: int = Field(gt=0)
+    available_points: int = Field(ge=0)
+    missing_points: int = Field(ge=0)
+    buy: Action | None = None
+
+    @model_validator(mode="after")
+    def check_purchase(self):
+        if self.missing_points != max(self.price - self.available_points, 0):
+            raise ValueError("Неверная сумма недостающих очков")
+        if self.buy is not None and (
+            self.buy.action is None or self.freezes == self.capacity or self.missing_points
+        ):
+            raise ValueError("Покупка недоступна")
+        return self
 
 
 class SectionsView(Strict):
@@ -185,18 +208,12 @@ class SectionsView(Strict):
 
 class ChallengeView(Strict):
     type: Literal["challenge"] = "challenge"
+    week: int | None = None
     title: str
     text: str
     points: int | None = None
     completed: bool
     open: Action | None = None
-
-
-class TaskPrep(Strict):
-    state: Literal["available", "done"]
-    points: int
-    action: Action | None = None
-    text: str
 
 
 class TaskView(Strict):
@@ -212,7 +229,6 @@ class TaskView(Strict):
     week_total: int | None = None
     goal: str | None = None
     checkpoint_weeks: int | None = None
-    prep: TaskPrep | None = None
     primary: Action | None = None
     about: Action | None = None
     scheduled: str | None = None
@@ -309,6 +325,7 @@ class PointsView(Strict):
     streak: int
     best: int
     freezes: int
+    freeze: FreezePurchaseView
     calendar: Action
 
 
@@ -492,12 +509,47 @@ class FinishView(Strict):
     start: Action
 
 
+class DiaryDayView(Strict):
+    type: Literal["diary_day"] = "diary_day"
+    label: str
+    date: str
+    prev: Action | None = None
+    next: Action | None = None
+
+
+class DiaryEntryView(Strict):
+    type: Literal["diary_entry"] = "diary_entry"
+    emoji: str
+    meal: str
+    time: str
+    text: str | None = None
+    photos: list[str]
+    unset: Literal[True] | None = None
+
+
+class DiaryEmptyView(Strict):
+    type: Literal["diary_empty"] = "diary_empty"
+    title: str
+    text: str
+
+
+class DiaryLockedView(Strict):
+    type: Literal["diary_locked"] = "diary_locked"
+    level: int | None = None  # нет номера, если уровень отключён в каталоге
+    current: int
+    total: int
+    title: str
+    text: str
+    open: Action
+
+
 View = Annotated[
     Union[
         ChecklistView, NextChecklistView, SectionsView, ChallengeView, TaskView, TaskWhatView, WhyView, PrepView,
         MaterialView, HeadingView, RopeView, LadderView, TransitionView, PointsView, PlatesView, DonutsView,
         ExplainView, MedalView, TopicView, LevelsRowView, FilterView, PagerView, ModeView, TimeView, TimezoneView,
-        RemindersView, GoalView, SetupView, CouponsView, FinishView,
+        RemindersView, GoalView, SetupView, CouponsView, FinishView, DiaryDayView, DiaryEntryView, DiaryEmptyView,
+        DiaryLockedView,
     ],
     Field(discriminator="type"),
 ]

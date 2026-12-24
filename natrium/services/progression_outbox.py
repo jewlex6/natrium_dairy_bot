@@ -8,7 +8,7 @@
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,17 +29,20 @@ def morning_not_before(now: datetime, tz: str) -> datetime:
     return datetime.combine(day, QUIET_TO, tzinfo=zone)
 
 
-def markup_to_json(markup: InlineKeyboardMarkup | None) -> dict | None:
+def markup_to_json(markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | None) -> dict | None:
     return markup.model_dump(exclude_none=True) if markup is not None else None
 
 
-def markup_from_json(data: dict | None) -> InlineKeyboardMarkup | None:
-    return InlineKeyboardMarkup.model_validate(data) if data else None
+def markup_from_json(data: dict | None) -> InlineKeyboardMarkup | ReplyKeyboardMarkup | None:
+    if not data:
+        return None
+    model = ReplyKeyboardMarkup if "keyboard" in data else InlineKeyboardMarkup
+    return model.model_validate(data)
 
 
 async def enqueue_message(
     session: AsyncSession, *, user_id: int, kind: str, ref_key: str, body: str,
-    reply_markup: InlineKeyboardMarkup | None = None, not_before: datetime,
+    reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | None = None, not_before: datetime,
     effect_id: str | None = None, media: str | None = None, payload: dict | None = None,
 ) -> int | None:
     """Ставит сообщение в очередь. None — сообщение с таким ref_key уже есть (повтор безопасен).

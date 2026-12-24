@@ -129,7 +129,7 @@ async def test_main_menu_and_commands_open_web_app(world):
     assert "из 28" not in message.text
     menu = message.reply_markup
     assert app_pages(menu) == set()
-    assert [b.text for row in menu.keyboard for b in row] == [kb.BTN_CHECKLIST, kb.BTN_APP]
+    assert [b.text for row in menu.keyboard for b in row] == [kb.BTN_CHECKLIST, kb.BTN_DIARY, kb.BTN_APP]
     await world.dp.feed_update(world.bot, text_update(kb.BTN_APP, tg_user()))
     assert app_pages(world.sends()[-1].reply_markup) == {"home"}
     for command, page in (

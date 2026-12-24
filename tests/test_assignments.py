@@ -64,7 +64,8 @@ async def test_days_validation_daily_and_weekly(world):
         with pytest.raises(asg.AssignmentError):
             await asg.confirm_days(s, a)
 
-        w = await asg.create_setup_assignment(s, uid, await _level(s, "activity.strength_mini"))
+        w = await asg.create_setup_assignment(s, uid, await _level(s, "activity.strength_twice"))
+        await asg.choose_frequency(s, w, 2)
         assert w.setup_step == "days" and w.target_per_week == 2 and w.planned_weekdays == []
         await asg.toggle_day(s, w, 1)
         assert asg.days_error(w) == "not_exact"
@@ -80,7 +81,14 @@ async def test_already_doing_and_workdays_default(world):
     uid = await create_user(world, levels={}, onboarded=False)
     now = msk(2026, 12, 1, 9, 0)
     async with world.session_factory() as s:
-        a = await asg.create_setup_assignment(s, uid, await _level(s, "activity.sitting_breaks"))
+        # Историческая карточка с рабочими днями, удалённая из нового каталога.
+        level = await _level(s, "activity.walk_45")
+        level.key = "activity.sitting_breaks"
+        level.target_per_week = 4
+        level.min_start_per_week = 2
+        level.day_mode = "workdays"
+        level.rules = {"default_days": [0, 1, 2, 3, 4], "break_minutes": "2–3"}
+        a = await asg.create_setup_assignment(s, uid, level)
         assert a.planned_weekdays == []  # rules.default_days — подсказка каталога, не предвыбор и не запрет
         await asg.mark_already_doing(s, a)
         assert a.already_doing and a.personal_per_week == 4 and a.setup_step == "days"
@@ -93,7 +101,7 @@ async def test_already_doing_and_workdays_default(world):
         await asg.activate_assignment(s, a, now=now)
         assert await _kinds(s) == ["assignment_activated", "already_doing"]  # «Пропустить» — без prep_step_done
 
-        shop = await asg.create_setup_assignment(s, uid, await _level(s, "nutrition.shopping"))
+        shop = await asg.create_setup_assignment(s, uid, await _level(s, "nutrition.meal_prep"))
         await asg.mark_already_doing(s, shop)
         assert shop.setup_step == "frequency"  # цель 1 или 2 всё равно выбирается
         await asg.choose_frequency(s, shop, 2)
@@ -115,8 +123,8 @@ async def test_owner_status_and_one_active_per_direction(world):
             await asg.get_owned_setup(s, other, mine.id)  # чужое назначение
         assert (await asg.get_owned_setup(s, uid, mine.id)).id == mine.id
         # смена уровня на карточке заменяет setup-назначение
-        replaced = await asg.create_setup_assignment(s, uid, await _level(s, "nutrition.shopping"))
-        assert replaced.id != mine.id and replaced.level_snapshot["key"] == "nutrition.shopping"
+        replaced = await asg.create_setup_assignment(s, uid, await _level(s, "nutrition.meal_prep"))
+        assert replaced.id != mine.id and replaced.level_snapshot["key"] == "nutrition.meal_prep"
 
 
 def test_render_line_text_and_phrases():
@@ -140,3 +148,37 @@ async def test_record_event_is_idempotent(world):
         assert await record_event(s, **args) is True
         assert await record_event(s, **args) is False
         assert len(await _kinds(s)) == 1
+
+
+async def test_toggle_all_days_requires_compatible_assignment_and_days_step(world):
+    uid = await create_user(world, levels={}, onboarded=False)
+    async with world.session_factory() as session:
+        daily = await asg.create_setup_assignment(session, uid, await _level(session, "nutrition.vegetables"))
+        with pytest.raises(asg.AssignmentError):
+            await asg.toggle_all_days(session, daily)
+        await asg.choose_frequency(session, daily, 4)
+        await asg.toggle_all_days(session, daily)
+        assert daily.planned_weekdays == list(range(7))
+        assert daily.personal_per_week == 4 and daily.setup_step == "days"
+        await asg.toggle_all_days(session, daily)
+        assert daily.planned_weekdays == []
+        await asg.toggle_all_days(session, daily)
+        assert daily.planned_weekdays == list(range(7))
+        await asg.toggle_day(session, daily, 6)
+        assert asg.days_error(daily) is None
+        await asg.toggle_all_days(session, daily)
+        assert daily.planned_weekdays == list(range(7))
+
+        weekly = await asg.create_setup_assignment(session, uid, await _level(session, "activity.strength_twice"))
+        await asg.choose_frequency(session, weekly, 2)
+        assert not asg.can_select_all_days(weekly)
+        with pytest.raises(asg.AssignmentError) as error:
+            await asg.toggle_all_days(session, weekly)
+        assert error.value.code == "not_exact" and weekly.planned_weekdays == []
+        weekly.target_per_week = weekly.personal_per_week = 7
+        assert asg.can_select_all_days(weekly)
+        await asg.toggle_all_days(session, weekly)
+        assert weekly.planned_weekdays == list(range(7))
+        assert asg.days_error(weekly) is None
+        await asg.toggle_day(session, weekly, 6)
+        assert asg.days_error(weekly) == "not_exact"

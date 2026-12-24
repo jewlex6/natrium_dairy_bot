@@ -2,70 +2,60 @@ import copy
 
 from sqlalchemy import func, select
 
-from natrium.models import BotText, ContentItem, Level
+from natrium.models import Assignment, BotText, ContentItem, Level, MiniChallenge, TelegramUser
 from natrium.seed import catalog_data
 from natrium.services.catalog import catalog_counts, ordered_levels, seed_catalog
 from natrium.services.content_links import validate_url
 
 EXPECTED_ORDER = {
-    "nutrition": ["vegetables", "shopping", "protein", "plate", "water", "snack_formula", "meal_prep", "mindful_eating"],
+    "nutrition": ["vegetables", "protein", "fats", "plate", "water", "meal_prep", "food_diary",
+                  "drinks", "daily_portions"],
     "sleep": ["wake_window_2h", "duration_7h", "no_screens_30", "wake_window_1h", "morning_daylight",
-              "consistent_bedtime", "caffeine_cutoff", "evening_ritual"],
-    "activity": ["walk_20", "walk_30", "strength_mini", "sitting_breaks", "walk_40", "three_activities",
-                 "walk_50", "active_weekend"],
+              "consistent_bedtime", "duration_8h", "consistent_schedule"],
+    "activity": ["walk_20", "strength_mini", "walk_30", "walk_45", "additional_training",
+                 "strength_twice", "walk_60", "walk_75", "combined_training"],
 }
 
 
-async def test_seed_loads_24_levels_in_order(session):
+async def test_seed_loads_26_levels_in_order(session):
     await seed_catalog(session)
     await session.commit()
     levels = await ordered_levels(session)
-    assert len(levels) == 24
+    assert len(levels) == 26
     for direction, slugs in EXPECTED_ORDER.items():
         got = [lv for lv in levels if lv.direction_code == direction]
         assert [lv.key for lv in got] == [f"{direction}.{s}" for s in slugs]
-        assert [lv.position for lv in got] == list(range(1, 9))
-        assert [lv.tier for lv in got] == ["main"] * 6 + ["advanced"] * 2
-    # направления идут в порядке питание → сон → активность
-    assert [lv.direction_code for lv in levels[::8]] == ["nutrition", "sleep", "activity"]
+        assert [lv.position for lv in got] == list(range(1, len(slugs) + 1))
+        main = 7 if direction == "nutrition" else 6
+        assert [lv.tier for lv in got] == ["main"] * main + ["advanced"] * (len(slugs) - main)
+    assert [levels[i].direction_code for i in (0, 9, 17)] == ["nutrition", "sleep", "activity"]
 
 
 async def test_frequency_exceptions(session):
     await seed_catalog(session)
     by_key = {lv.key: lv for lv in await ordered_levels(session)}
-
     veg = by_key["nutrition.vegetables"]
     assert (veg.cadence, veg.target_per_week, veg.min_start_per_week, veg.day_mode) == ("daily", 6, 3, "any")
-
-    for key in ("nutrition.shopping", "nutrition.meal_prep"):  # «1 или 2 раза в неделю»
-        lv = by_key[key]
-        assert lv.cadence == "weekly" and lv.target_choices == [1, 2] and lv.day_mode == "pick_days"
-
+    prep = by_key["nutrition.meal_prep"]
+    assert prep.cadence == "weekly" and prep.target_choices == [1, 2] and prep.day_mode == "pick_days"
     strength = by_key["activity.strength_mini"]
-    assert (strength.cadence, strength.target_per_week, strength.plan_b_target_per_week) == ("weekly", 2, 1)
+    assert (strength.cadence, strength.target_per_week, strength.plan_b_target_per_week) == ("weekly", 1, None)
+    for key in ("activity.strength_twice", "activity.additional_training"):
+        lv = by_key[key]
+        assert (lv.target_per_week, lv.min_start_per_week, lv.plan_b_target_per_week) == (2, 1, 1)
+        assert lv.target_choices is None
+    final = by_key["activity.combined_training"]
+    assert final.cadence == "weekly" and final.target_per_week == 4
+    assert final.target_choices == [4, 5] and final.min_start_per_week == 3
+    assert [(c["kind"], c["count"]) for c in final.rules["composition"]] == [("strength", 2), ("other", 2)]
+    assert final.plan_b_target_per_week == 3
 
-    breaks = by_key["activity.sitting_breaks"]  # 4 дня (от 2), рабочие дни
-    assert (breaks.target_per_week, breaks.min_start_per_week, breaks.day_mode) == (4, 2, "workdays")
-
-    three = by_key["activity.three_activities"]  # 2 силовые + 1 новая
-    comp = three.rules["composition"]
-    assert three.cadence == "weekly" and three.target_per_week == 3
-    assert [(c["kind"], c["count"]) for c in comp] == [("strength", 2), ("other", 1)]
-    assert sum(c["count"] for c in comp) == three.target_per_week
-    assert three.plan_b_target_per_week == 2
-
-    assert by_key["activity.active_weekend"].target_per_week == 1
-    assert by_key["nutrition.mindful_eating"].target_per_week == 5
-
-    # сон: параметры и отметка за ночь
     w = by_key["sleep.wake_window_2h"]
     assert w.report_scope == "night" and w.required_params[0]["key"] == "wake_window_start"
     assert "{wake_window}" in w.checklist_template and w.rules["wake_window_minutes"] == 120
     assert by_key["sleep.consistent_bedtime"].required_params[0] == {
         "key": "bedtime", "kind": "time", "label": "Своё время отбоя", "required": True}
     assert by_key["sleep.morning_daylight"].report_scope == "day"
-
-    # у каждого уровня есть План Б и «Зачем»
     assert all(lv.plan_b_text and lv.why_text for lv in by_key.values())
 
 
@@ -91,7 +81,7 @@ async def test_reseed_keeps_count_and_admin_edits(session, monkeypatch):
     lv = await session.scalar(select(Level).where(Level.key == "nutrition.vegetables"))
     lv.title = "Овощи — правка админа"
     lv.target_per_week = 5
-    txt = await session.get(BotText, "start.welcome")
+    txt = await session.get(BotText, "checklist.none_open")
     txt.body = "Привет от админа"
     await session.commit()
 
@@ -99,7 +89,7 @@ async def test_reseed_keeps_count_and_admin_edits(session, monkeypatch):
     levels = copy.deepcopy(catalog_data.LEVELS)
     levels[0]["why_text"] = "Новый текст «Зачем» из сида"
     levels[0]["title"] = "Овощи — новый заголовок сида"
-    levels[2]["title"] = "Белок — новый заголовок сида"
+    levels[1]["title"] = "Белок — новый заголовок сида"
     monkeypatch.setattr("natrium.services.catalog.LEVELS", levels)
 
     report = await seed_catalog(session)
@@ -114,13 +104,13 @@ async def test_reseed_keeps_count_and_admin_edits(session, monkeypatch):
     assert veg.why_text == "Новый текст «Зачем» из сида"  # нетронутое поле обновилось
     protein = await session.scalar(select(Level).where(Level.key == "nutrition.protein"))
     assert protein.title == "Белок — новый заголовок сида"
-    assert (await session.get(BotText, "start.welcome")).body == "Привет от админа"
+    assert (await session.get(BotText, "checklist.none_open")).body == "Привет от админа"
 
     # третий прогон тем же сидом ничего не меняет
     report = await seed_catalog(session)
     await session.commit()
     assert report.created == {} and report.updated_fields == {}
-    assert await session.scalar(select(func.count()).select_from(Level)) == 24
+    assert await session.scalar(select(func.count()).select_from(Level)) == 26
 
 
 async def test_levels_have_track_and_mini_challenges_seeded(session):
@@ -130,11 +120,11 @@ async def test_levels_have_track_and_mini_challenges_seeded(session):
     await session.commit()
     levels = {lv.key: lv for lv in await ordered_levels(session)}
     assert all(lv.rules.get("track") for lv in levels.values())
-    assert levels["activity.walk_20"].rules["track"] == levels["activity.walk_50"].rules["track"] == "walk"
-    assert levels["sleep.no_screens_30"].rules["track"] == levels["sleep.evening_ritual"].rules["track"]
-    assert levels["nutrition.vegetables"].rules["track"] != levels["nutrition.shopping"].rules["track"]
+    assert levels["activity.walk_20"].rules["track"] == levels["activity.walk_75"].rules["track"] == "walk"
+    assert levels["sleep.duration_7h"].rules["track"] == levels["sleep.duration_8h"].rules["track"]
+    assert levels["nutrition.vegetables"].rules["track"] != levels["nutrition.protein"].rules["track"]
     challenges = (await session.scalars(select(MiniChallenge).order_by(MiniChallenge.position))).all()
-    assert [c.position for c in challenges] == list(range(1, 17))
+    assert [c.position for c in challenges] == list(range(1, 27))
 
 
 async def test_reseed_keeps_editorial_materials_and_updates_only_seed_fields(session, monkeypatch):
@@ -169,3 +159,79 @@ async def test_reseed_keeps_editorial_materials_and_updates_only_seed_fields(ses
         )
         assert video.position == expected_position
         assert legacy.title == "Редакторский заголовок без снимка"
+
+
+async def test_reseed_december_catalog_preserves_history_and_edited_order(session, monkeypatch):
+    # Simulate the previous seed's eight positions per direction and its old keys.
+    legacy_order = {
+        "nutrition": ["vegetables", "shopping", "protein", "plate", "water", "snack_formula",
+                      "meal_prep", "mindful_eating"],
+        "sleep": ["wake_window_2h", "duration_7h", "no_screens_30", "wake_window_1h",
+                  "morning_daylight", "consistent_bedtime", "caffeine_cutoff", "evening_ritual"],
+        "activity": ["walk_20", "walk_30", "strength_mini", "sitting_breaks", "walk_40",
+                     "three_activities", "walk_50", "active_weekend"],
+    }
+    current = {lv["key"]: lv for lv in catalog_data.LEVELS}
+    old_levels = []
+    for direction, slugs in legacy_order.items():
+        for pos, slug in enumerate(slugs, 1):
+            key = f"{direction}.{slug}"
+            record = copy.deepcopy(current.get(key, next(
+                lv for lv in catalog_data.LEVELS if lv["direction_code"] == direction)))
+            record.update(key=key, position=pos, tier="main" if pos <= 6 else "advanced")
+            old_levels.append(record)
+    old_challenges = [
+        {"key": f"challenge.{pos:02}", "position": pos, "text": f"Старый челлендж {pos}"}
+        for pos in range(1, 17)
+    ]
+    with monkeypatch.context() as legacy:
+        legacy.setattr("natrium.services.catalog.LEVELS", old_levels)
+        legacy.setattr("natrium.services.catalog.MINI_CHALLENGES", old_challenges)
+        await seed_catalog(session)
+        await session.commit()
+    veg = await session.scalar(select(Level).where(Level.key == "nutrition.vegetables"))
+    shopping = await session.scalar(select(Level).where(Level.key == "nutrition.shopping"))
+    old_id = shopping.id
+    veg.position, shopping.position = shopping.position, veg.position
+    veg.title = "Овощи редактора"
+    shop_material = await session.scalar(select(ContentItem).where(ContentItem.level_id == old_id).limit(1))
+    shop_material.title = "Материал редактора"
+    challenge = await session.scalar(select(MiniChallenge).where(MiniChallenge.key == "challenge.03"))
+    challenge.text = "Челлендж редактора"
+    challenge_id = challenge.id
+    user = TelegramUser(telegram_id=123456)
+    session.add(user)
+    await session.flush()
+    old_snapshot = {"key": shopping.key, "title": shopping.title, "position": 2}
+    assignment = Assignment(user_id=user.id, direction_code="nutrition", level_id=old_id,
+                            level_snapshot=old_snapshot, status="active")
+    session.add(assignment)
+    await session.commit()
+
+    await seed_catalog(session)
+    await session.commit()
+    await session.refresh(veg)
+    await session.refresh(shopping)
+    await session.refresh(assignment)
+    await session.refresh(shop_material)
+    assert veg.position == 2 and veg.title == "Овощи редактора"
+    assert shopping.id == old_id and not shopping.is_active and shopping.position > 9
+    assert assignment.level_id == old_id and assignment.level_snapshot == old_snapshot
+    assert shop_material.title == "Материал редактора" and shop_material.level_id == old_id
+    active = [lv for lv in await ordered_levels(session) if lv.is_active]
+    for direction, slugs in EXPECTED_ORDER.items():
+        rows = [lv for lv in active if lv.direction_code == direction]
+        assert {lv.key for lv in rows} == {f"{direction}.{slug}" for slug in slugs}
+        assert [lv.position for lv in rows] == list(range(1, len(slugs) + 1))
+        main_count = 7 if direction == "nutrition" else 6
+        assert [lv.tier for lv in rows] == ["main"] * main_count + ["advanced"] * (len(slugs) - main_count)
+    await session.refresh(challenge)
+    assert challenge.id == challenge_id and challenge.position == 8 and challenge.text == "Челлендж редактора"
+    actual = (await session.scalars(select(MiniChallenge).order_by(MiniChallenge.position))).all()
+    assert [c.position for c in actual[:26]] == list(range(1, 27))
+    assert all(c.position > 26 for c in actual[26:])
+    count = await catalog_counts(session)
+    report = await seed_catalog(session)
+    await session.commit()
+    assert await catalog_counts(session) == count
+    assert not report.created and not report.updated_fields

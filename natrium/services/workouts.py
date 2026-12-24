@@ -17,8 +17,7 @@ FULL_TARGET = STRENGTH_TARGET + OTHER_TARGET
 def typed_workouts(assignment: Assignment) -> bool:
     snap = assignment.level_snapshot
     return (
-        assignment.direction_code == "activity" and snap.get("key") == "activity.three_activities"
-        and snap.get("composition_version") == 1
+        assignment.direction_code == "activity" and snap.get("composition_version") in (1, 2)
     )
 
 
@@ -28,18 +27,19 @@ class WorkoutProgress:
     other: int = 0
     untyped: int = 0
 
-    def credited(self, *, full: bool) -> int:
+    def credited(self, *, full: bool, per_week: int = FULL_TARGET) -> int:
         if full:
-            return min(self.strength, STRENGTH_TARGET) + min(self.other, OTHER_TARGET)
+            return min(self.strength, STRENGTH_TARGET) + min(self.other, per_week - STRENGTH_TARGET)
         return self.strength + self.other + self.untyped
 
     def describe(self, per_week: int, *, full: bool) -> str:
         if full:
             strength = min(self.strength, STRENGTH_TARGET)
-            other = min(self.other, OTHER_TARGET)
+            other_target = per_week - STRENGTH_TARGET
+            other = min(self.other, other_target)
             return (
-                f"Состав недели: силовые {strength} из {STRENGTH_TARGET}, другие {other} из {OTHER_TARGET}. "
-                f"Осталось: силовых {STRENGTH_TARGET - strength}, других {OTHER_TARGET - other}."
+                f"Состав недели: силовые {strength} из {STRENGTH_TARGET}, другие {other} из {other_target}. "
+                f"Осталось: силовых {STRENGTH_TARGET - strength}, других {other_target - other}."
             )
         return f"Любое сочетание типов. Осталось тренировок: {max(0, per_week - self.credited(full=False))}."
 
@@ -47,7 +47,9 @@ class WorkoutProgress:
 def workout_terms(assignment: Assignment, terms: DirectionWeek | None) -> tuple[int, bool]:
     """Цель и обязательность состава по условиям именно этой недели."""
     target, plan_b = (terms.per_week, terms.plan_b) if terms else (week_target(assignment), assignment.plan_b)
-    return target, typed_workouts(assignment) and target == FULL_TARGET and not plan_b
+    version = assignment.level_snapshot.get("composition_version")
+    full = version == 2 or (version == 1 and target == FULL_TARGET and not plan_b)
+    return target, typed_workouts(assignment) and full
 
 
 async def direction_weeks(session: AsyncSession, user_id: int, week: int) -> dict[int, DirectionWeek]:

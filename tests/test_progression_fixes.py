@@ -52,7 +52,7 @@ async def test_accelerated_flag_dropped_at_week_close_applies_to_already_issued_
 # --- A2: строка в уже заполненном чек-листе необязательна ----------------------------------------------------------
 
 async def test_line_added_to_completed_checklist_is_optional(world):
-    uid = await setup(world, {"nutrition.vegetables": {}, "activity.strength_mini": {"days": [0, 1]}})
+    uid = await setup(world, {"nutrition.vegetables": {}, "activity.strength_twice": {"frequency": 1, "days": [0]}})
     for report in (date(2026, 11, 30), date(2026, 12, 1)):
         await world.tick(slot_of(report, "morning", time(8, 30)))
         cl = await world.checklist(uid, report)
@@ -66,7 +66,7 @@ async def test_line_added_to_completed_checklist_is_optional(world):
     assert (await world.checklist(uid, date(2026, 12, 2))).completed_at is not None
     async with world.session_factory() as s:  # человек добавил субботу в план: строка вернулась бы в эту дату
         a = await s.scalar(select(Assignment).where(Assignment.direction_code == "activity"))
-        a.personal_per_week, a.planned_weekdays = 3, [0, 1, 2]
+        a.personal_per_week, a.planned_weekdays = 2, [0, 2]
         redraw = await prog.sync_direction_lines(s, uid, 1, "activity", world.clock.now())
         await s.commit()
     assert redraw == [day3.id]
@@ -138,7 +138,6 @@ async def test_already_doing_available_on_days_step_of_weekly_level_service(worl
         await asg.mark_already_doing(s, a)  # повтор безопасен
         assert a.already_doing and a.setup_step == "days"
         await asg.toggle_day(s, a, 1)
-        await asg.toggle_day(s, a, 4)
         await asg.confirm_days(s, a)
         assert a.setup_step != "days"
         try:

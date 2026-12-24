@@ -2,17 +2,19 @@
 
 from natrium.models.access import AccessPeriod
 from natrium.models.admin import AdminAiCall, AdminAuditEvent, AdminLoginLimit, AdminSession, AdminUser
-from natrium.models.catalog import ContentItem, ContentProgress, Direction, Level, MiniChallenge
+from natrium.models.catalog import ContentItem, ContentProgress, DeletedContentItem, Direction, Level, MiniChallenge
 from natrium.models.demo import DemoState
 from natrium.models.diary import (
     DiaryAnalysisOperation, DiaryAnalysisUsage, DiaryDraft, DiaryEntry, DiaryEntryItem, DiaryGoals,
     NutritionDraft, NutritionDraftOperation, NutritionDraftReceipt, SavedDish,
 )
+from natrium.models.food_journal import FoodJournalEntry
 from natrium.models.nutrition import ActivityEntry, NutritionGoalVersion, NutritionProfile
 from natrium.models.program import (
     Assignment,
     BotOutbox,
     ChallengeCompletion,
+    ChallengeSelection,
     Checklist,
     ChecklistLine,
     DirectionWeek,
@@ -33,6 +35,7 @@ from natrium.models.rewards import (
     UserRewards,
 )
 from natrium.models.texts import BotText
+from natrium.models.trainers import Trainer, TrainerNotification
 from natrium.models.users import TelegramUser, UserProfile
 
 __all__ = [
@@ -46,10 +49,12 @@ __all__ = [
     "BotOutbox",
     "BotText",
     "ChallengeCompletion",
+    "ChallengeSelection",
     "Checklist",
     "ChecklistLine",
     "ContentDelivery",
     "ContentItem",
+    "DeletedContentItem",
     "ContentProgress",
     "Direction",
     "DemoState",
@@ -57,6 +62,7 @@ __all__ = [
     "DiaryAnalysisUsage",
     "DiaryDraft",
     "DiaryEntry",
+    "FoodJournalEntry",
     "DiaryEntryItem",
     "DiaryGoals",
     "NutritionDraft",
@@ -79,6 +85,8 @@ __all__ = [
     "Survey",
     "SurveyAnswer",
     "TelegramUser",
+    "Trainer",
+    "TrainerNotification",
     "UserAchievement",
     "UserEvent",
     "UserProfile",

@@ -10,8 +10,10 @@ from natrium.config import Settings
 from natrium.models import Checklist, ProgramWeek, TelegramUser, UserProfile
 from natrium.services.access import AccessStatus, format_access_end, get_access_status
 from natrium.services.checklists import next_checklist_plan
+from natrium.services.progression_rules import STAGE_END_WEEKS, stage_bounds
 from natrium.services.schedule import Plan, format_time, local_today, zone
 from natrium.services.texts import format_report_date, load_texts, render, text
+from natrium.services.trainers import student_contact
 from natrium.services.users import get_profile
 
 
@@ -21,15 +23,17 @@ async def user_timezone(session: AsyncSession, user: TelegramUser, settings: Set
 
 
 async def access_status_text(
-    session: AsyncSession, status: AccessStatus, tz: str, settings: Settings, *, include_contact: bool = True,
+    session: AsyncSession, user_id: int, status: AccessStatus, tz: str, settings: Settings, *,
+    include_contact: bool = True,
 ) -> str:
     state_key = f"access.{status.state}"
-    keys = [state_key, "access.contact_line"] if include_contact and settings.support_contact else [state_key]
-    texts = await load_texts(session, keys)
+    contact, is_trainer = await student_contact(session, user_id, settings) if include_contact else (None, False)
+    contact_key = "trainer.access_contact" if is_trainer else "access.contact_line"
+    texts = await load_texts(session, [state_key, contact_key] if contact else [state_key])
     contact_line = ""
     if include_contact:
-        if settings.support_contact:
-            contact_line = render(texts["access.contact_line"], contact=settings.support_contact).strip()
+        if contact:
+            contact_line = render(texts[contact_key], contact=contact).strip()
         else:
             contact_line = (
                 "Чтобы получить, продлить или возобновить доступ, обратись к администратору программы "
@@ -64,28 +68,33 @@ NO_SLOT_BEFORE_END = (
 async def stage_timing_text(session: AsyncSession, user_id: int, status: AccessStatus) -> str:
     last_day = await session.scalar(select(func.max(Checklist.program_day_index)).where(Checklist.user_id == user_id))
     last_stage = await session.scalar(select(func.max(ProgramWeek.stage)).where(
-        ProgramWeek.user_id == user_id, ProgramWeek.program_week % 4 == 0,
+        ProgramWeek.user_id == user_id, ProgramWeek.program_week.in_(STAGE_END_WEEKS),
     ))
+    if last_stage and last_stage >= 5:
+        return "Этап 5 завершён. Продолжай программу по своим уровням и поддерживай закреплённые привычки."
     stage = (last_stage or 0) + 1
-    elapsed = max(0, (last_day or 0) - 28 * (stage - 1))
+    first_week, last_week = stage_bounds(stage)
+    duration = 7 * (last_week - first_week + 1)
+    end_day = 7 * last_week
+    elapsed = max(0, (last_day or 0) - 7 * (first_week - 1))
     if elapsed == 0 and last_stage:
         return (
             f"Этап {last_stage} завершён. Следующий этап начнётся с выдачей следующего чек-листа."
             if status.is_active else
             f"Этап {last_stage} завершён. Следующий этап начнётся с первого чек-листа после возобновления доступа."
         )
-    if elapsed >= 28:
+    if elapsed >= duration:
         final_day_closed = await session.scalar(select(Checklist.closed_at).where(
-            Checklist.user_id == user_id, Checklist.program_day_index == 28 * stage,
+            Checklist.user_id == user_id, Checklist.program_day_index == end_day,
         ))
         if final_day_closed is not None:
-            return f"Выдано 28 из 28 программных дней этапа {stage}. Последний чек-лист закрыт."
-        return f"Выдано 28 из 28 программных дней этапа {stage}. После закрытия 28-го чек-листа придут итог и опрос."
-    body = f"Выдано {elapsed} из 28 программных дней этапа {stage}. Итог и опрос придут после закрытия 28-го чек-листа."
+            return f"Выдано {duration} из {duration} программных дней этапа {stage}. Последний чек-лист закрыт."
+        return f"Выдано {duration} из {duration} программных дней этапа {stage}. После закрытия {duration}-го чек-листа придут итог и опрос."
+    body = f"Выдано {elapsed} из {duration} программных дней этапа {stage}. Итог и опрос придут после закрытия {duration}-го чек-листа."
     if not status.is_active:
         body += " Прогресс сохранён. Дни без выдачи не засчитываются."
-        if elapsed == 27:
-            body += " После возобновления в ближайший допустимый слот придёт чек-лист 28-го дня."
+        if elapsed == duration - 1:
+            body += f" После возобновления в ближайший допустимый слот придёт чек-лист {duration}-го дня."
     return body
 
 
@@ -110,7 +119,7 @@ async def next_checklist_text(
     if status is None:
         status = await get_access_status(session, user.id, now=now)
     if not status.is_active:
-        return await access_status_text(session, status, profile.timezone, settings)
+        return await access_status_text(session, user.id, status, profile.timezone, settings)
     plan = await next_checklist_plan(session, user.id, now=now)
     if plan is None:
         return ""

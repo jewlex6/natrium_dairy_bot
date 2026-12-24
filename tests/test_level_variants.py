@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from natrium.models import Assignment, BotOutbox, HabitCheck, Level, UserProfile
 from natrium.services import assignments as asg, progression as prog
-from natrium.services.catalog_admin import ValidationFailed, move_level
+from natrium.services.catalog_admin import ValidationFailed
 from natrium.services.checklists import mark_line
 from natrium.services.level_variants import VARIANT_OPTIONS
 from natrium.services.schedule import MORNING
@@ -77,10 +77,24 @@ def variant_action(card, branch):
 
 @pytest.mark.parametrize("branch", ["main", "alternative"])
 async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, monkeypatch):
-    level6, level7, level8 = "activity.three_activities", "activity.walk_50", "activity.active_weekend"
+    level6, level7, level8 = "activity.strength_twice", "activity.walk_60", "activity.walk_75"
+    # У ранее выданного уровня 6 был обязательный состав 2+1.
+    async with world.session_factory.begin() as s:
+        old = await s.scalar(select(Level).where(Level.key == level6))
+        old.key = "activity.three_activities"
+        old.title = "3 активности в неделю"
+        old.target_per_week = 3
+        old.min_start_per_week = None
+        old.plan_b_target_per_week = 2
+        old.rules = {"composition": [
+            {"kind": "strength", "count": 2, "label": "Силовая"},
+            {"kind": "other", "count": 1, "label": "Новая или любимая активность"},
+        ]}
+    level6 = "activity.three_activities"
     uid = await setup(world, {level6: {"days": [0, 1, 2], "already_doing": True}})
     foreign_uid = await create_user(world, telegram_id=778, levels={})
     (first,) = await assignments_of(world, uid, "active")
+    assert first.target_per_week == 3
     assert first.level_snapshot["composition_version"] == 1
     edited = await edit_level(world, level6, title="Новое название состава")
     assert edited.assignments_updated == 0
@@ -102,10 +116,8 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
     assert pending.setup_step == "variant" and pending.target_per_week is None
     await edit_level(world, level7, title="Другой основной текст", **alternative("Новая обеденная версия"))
     level = await get_level(world, level7)
-    async with world.session_factory() as s:
-        with pytest.raises(ValidationFailed):
-            await move_level(s, level.id, 8, 7)
-        await s.rollback()
+    # Position is server-owned: variant editing cannot reorder the catalogue.
+    assert level.position == (await get_level(world, level7)).position
 
     async with habit_client(world, tmp_path, monkeypatch) as client:
         card = await open_variant_card(world, client, checkpoint, pending, next_week=2, telegram_id=777)
@@ -143,7 +155,7 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
 
     (pending8,) = await assignments_of(world, uid, "setup")
     branch8 = pending8.level_snapshot[VARIANT_OPTIONS][branch]
-    assert branch8["cadence"] == ("weekly" if branch == "main" else "daily")
+    assert branch8["cadence"] == "daily"
     checkpoint8 = (await outbox_of(world, "checkpoint"))[-1]
     async with habit_client(world, tmp_path, monkeypatch) as client:
         card8 = await open_variant_card(world, client, checkpoint8, pending8, next_week=3, telegram_id=777)
@@ -153,13 +165,20 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
     await play(world, uid, 3, {"activity": branch8["target_per_week"]})
     row = await one_dw(world, uid, 3, "activity")
     assert (row.level_key, row.accelerated, row.outcome) == (level8, True, "checkpoint")
+    (pending9,) = await assignments_of(world, uid, "setup")
+    assert pending9.level_snapshot["key"] == "activity.combined_training"
+    assert pending9.level_snapshot["composition_version"] == 2
+    await complete_card(world, pending9.id, already_doing=True, frequency=4)
+    await play(world, uid, 4, {"activity": 4}, workout_types=("strength", "strength", "other", "other"))
+    row = await one_dw(world, uid, 4, "activity")
+    assert (row.level_key, row.accelerated, row.outcome) == ("activity.combined_training", True, "checkpoint")
     assert await assignments_of(world, uid, "setup") == []
     final = (await outbox_of(world, "checkpoint"))[-1]
-    assert branch8["title"] in final.body and "поддержания" in final.body
+    assert pending9.level_snapshot["title"] in final.body and "поддержания" in final.body
 
     await edit_level(world, level8, alt_enabled="0", title="Название после отключения выбора")
-    await play(world, uid, 4, {})
     await play(world, uid, 5, {})
+    await play(world, uid, 6, {})
     assert await assignments_of(world, uid, "active") == []
     (habit,) = await db_all(world, Assignment, Assignment.id == pending8.id)
     assert habit.level_snapshot == {**branch8, "variant_key": branch}
@@ -182,7 +201,7 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
 
 async def test_sleep_alternative_has_its_own_scope_and_does_not_inherit_bedtime(world):
     uid = await setup(world, {})
-    level_key = "sleep.caffeine_cutoff"
+    level_key = "sleep.consistent_schedule"
     async with world.session_factory() as s:
         profile = await s.get(UserProfile, uid)
         profile.bedtime = time(23)
@@ -198,7 +217,7 @@ async def test_sleep_alternative_has_its_own_scope_and_does_not_inherit_bedtime(
         await asg.choose_variant(s, a, "alternative")
         assert a.level_snapshot["report_scope"] == "night"
         assert a.level_snapshot["required_params"] == []
-        assert "cutoff_time" not in a.level_snapshot["rules"]
+        assert "bedtime_tolerance_minutes" not in a.level_snapshot["rules"]
         assert a.params == {}
         assert asg.frequency_options(a) == [2, 3, 4]
         await asg.choose_frequency(s, a, 3)

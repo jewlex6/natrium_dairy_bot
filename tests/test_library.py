@@ -71,7 +71,7 @@ async def test_closed_and_current_level_cards_are_private(world, tmp_path, monke
         old = await session.get(Assignment, previous.id)
         old.status = "closed"
         await session.flush()
-        current = await add_assignment(session, uid, "nutrition.shopping", now=world.clock.now())
+        current = await add_assignment(session, uid, "nutrition.meal_prep", now=world.clock.now())
         current_id = current.id
 
     async with habit_client(world, tmp_path, monkeypatch) as client:
@@ -82,7 +82,7 @@ async def test_closed_and_current_level_cards_are_private(world, tmp_path, monke
         assert {f"nutrition:lv:{previous.id}", f"nutrition:lv:{current_id}"} <= targets
         target = f"nutrition:level:{previous.id}"
         previous_card = await open_page(client, owner, "library", target)
-        assert "Овощи" in previous_card["title"]
+        assert "2–3 порции овощей в день" in previous_card["title"]
         assert (await client.get(HABITS, headers=other, params={"page": "library", "target": target})).status_code == 404
 
 

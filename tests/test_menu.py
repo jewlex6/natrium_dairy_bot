@@ -29,7 +29,7 @@ async def test_menu_links_open_habit_screens(world, tmp_path, monkeypatch):
             data = await open_page(client, headers, page)
             assert data["page"] == page and data["cards"]
         home = await open_page(client, headers, "home")
-        assert {action["page"] for action in actions(home)} == pages - {"home"}
+        assert {action["page"] for action in actions(home)} == pages - {"home"} | {"diary"}
 
 
 async def test_menu_text_preserves_legacy_pending_input(world):
@@ -49,6 +49,11 @@ async def test_preparation_in_mini_app_awards_points_once(world, tmp_path, monke
     async with habit_client(world, tmp_path, monkeypatch) as client:
         headers = authorization(777, world.clock.now())
         data = await open_page(client, headers, "tasks")
+        assert all(action["label"] != "Сделано" and "action" not in action for action in actions(data))
+        [about] = [card["view"]["about"] for card in data["cards"] if card.get("view", {}).get("about")]
+        assert about["page"] == "tasks" and about["target"] == f"card:{assignment.id}"
+        assert about in actions(data)
+        data = await open_page(client, headers, about["page"], about["target"])
         [done] = [action for action in actions(data) if action["label"] == "Сделано"]
         data = await submit(client, headers, data, label="Сделано")
         assert "Подготовительный шаг выполнен" == data["notice"]
@@ -71,7 +76,7 @@ async def test_path_and_tasks_link_to_same_checkpoint_assignment(world, tmp_path
         for data in (path, tasks):
             assert any(action.get("target") == f"setup:{pending.id}" for action in actions(data))
         card = await open_page(client, headers, "tasks", f"setup:{pending.id}")
-        assert "Закупка по списку" in str(card)
+        assert "Белок: 2–3 порции в день (порция — с ладонь)" in str(card)
 
 
 async def test_settings_goal_keeps_exact_user_text(world, tmp_path, monkeypatch):

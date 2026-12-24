@@ -57,7 +57,7 @@ async def build_stage_payload(session: AsyncSession, user_id: int, stage: dict[s
         "checkpoints_head": t["stage.image.checkpoints"],
         "checkpoints": [c["title"] for c in stage["checkpoints"]] or [t["stage.image.no_checkpoints"]],
         "stats": [
-            {"label": t["stage.image.points"], "value": str(r.points)},
+            {"label": t["stage.image.points"], "value": str(r.earned_points)},
             {"label": t["stage.image.status"], "value": status},
             {"label": t["stage.image.best_streak"], "value": f"{r.best_streak} {days_word(r.best_streak)}"},
             {"label": t["stage.image.freezes"], "value": str(r.freezes)},

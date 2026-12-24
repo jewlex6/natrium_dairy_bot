@@ -31,7 +31,7 @@ from natrium.db import Base
 STREAK_DAY_STATUSES = ("filled", "frozen", "broken", "empty")
 POINT_REASONS = (
     "daily_done", "weekly_done", "checklist_filled", "perfect_day", "week_goal", "prep_step", "challenge",
-    "checkpoint", "comeback",
+    "checkpoint", "comeback", "freeze_purchase", "demo_adjust",
 )
 PRAISE_SETS = ("done", "not_today", "perfect_day", "week_goal", "raise_frequency", "checkpoint")
 CONTENT_DELIVERY_ROLES = ("why", "how", "deep")
@@ -53,6 +53,7 @@ class UserRewards(Base):
     __tablename__ = "user_rewards"
     __table_args__ = (
         CheckConstraint("points >= 0", name="points_nonneg"),
+        CheckConstraint("spent_points >= 0", name="spent_points_nonneg"),
         CheckConstraint("freezes BETWEEN 0 AND 2", name="freezes_range"),
     )
 
@@ -60,6 +61,12 @@ class UserRewards(Base):
         BigInteger, ForeignKey("telegram_users.id", ondelete="CASCADE"), primary_key=True
     )
     points: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    spent_points: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+    @property
+    def earned_points(self) -> int:
+        return self.points + self.spent_points
+
     streak: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     best_streak: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     freezes: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("1"))

@@ -17,11 +17,12 @@ from aiogram import Bot
 from aiogram.exceptions import (
     TelegramAPIError,
     TelegramBadRequest,
+    TelegramForbiddenError,
     TelegramNetworkError,
     TelegramRetryAfter,
     TelegramServerError,
 )
-from aiogram.types import InlineKeyboardMarkup, InputFile
+from aiogram.types import InlineKeyboardMarkup, InputFile, InputMediaPhoto, ReplyKeyboardMarkup, ReplyParameters
 
 from natrium.runtime_health import record_tick_error
 
@@ -36,6 +37,7 @@ class Outcome:
     message_id: int | None = None
     retry_after: int = 0
     error: str | None = None
+    unreachable: bool = False  # чат с получателем недоступен: бот заблокирован или диалога нет
 
     @property
     def ok(self) -> bool:
@@ -49,17 +51,20 @@ def classify(exc: BaseException) -> Outcome:
         record_tick_error()
         return Outcome("uncertain", error=type(exc).__name__)
     if isinstance(exc, TelegramAPIError):
-        return Outcome("failed", error=type(exc).__name__)
+        unreachable = isinstance(exc, TelegramForbiddenError) or "chat not found" in str(exc).lower()
+        return Outcome("failed", error=type(exc).__name__, unreachable=unreachable)
     record_tick_error()
     return Outcome("uncertain", error="unexpected Telegram error")
 
 
 async def send_text(
-    bot: Bot, chat_id: int, text: str, reply_markup: InlineKeyboardMarkup | None = None, *,
-    effect_id: str | None = None, plain: bool = False,
+    bot: Bot, chat_id: int, text: str, reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | None = None, *,
+    effect_id: str | None = None, plain: bool = False, reply_to: int | None = None,
 ) -> Outcome:
     try:
         options = {"parse_mode": None} if plain else {}
+        if reply_to is not None:
+            options["reply_parameters"] = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True)
         message = await bot.send_message(
             chat_id, text, reply_markup=reply_markup, message_effect_id=effect_id, **options,
         )
@@ -84,6 +89,18 @@ async def send_photo(
         log.warning("send_photo: %s (%s)", outcome.kind, outcome.error)
         return outcome
     return Outcome("ok", message_id=message.message_id)
+
+
+async def send_media_group(bot: Bot, chat_id: int, media: list[InputMediaPhoto]) -> tuple[Outcome, list[int]]:
+    """Альбом из 2–10 фото; вместе с результатом — id всех его сообщений."""
+    try:
+        messages = await bot.send_media_group(chat_id, media)
+    except Exception as exc:  # noqa: BLE001
+        outcome = classify(exc)
+        log.warning("send_media_group: %s (%s)", outcome.kind, outcome.error)
+        return outcome, []
+    ids = [message.message_id for message in messages]
+    return Outcome("ok", message_id=ids[0] if ids else None), ids
 
 
 async def copy_message(

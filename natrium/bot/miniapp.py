@@ -3,9 +3,9 @@
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, WebAppInfo
 
-Page = Literal["home", "tasks", "settings", "stats", "path", "achievements", "library", "onboarding"]
+Page = Literal["home", "tasks", "settings", "stats", "path", "achievements", "library", "onboarding", "diary"]
 
 LABELS: dict[Page, str] = {
     "home": "Открыть Натриум",
@@ -16,6 +16,7 @@ LABELS: dict[Page, str] = {
     "achievements": "🏆 Достижения",
     "library": "📚 Библиотека",
     "onboarding": "Настроить программу",
+    "diary": "🍽 Дневник питания",
 }
 
 
@@ -31,10 +32,12 @@ def page_keyboard(base_url: str, page: Page, *, label: str | None = None) -> Inl
     ]])
 
 
-def with_task_links(markup: InlineKeyboardMarkup | None, base_url: str) -> InlineKeyboardMarkup | None:
+def with_task_links(
+    markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | None, base_url: str,
+) -> InlineKeyboardMarkup | ReplyKeyboardMarkup | None:
     """Переводит кнопки сохранённых карточек прогрессии при отправке из очереди."""
-    if markup is None:
-        return None
+    if not isinstance(markup, InlineKeyboardMarkup):
+        return markup
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text=button.text, web_app=web_app(base_url, "tasks"))

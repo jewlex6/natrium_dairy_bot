@@ -1,7 +1,6 @@
 """Данные итога недели и итога этапа (хранятся в program_weeks.summary, потребитель — сообщение и этап 04).
 
-Только чтение БД: функции выводят всё из direction_weeks, назначений и чек-листов, поэтому дают тот же результат
-при повторном вызове. Структура словаря — публичный контракт для этапа 04 (картинка итогов этапа, очки, серия).
+Функции выводят данные из direction_weeks, назначений, чек-листов и сохранённого выбора челленджа. Структура словаря — публичный контракт для этапа 04 (картинка итогов этапа, очки, серия).
 """
 
 from typing import Any
@@ -15,12 +14,12 @@ from natrium.models import (
     Direction,
     DirectionWeek,
     HabitCheck,
-    MiniChallenge,
     ProgramWeek,
     ProgressOffer,
     UserProfile,
 )
-from natrium.services.progression_rules import challenge_position, stage_of, stage_title
+from natrium.services.progression_rules import stage_of, stage_title, stage_bounds, STAGE_END_WEEKS
+from natrium.services.challenges import challenge_for_week
 from natrium.services.workouts import WorkoutProgress, typed_workouts, workout_counts, workout_terms
 
 async def week_totals(session: AsyncSession, user_id: int, week: int) -> tuple[int, int, Any, Any]:
@@ -47,7 +46,10 @@ async def _change(
         if a.return_of_assignment_id is not None:
             return {"type": "reconsolidated", "title": a.level_snapshot["title"]}
         if nxt is not None:
-            return {"type": "new_level", "title": nxt.level_snapshot["title"], "assignment_id": nxt.id}
+            return {"type": "new_level", "title": nxt.level_snapshot["title"], "assignment_id": nxt.id,
+                    "next_targets": ([nxt.target_per_week] if nxt.target_per_week else
+                                     nxt.level_snapshot.get("target_choices") or [nxt.level_snapshot["target_per_week"]]),
+                    "next_cadence": nxt.level_snapshot["cadence"]}
         if a.closes_at_week is not None:
             return {"type": "maintenance", "closes_at_week": a.closes_at_week}
         return None
@@ -68,7 +70,7 @@ async def _change(
 
 
 async def build_week_summary_data(session: AsyncSession, user_id: int, week: int) -> dict[str, Any]:
-    """Данные итога закрытой недели: направления, дни, привычки к проверке, мини-челлендж следующей недели."""
+    """Данные итога закрытой недели: направления, дни, привычки к проверке, мини-челлендж закрываемой недели."""
     days, completed, first, last = await week_totals(session, user_id, week)
     rows = (await session.execute(
         select(DirectionWeek, Direction, Assignment)
@@ -121,29 +123,27 @@ async def build_week_summary_data(session: AsyncSession, user_id: int, week: int
             .order_by(Assignment.id)
         )).all()
     ]
-    nxt_week = week + 1
-    challenge = await session.scalar(
-        select(MiniChallenge).where(MiniChallenge.position == challenge_position(nxt_week))
-    )
+    challenge = await challenge_for_week(session, user_id, week)
     data: dict[str, Any] = {
         "week": week, "stage": stage_of(week), "days": days, "completed_days": completed,
         "first_report_date": first.isoformat() if first else None,
         "last_report_date": last.isoformat() if last else None,
         "directions": directions, "habit_checks": habits, "pending_setup": pending,
         "challenge": (
-            {"week": nxt_week, "position": challenge.position, "text": challenge.text} if challenge else None
+            {"week": week, "position": challenge.position, "text": challenge.text, "completed": challenge.completed} if challenge else None
         ),
     }
-    if week % 4 == 0:
+    if week in STAGE_END_WEEKS:
         stage_data = await build_stage_summary_data(session, user_id, stage_of(week))
-        if len(stage_data["weeks"]) == 4 and stage_data["days"] == 28:
+        duration = stage_data["last_week"] - stage_data["first_week"] + 1
+        if len(stage_data["weeks"]) == duration and stage_data["days"] == duration * 7:
             data["stage_summary"] = stage_data
     return data
 
 
 async def build_stage_summary_data(session: AsyncSession, user_id: int, stage: int) -> dict[str, Any]:
-    """Итог этапа (4 программные недели): дни, выполнения по направлениям, чек-поинты, уровни, цели человека."""
-    first_week, last_week = stage * 4 - 3, stage * 4
+    """Итог этапа (4 или 2 программные недели): дни, выполнения по направлениям, чек-поинты, уровни, цели человека."""
+    first_week, last_week = stage_bounds(stage)
     weeks = list((await session.scalars(
         select(ProgramWeek.program_week)
         .where(ProgramWeek.user_id == user_id, ProgramWeek.program_week.between(first_week, last_week))

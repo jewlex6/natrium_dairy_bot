@@ -157,7 +157,7 @@ class HistoryPlayer:
 
     async def _fill_card(self, a, at: datetime, opts: dict[str, Any]) -> None:
         session = self.session
-        if a.setup_step == "frequency":
+        while a.setup_step == "frequency":
             options = asg.frequency_options(a)
             weekly_default = len(opts["days"]) if a.level_snapshot["cadence"] == "weekly" and "days" in opts else None
             await asg.choose_frequency(session, a, opts.get("frequency", weekly_default or options[-1]))

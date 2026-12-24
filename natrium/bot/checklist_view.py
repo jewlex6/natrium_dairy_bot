@@ -38,7 +38,10 @@ def render_line(line: LineSnapshot) -> str:
         head += f" · {WORKOUT_LABELS[line.workout_type]}"
     progress = f"\n{line.workout_progress}" if line.workout_progress else ""
     if line.answer is None:
-        return f"{head} · {line.week_done} из {line.week_target} на неделе{progress}"
+        prompt = ""
+        if line.diary_prompt:
+            prompt = "\n" + html.escape(line.diary_prompt) + "\nФото — прямо в чат, текст — /food, дневник — /diary."
+        return f"{head} · {line.week_done} из {line.week_target} на неделе{progress}{prompt}"
     if line.answer == "done":
         if line.week_done >= line.week_target:
             tail = f"{line.week_done} из {line.week_target} · цель недели ✅"
@@ -55,6 +58,9 @@ def checklist_title(snap: ChecklistSnapshot, texts: dict[str, str]) -> str:
 
 def render_checklist_text(snap: ChecklistSnapshot, texts: dict[str, str]) -> str:
     parts = [checklist_title(snap, texts), "\n".join(render_line(line) for line in snap.lines)]
+    if snap.challenge:
+        status = "✅ выполнен" if snap.challenge.completed else "+50 очков"
+        parts.append(f"🎯 Мини-челлендж недели · {status}\n{html.escape(snap.challenge.text)}")
     if snap.closed:
         parts.append(texts["checklist.closed"])
     return "\n\n".join(p for p in parts if p)
@@ -75,6 +81,8 @@ def checklist_keyboard(snap: ChecklistSnapshot) -> InlineKeyboardMarkup | None:
         if line.answer is None
         for row in LINE_BUTTONS[line.kind]
     ]
+    if snap.challenge and not snap.challenge.completed:
+        rows.append([InlineKeyboardButton(text="🎯 Мини-челлендж выполнен · +50", callback_data=f"mc:{snap.program_week}")])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 

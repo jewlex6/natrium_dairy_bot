@@ -65,9 +65,7 @@ class WeekResult:
 
 
 def lower_options(inp: WeekInput, below: int) -> list[int]:
-    """Частоты ниже `below`, которые можно предложить: от min_start (ежедневные) или меньшие варианты цели."""
-    if inp.cadence == "weekly":
-        return sorted(c for c in inp.target_choices if c < below)
+    """Стартовые частоты ниже `below` для обоих ритмов; варианты целей выбираются при настройке."""
     if inp.min_start is None:
         return []
     return list(range(inp.min_start, below))
@@ -134,16 +132,25 @@ def evaluate_week(inp: WeekInput) -> WeekResult:
     return WeekResult(success, low, at_target, streak, low_streak, 0, "success" if success else "fail")
 
 
-def challenge_position(program_week: int, total: int = 16) -> int:
-    """Мини-челлендж привязан к номеру программной недели; после последнего список повторяется."""
-    return (program_week - 1) % total + 1
-
-
 def stage_of(program_week: int) -> int:
-    return (program_week - 1) // 4 + 1
+    return min((program_week - 1) // 4 + 1, 5)
 
 
-STAGE_TITLES = {1: "Фундамент", 2: "Баланс", 3: "Устойчивость", 4: "Свой режим"}
+STAGE_TITLES = {1: "Фундамент", 2: "Баланс", 3: "Устойчивость", 4: "Свой режим", 5: "Продвинутый"}
+
+STAGE_END_WEEKS = (4, 8, 12, 16, 18)
+STAGE_NEXT = {
+    1: "Дальше — «Баланс»: метод тарелки, режим сна и движение.",
+    2: "Дальше — «Устойчивость»: вода, заготовки еды, утренний свет и тренировки.",
+    3: "Дальше — «Свой режим»: пищевой дневник, продвинутые задания сна и активности.",
+    4: "Дальше — «Продвинутый»: нормы питания за день, тренировки и поддержание сна.",
+    5: "Дальше продолжай свой путь по уровням. После завершения направления — еженедельная проверка привычек и мини-челленджи.",
+}
+NUTRITION_80_20 = "Правило 80/20: 80% еды — по закреплённым привычкам, 20% — без чувства вины."
+
+
+def stage_bounds(stage: int) -> tuple[int, int]:
+    return (1 if stage == 1 else STAGE_END_WEEKS[stage - 2] + 1, STAGE_END_WEEKS[stage - 1])
 
 
 def stage_title(stage: int) -> str:

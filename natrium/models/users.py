@@ -34,6 +34,9 @@ class TelegramUser(Base):
     )
     # Демо-метка ученика (этап 05): включает демо-панель в админке, если выключено демо-окружение — ничего не меняет.
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    trainer_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("trainers.id", ondelete="SET NULL"), index=True
+    )
     recovery_id: Mapped[UUID] = mapped_column(Uuid, unique=True, server_default=text("gen_random_uuid()"))
     profile_generation: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
 
@@ -81,6 +84,10 @@ class UserProfile(TimestampMixin, Base):
     diary_sessions_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Отчётная дата первого чек-листа; сохраняется один раз при завершении онбординга.
     program_start_date: Mapped[date | None] = mapped_column(Date)
+    # Досрочная выдача чек-листа («Отправить сейчас»): запрос, который ждёт планировщика, и момент последнего
+    # использования (не чаще раза за локальный день; день считается по текущему поясу).
+    early_checklist_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    early_checklist_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[TelegramUser] = relationship(back_populates="profile", lazy="raise")
 

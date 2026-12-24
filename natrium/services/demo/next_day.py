@@ -13,20 +13,20 @@
 онбординг не завершён), маркер снимается, причина пишется в `demo_states.last_note` (её показывает панель).
 
 Ночное окно (там же): у учеников с is_demo сообщения bot_outbox в `pending` с `not_before > now` получают
-`not_before = now`, чтобы итоги, карточки и награды не ждали 08:00. Других учеников шаг не трогает.
+`not_before = now`, чтобы итоги, карточки и награды не ждали 08:00 (так же уведомления их тренерам). Других учеников шаг не трогает.
 """
 
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.config import Settings
-from natrium.models import BotOutbox, Checklist, DemoState, ProgramWeek, TelegramUser, UserProfile
+from natrium.models import BotOutbox, Checklist, DemoState, TelegramUser, TrainerNotification, UserProfile
 from natrium.services.nutrition.report_delivery import REPORT_KIND
-from natrium.services.checklists import issue_checklist, next_checklist_plan
+from natrium.services.checklists import issue_checklist, next_checklist_plan, weeks_pending
 from natrium.services.demo.constants import NEXT_DAY_STALE_AFTER_MINUTES
 from natrium.services.demo.guard import DemoError, ensure_demo
 from natrium.services.demo.state import get_state, set_state
@@ -68,13 +68,6 @@ class DemoStepReport:
     released: int = 0  # сообщений ночного окна
 
 
-async def _weeks_pending(session: AsyncSession, user_id: int) -> bool:
-    """Есть неделя, чей последний день закрыт, а закрытия недели ещё не было (её закроет шаг `_weeks`)."""
-    return bool(await session.scalar(select(exists().where(
-        Checklist.user_id == user_id, Checklist.week_day == 7, Checklist.closed_at.is_not(None),
-        ~exists().where(ProgramWeek.user_id == user_id, ProgramWeek.program_week == Checklist.program_week)))))
-
-
 async def _process_marker(session: AsyncSession, state: DemoState, now: datetime) -> str:
     """Фаза 2 для одного ученика. Возвращает 'issued' | 'dropped' | 'waiting'."""
     user_id, requested = state.user_id, state.next_day_requested_at
@@ -92,7 +85,7 @@ async def _process_marker(session: AsyncSession, state: DemoState, now: datetime
                             last_note="Новый день уже выдан по обычному расписанию.")
             return "dropped"
         return "waiting"  # открытый день ещё не закрыт тиком
-    if await _weeks_pending(session, user_id):
+    if await weeks_pending(session, user_id):
         return "waiting"
     plan = await next_checklist_plan(session, user_id, now=now)
     if plan is None:
@@ -158,8 +151,14 @@ async def release_demo_outbox(session_factory: async_sessionmaker[AsyncSession],
                     BotOutbox.user_id.in_(select(TelegramUser.id).where(TelegramUser.is_demo.is_(True))),
                 ).values(not_before=now)
             )
+            notices = await s.execute(
+                update(TrainerNotification).where(
+                    TrainerNotification.state == "pending", TrainerNotification.not_before > now,
+                    TrainerNotification.user_id.in_(select(TelegramUser.id).where(TelegramUser.is_demo.is_(True))),
+                ).values(not_before=now)
+            )
             await s.commit()
-            return result.rowcount or 0
+            return (result.rowcount or 0) + (notices.rowcount or 0)
     except Exception:
         record_tick_error()
         log.error("Демо: ночное окно")

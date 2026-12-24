@@ -3,7 +3,6 @@
 from natrium.services.progression_rules import (
     PrevWeek,
     WeekInput,
-    challenge_position,
     evaluate_week,
     stage_of,
     stage_title,
@@ -52,10 +51,10 @@ def test_accelerated_failure_drops_acceleration_and_offers_keep_or_lower():
     assert result.offer.options == ("keep", "f:3", "f:4", "f:5")
 
 
-def test_accelerated_failure_for_weekly_offers_smaller_choices_only():
+def test_accelerated_failure_for_weekly_with_goal_choices_only():
     result = evaluate_week(week(accelerated=True, done=0, per_week=2, target=2, cadence="weekly",
                                 min_start=None, target_choices=(1, 2)))
-    assert result.offer.options == ("keep", "f:1")
+    assert result.offer.options == ("keep",)
     no_choice = evaluate_week(week(accelerated=True, done=0, per_week=1, target=1, cadence="weekly",
                                    min_start=None, target_choices=()))
     assert no_choice.offer.options == ("keep",)
@@ -147,14 +146,13 @@ def test_restore_progress_from_last_week_of_the_assignment():
     assert restored.outcome == "checkpoint" and restored.streak == 2
 
 
-def test_weekly_low_options_use_smaller_choices():
+def test_weekly_low_options_keep_selected_goal_without_minimum():
     first = evaluate_week(week(per_week=2, target=2, done=0, cadence="weekly", min_start=None, target_choices=(1, 2)))
     second = evaluate_week(week(per_week=2, target=2, done=0, cadence="weekly", min_start=None,
                                 target_choices=(1, 2), prev=after(first, per_week=2)))
-    assert second.offer.options == ("f:1", "plan_b", "keep")
+    assert second.offer.options == ("plan_b", "keep")
 
 
 def test_challenge_stage_helpers():
-    assert [challenge_position(w) for w in (1, 2, 16, 17, 32, 33)] == [1, 2, 16, 1, 16, 1]
     assert [stage_of(w) for w in (1, 4, 5, 8, 9, 16, 17)] == [1, 1, 2, 2, 3, 4, 5]
-    assert stage_title(1) == "Фундамент" and stage_title(4) == "Свой режим" and stage_title(5) == "Этап 5"
+    assert stage_title(1) == "Фундамент" and stage_title(4) == "Свой режим" and stage_title(5) == "Продвинутый"

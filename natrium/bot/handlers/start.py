@@ -25,7 +25,7 @@ async def cmd_start(
             reply_markup=kb.habit_menu(),
         )
         return
-    body, markup = await entry_screen("home", session, profile, status, settings)
+    body, markup = await entry_screen("home", session, db_user.id, profile, status, settings)
     await message.answer(body, reply_markup=markup)
 
 

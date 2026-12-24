@@ -20,6 +20,7 @@ from natrium.models import Survey, SurveyAnswer, UserProfile
 from natrium.services.access import format_access_end, get_access_status
 from natrium.services.events import record_event
 from natrium.services.texts import load_texts, render
+from natrium.services.trainers import student_contact
 
 CB_SURVEY = "sv:"
 
@@ -115,7 +116,7 @@ async def done_text(
     """Спасибо, статус доступа, как продлить; при coach=yes — строка про сопровождение с тренером."""
     t = await load_texts(session, [
         "survey.done", "survey.done.active", "survey.done.expired", "survey.done.none", "survey.done.contact",
-        "survey.done.no_contact", "survey.done.coach",
+        "survey.done.no_contact", "survey.done.coach", "trainer.survey_contact",
     ])
     status = await get_access_status(session, user_id, now=now)
     tz = (await session.scalar(select(UserProfile.timezone).where(UserProfile.user_id == user_id))) or settings.default_timezone
@@ -124,11 +125,12 @@ async def done_text(
     if ends_on and escape(ends_on) not in access:
         label = "Доступ открыт до" if status.is_active else "Доступ закончился"
         access += f"\n{label} {escape(ends_on)}."
+    who, is_trainer = await student_contact(session, user_id, settings)
     contact = (
-        render(t["survey.done.contact"], contact=settings.support_contact)
-        if settings.support_contact else t["survey.done.no_contact"]
+        render(t["trainer.survey_contact" if is_trainer else "survey.done.contact"], contact=who)
+        if who else t["survey.done.no_contact"]
     )
-    if not settings.support_contact:
+    if not who:
         contact += "\nСвяжись с администратором через организатора, который пригласил тебя в бот."
     coach = t["survey.done.coach"] if answers.get("coach") == "yes" else ""
     parts = [t["survey.done"], access, contact] + ([coach] if coach else [])

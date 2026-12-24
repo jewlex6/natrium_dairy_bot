@@ -12,7 +12,7 @@ from natrium.services.schedule import EVENING, MORNING
 from tests.factories import create_user, msk, slot_of
 from tests.telegram import text_update, tg_user
 
-SHOP = {"nutrition.shopping": {"days": [5]}}  # суббота
+MEAL_PREP = {"nutrition.meal_prep": {"days": [5]}}  # суббота
 START = date(2026, 11, 30)  # понедельник; утренний слот первого чек-листа — вторник 1 декабря 8:30
 
 
@@ -50,8 +50,8 @@ def _callbacks(msg):
 
 # --- 10.3 недельные строки ----------------------------------------------------------------------
 
-async def test_saturday_shopping_planned_only_on_plan_day(world):
-    uid = await _setup(world, SHOP)
+async def test_saturday_meal_prep_planned_only_on_plan_day(world):
+    uid = await _setup(world, MEAL_PREP)
     kinds = {}
     for i in range(7):  # пн 30 нояб … вс 6 дек (отчётные даты)
         report = START + timedelta(days=i)
@@ -63,22 +63,22 @@ async def test_saturday_shopping_planned_only_on_plan_day(world):
     sat = await world.checklist(uid, date(2026, 12, 5))
     assert sat.scheduled_for == msk(2026, 12, 6, 8, 30)
     sat_line = (await world.lines(sat.id))[0]
-    assert "Закупка по списку" in sat_line.text and "по плану" not in sat_line.text
+    assert "Заготовки еды на 3–7 дней" in sat_line.text and "по плану" not in sat_line.text
     mon = (await world.lines((await world.checklist(uid, START)).id))[0]
     assert mon.text.endswith("— по плану в субботу")
     # у внеплановой строки одна кнопка «Уже сделано», у плановой три
     checklist_msgs = [m for m in world.sends() if m.reply_markup and any(c.startswith("cl:") for c in _callbacks(m))]  # без карточек контента
     first_msg = checklist_msgs[0]
-    assert _callbacks(first_msg) == [f"cl:{mon.id}:e"]
+    assert _callbacks(first_msg) == [f"cl:{mon.id}:e", "mc:1"]
     assert [b.text for b in first_msg.reply_markup.inline_keyboard[0]] == ["🥦 ✅ Уже сделано"]
     last_msg = checklist_msgs[5]  # чек-лист за субботу
-    assert [c.split(":")[2] for c in _callbacks(last_msg)] == ["d", "f", "p"]
+    assert [c.split(":")[2] for c in _callbacks(last_msg) if c.startswith("cl:")] == ["d", "f", "p"]
     rows = last_msg.reply_markup.inline_keyboard
-    assert [[b.text for b in row] for row in rows] == [["🥦 ✅ Сделано", "🥦 ➖ Не получилось"], ["🥦 ↪️ Перенести на завтра"]]
+    assert [[b.text for b in row] for row in rows] == [["🥦 ✅ Сделано", "🥦 ➖ Не получилось"], ["🥦 ↪️ Перенести на завтра"], ["🎯 Мини-челлендж выполнен · +50"]]
 
 
 async def test_early_done_removes_line_until_next_program_week(world):
-    uid = await _setup(world, SHOP)
+    uid = await _setup(world, MEAL_PREP)
     thu = date(2026, 12, 3)
     for i in range(4):
         await _issue(world, START + timedelta(days=i), uid)
@@ -98,7 +98,7 @@ async def test_early_done_removes_line_until_next_program_week(world):
 
 
 async def test_postpone_from_saturday_to_sunday(world):
-    uid = await _setup(world, SHOP)
+    uid = await _setup(world, MEAL_PREP)
     for i in range(6):
         await _issue(world, START + timedelta(days=i), uid)
     sat = date(2026, 12, 5)
@@ -118,7 +118,7 @@ async def test_postpone_from_saturday_to_sunday(world):
 
 async def test_postpone_into_existing_checklist_after_mode_switch(world):
     """Перенос в уже выданный чек-лист R+1: строка становится плановой, сообщение перерисовывается."""
-    fri_plan = {"nutrition.shopping": {"days": [4]}, "activity.walk_20": {}}  # пятница + ежедневная прогулка
+    fri_plan = {"nutrition.meal_prep": {"days": [4]}, "activity.walk_20": {}}  # пятница + ежедневная прогулка
     uid = await _setup(world, fri_plan)
     await world.tick(msk(2026, 12, 5, 8, 30))  # утром в сб приходит чек-лист за пт (R = 4 дек)
     fri = date(2026, 12, 4)
@@ -289,7 +289,7 @@ async def test_repeat_callback_changes_nothing_and_summary_once(world):
     assert len(await _events(world, "checklist_completed")) == 1
     # исходное сообщение редактируется, после ответа у строки нет кнопок
     last_edit = world.rec.sent(EditMessageText)[-1]
-    assert last_edit.message_id == cl.message_id and last_edit.reply_markup is None
+    assert last_edit.message_id == cl.message_id and _callbacks(last_edit) == ["mc:1"]
     assert "1 из 6 ✅" in last_edit.text and "➖ не сегодня" in last_edit.text
 
 
@@ -361,12 +361,12 @@ async def test_message_shape(world):
     msg = world.sends()[0]
     head, *rest = msg.text.split("\n")
     assert head == "<b>Чек-лист за вчера · пн, 30 ноября</b>"
-    assert "🥦 Питание · Овощи в 2 приёма пищи · 0 из 6 на неделе" in msg.text
+    assert "🥦 Питание · Овощи: 2–3 порции в день (порция — с кулак) · 0 из 6 на неделе" in msg.text
     assert "😴 Сон · Сегодня утром: подъём в окне 7:00–9:00 · 0 из 6 на неделе" in msg.text
     assert "🚶 Активность · Прогулка 20 минут" in msg.text
     assert [b.text for row in msg.reply_markup.inline_keyboard for b in row] == [
-        "🥦 ✅ Сделано", "🥦 ➖ Не сегодня", "😴 ✅ Сделано", "😴 ➖ Не сегодня", "🚶 ✅ Сделано", "🚶 ➖ Не сегодня"]
-    assert len(msg.reply_markup.inline_keyboard) == 3
+        "🥦 ✅ Сделано", "🥦 ➖ Не сегодня", "😴 ✅ Сделано", "😴 ➖ Не сегодня", "🚶 ✅ Сделано", "🚶 ➖ Не сегодня", "🎯 Мини-челлендж выполнен · +50"]
+    assert len(msg.reply_markup.inline_keyboard) == 4
     assert msg.chat_id == 777 and cl.message_id is not None
     sleep_line = lines[1]
     assert sleep_line.night_ending_on == date(2026, 12, 1)  # утро, которым кончается ночь
@@ -379,7 +379,7 @@ async def test_reopen_via_command_menu_button_and_none_open(world):
     await world.command("/checklist")
     assert len(world.sends()) == before + 1
     reopened = world.sends()[-1]
-    assert "1 из 6 ✅" in reopened.text and len(reopened.reply_markup.inline_keyboard) == 2
+    assert "1 из 6 ✅" in reopened.text and len(reopened.reply_markup.inline_keyboard) == 3
     new_id = (await world.checklist(uid, START)).message_id
     assert new_id != cl.message_id  # message_id обновился
     # кнопка меню

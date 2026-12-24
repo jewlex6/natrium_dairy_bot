@@ -459,12 +459,21 @@ async def test_0018_preserves_legacy_answers_and_accepts_variant_step(database_u
     now = clock.now()
     try:
         async with session_factory.begin() as session:
+            # Уровень из старого каталога отсутствует при чистом seed новой версии.
+            await session.execute(text("""
+                INSERT INTO levels (key, direction_code, position, tier, title, task_text,
+                    checklist_template, cadence, target_per_week, day_mode, plan_b_text, why_text)
+                SELECT 'activity.three_activities', direction_code, 10, tier, title, task_text,
+                    checklist_template, cadence, 3, day_mode, plan_b_text, why_text
+                FROM levels WHERE key = 'activity.combined_training'
+            """))
             uid = await session.scalar(text("INSERT INTO telegram_users (telegram_id) VALUES (101) RETURNING id"))
             aid = await session.scalar(text("""
                 INSERT INTO assignments (user_id, direction_code, level_id, level_snapshot, setup_step)
                 SELECT :uid, 'activity', id, '{}', 'done' FROM levels WHERE key = :key
                 RETURNING id
             """), {"uid": uid, "key": "activity.three_activities"})
+            assert aid is not None
             cid = await session.scalar(text("""
                 INSERT INTO checklists (
                     user_id, report_date, mode, timezone, scheduled_for, deadline_at,
@@ -555,3 +564,98 @@ async def test_diary_backfill_resumes_after_committed_batch_and_interrupted_batc
             await conn.run_sync(migration.verify)
         await conn.execute(text("UPDATE diary_entry_items SET grams = 37.5 WHERE id = :id"), {"id": first_id})
         await conn.run_sync(migration.verify)
+
+
+async def test_0022_preserves_points_and_blocks_downgrade_after_purchase(database_url, engine):
+    cfg = alembic_config(database_url)
+    await asyncio.to_thread(command.downgrade, cfg, "0021")
+    uid = None
+    try:
+        async with engine.begin() as conn:
+            uid = await conn.scalar(text("INSERT INTO telegram_users (telegram_id) VALUES (33222) RETURNING id"))
+            await conn.execute(text("INSERT INTO user_rewards (user_id, points) VALUES (:uid, 500)"), {"uid": uid})
+            await conn.execute(text(
+                "INSERT INTO points_ledger (user_id, event_key, reason, points, created_at) "
+                "VALUES (:uid, 'test:earned:0022', 'challenge', 500, now())"
+            ), {"uid": uid})
+        await asyncio.to_thread(command.upgrade, cfg, "0022")
+        async with engine.begin() as conn:
+            row = (await conn.execute(text(
+                "SELECT points, spent_points FROM user_rewards WHERE user_id = :uid"
+            ), {"uid": uid})).one()
+            assert tuple(row) == (500, 0)
+            await conn.execute(text(
+                "INSERT INTO points_ledger (user_id, event_key, reason, points, created_at) "
+                "VALUES (:uid, 'test:purchase:0022', 'freeze_purchase', -200, now())"
+            ), {"uid": uid})
+            await conn.execute(text(
+                "UPDATE user_rewards SET points = 300, spent_points = 200, freezes = 2 WHERE user_id = :uid"
+            ), {"uid": uid})
+        with pytest.raises(Exception, match="unused freeze purchase ledger"):
+            await asyncio.to_thread(command.downgrade, cfg, "0021")
+        async with engine.begin() as conn:
+            assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == "0022"
+            assert await conn.scalar(text(
+                "SELECT sum(points) FROM points_ledger WHERE user_id = :uid"
+            ), {"uid": uid}) == 300
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        if uid is not None:
+            async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM telegram_users WHERE id = :uid"), {"uid": uid})
+
+
+async def test_0029_blocks_downgrade_with_demo_adjustments(database_url, engine):
+    cfg = alembic_config(database_url)
+    async with engine.begin() as conn:
+        uid = await conn.scalar(text("INSERT INTO telegram_users (telegram_id) VALUES (33229) RETURNING id"))
+        await conn.execute(text(
+            "INSERT INTO points_ledger (user_id, event_key, reason, points, created_at) "
+            "VALUES (:uid, 'test:demo:0029', 'demo_adjust', 500, now())"
+        ), {"uid": uid})
+    try:
+        with pytest.raises(Exception, match="without demo adjustments"):
+            await asyncio.to_thread(command.downgrade, cfg, "0028")
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM points_ledger WHERE user_id = :uid"), {"uid": uid})
+        await asyncio.to_thread(command.downgrade, cfg, "0028")
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+async def test_0023_preserves_legacy_challenge_text_and_excludes_old_positions(database_url, engine):
+    cfg = alembic_config(database_url)
+    await asyncio.to_thread(command.downgrade, cfg, "0022")
+    uid = None
+    try:
+        async with engine.begin() as conn:
+            uid = await conn.scalar(text("INSERT INTO telegram_users (telegram_id) VALUES (33223) RETURNING id"))
+            await conn.execute(text("""
+                INSERT INTO mini_challenges (key, position, text)
+                VALUES ('legacy-test', 8, 'Старый изменённый текст')
+            """))
+            await conn.execute(text("""
+                INSERT INTO program_weeks (user_id, program_week, stage, first_report_date, last_report_date,
+                    days, completed_days, challenge_position, summary, closed_at)
+                VALUES (:uid, 7, 2, '2026-11-01', '2026-11-07', 7, 7, 8,
+                    :summary, now())
+            """).bindparams(bindparam("summary", type_=JSONB)), {
+                "uid": uid, "summary": {"challenge": {"week": 8, "position": 8, "text": "Уже отправленный текст"}}
+            })
+            await conn.execute(text("""
+                INSERT INTO challenge_completions (user_id, program_week, challenge_position, completed_at)
+                VALUES (:uid, 8, 8, now())
+            """), {"uid": uid})
+        await asyncio.to_thread(command.upgrade, cfg, "0023")
+        async with engine.connect() as conn:
+            row = (await conn.execute(text("""
+                SELECT program_week, challenge_position, text, legacy FROM challenge_selections
+                WHERE user_id = :uid
+            """), {"uid": uid})).one()
+            assert tuple(row) == (8, 8, "Уже отправленный текст", True)
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        if uid is not None:
+            async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM telegram_users WHERE id = :uid"), {"uid": uid})
+                await conn.execute(text("DELETE FROM mini_challenges WHERE key = 'legacy-test'"))

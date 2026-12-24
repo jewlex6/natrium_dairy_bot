@@ -36,7 +36,7 @@ async def add_day(
 
 
 async def test_habit_stats_windows_and_denominators_match_admin_and_mini_app(world, client, tmp_path, monkeypatch):
-    uid = await create_user(world, levels={"activity.active_weekend": {"days": [5]}})
+    uid = await create_user(world, levels={"activity.strength_mini": {"days": [5]}})
     async with world.session_factory() as s:
         assignment = await s.scalar(select(Assignment).where(Assignment.user_id == uid))
         for i in range(33):
@@ -72,17 +72,33 @@ async def test_habit_stats_windows_and_denominators_match_admin_and_mini_app(wor
 
 
 async def test_habit_stats_keep_done_and_weekly_credit_distinct_and_show_snapshots(world, client, tmp_path, monkeypatch):
-    uid = await create_user(world, levels={"activity.three_activities": {"days": [0, 2, 4]}})
+    uid = await create_user(world, levels={"activity.strength_twice": {"days": [0, 2]}})
     now = world.clock.now()
     async with world.session_factory() as s:
         activity = await s.scalar(select(Assignment).where(Assignment.user_id == uid))
-        activity.level_snapshot = {**activity.level_snapshot, "composition_version": 1}
+        # Историческое назначение с условиями старой версии программы.
+        activity.level_snapshot = {
+            **activity.level_snapshot, "key": "activity.three_activities",
+            "title": "3 активности в неделю", "position": 6,
+            "task_text": "3 активности в неделю: 2 силовые + 1 новая или любимая (бассейн, велосипед, танцы, игра)",
+            "checklist_template": "Активность: силовая или новая/любимая",
+            "composition_version": 1, "min_start_per_week": None,
+            "rules": {
+                "composition": [
+                    {"kind": "strength", "count": 2, "label": "Силовая"},
+                    {"kind": "other", "count": 1, "label": "Новая или любимая активность"},
+                ],
+            },
+            "target_per_week": 3, "plan_b_text": "2 активности", "plan_b_target_per_week": 2,
+        }
+        activity.target_per_week = activity.personal_per_week = 3
+        activity.planned_weekdays = [0, 2, 4]
         # Снимок выбранного задания подаётся через тот же контракт, что и выбор варианта.
-        sleep = await s.scalar(select(Level).where(Level.key == "sleep.caffeine_cutoff"))
+        sleep = await s.scalar(select(Level).where(Level.key == "sleep.morning_daylight"))
         s.add(Assignment(
             user_id=uid, direction_code="sleep", level_id=sleep.id, status="active", accelerated=True,
             level_snapshot={
-                "key": sleep.key, "title": "Выбранный вариант <сна>", "variant_key": "synthetic",
+                "key": "sleep.caffeine_cutoff", "title": "Выбранный вариант <сна>", "variant_key": "synthetic",
                 "task_text": "Кофеин за 8 часов до сна", "checklist_template": "Кофеин за 8 часов до сна",
                 "target_per_week": 6, "report_scope": "day", "cadence": "daily",
             },

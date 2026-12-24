@@ -9,12 +9,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import parse_qsl
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -31,14 +32,17 @@ from natrium.models import TelegramUser, UserProfile
 from natrium.runtime_guard import ServiceNotReady, assert_service_ready
 from natrium.runtime_logging import protect_runtime_logs
 from natrium.services.access import get_access_status
+from natrium.services import food_journal
 from natrium.services.assignments import AssignmentError
 from natrium.services.habit_actions import HabitAction, HabitContext, HabitError, Screen, STALE
 from natrium.services.habit_screens import habit_screen
 from natrium.services.users import get_profile, lock_telegram_user
 
 INIT_DATA_MAX_AGE = 3600
-INIT_DATA_FUTURE_SKEW = 30
+# Часы diary могут отставать от Telegram: измеренное расхождение составило 36 секунд.
+INIT_DATA_FUTURE_SKEW = 120
 JSON_BODY_LIMIT = 4096
+PHOTO_LIMIT = 10 * 1024 * 1024
 DIST = Path("/app/diary_dist")
 log = logging.getLogger(__name__)
 
@@ -202,6 +206,28 @@ async def redraw_updated_checklists(request: Request, settings: Settings, checkl
         log.warning("Не удалось обновить сообщения чек-листов после настройки")
 
 
+class _LimitedBuffer(BytesIO):
+    def write(self, data) -> int:
+        if self.tell() + len(data) > PHOTO_LIMIT:
+            raise ValueError("Файл слишком большой")
+        return super().write(data)
+
+
+async def download_photo(settings: Settings, file_id: str) -> bytes:
+    # Ошибки Telegram могут содержать токен и file_id: наружу и в лог уходит только общий текст.
+    try:
+        async with make_bot(settings, timeout=15).context() as bot:
+            file = await bot.get_file(file_id)
+            if not file.file_path or (file.file_size or 0) > PHOTO_LIMIT:
+                raise ValueError("Файл недоступен")
+            buffer = _LimitedBuffer()
+            await bot.download_file(file.file_path, destination=buffer, timeout=15)
+            return buffer.getvalue()
+    except Exception:  # noqa: BLE001
+        log.warning("Не удалось получить фото дневника из Telegram")
+        raise HTTPException(502, "Фото временно недоступно") from None
+
+
 def create_app(dist: Path = DIST) -> FastAPI:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -235,7 +261,9 @@ def create_app(dist: Path = DIST) -> FastAPI:
         if len(page) > 32 or (target is not None and len(target) > 128):
             raise HabitError("Некорректный адрес раздела")
         current = await habit_context(request, ctx, page, target)
-        return await habit_screen(current)
+        screen = await habit_screen(current)
+        await ctx.session.commit()
+        return screen
 
     @app.post("/api/habits", response_model_exclude_none=True)
     async def post_habits(request: Request, ctx: Authorized, background: BackgroundTasks) -> Screen:
@@ -258,6 +286,22 @@ def create_app(dist: Path = DIST) -> FastAPI:
         if current.redraw_ids:
             background.add_task(redraw_updated_checklists, request, ctx.settings, current.redraw_ids)
         return screen
+
+    @app.get("/api/diary/photo/{message_id}/{index}")
+    async def diary_photo(request: Request, ctx: Authorized, message_id: int, index: int) -> Response:
+        await lock_diary_session(ctx)
+        now = await check_locked_diary(request, ctx)
+        if not (await food_journal.get_access(ctx.session, ctx.user_id, now)).is_open:
+            raise HTTPException(403, "Дневник питания пока закрыт")
+        entry = None
+        if 0 < message_id < 2**63 and index >= 0:
+            entry = await food_journal.get_entry(ctx.session, ctx.user_id, message_id)
+        file_id = entry.photo_ids[index] if entry is not None and index < len(entry.photo_ids) else None
+        await ctx.session.rollback()  # соединение с БД не держится, пока отвечает Telegram
+        if file_id is None:
+            raise HTTPException(404, "Фото не найдено")
+        content = await download_photo(ctx.settings, file_id)
+        return Response(content, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def index():

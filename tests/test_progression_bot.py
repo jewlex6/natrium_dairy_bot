@@ -166,10 +166,10 @@ async def test_normal_checkpoint_through_dispatcher_card_new_theme_and_habit_che
     await world.tick(msk(2026, 12, 15, 8, 0))
     s_idx, c_idx = idx(world, "Итоги недели 2"), idx(world, "Чек-поинт")
     assert s_idx < c_idx
-    assert "Овощи" in sent_texts(world)[c_idx] and "Закупка по списку" in sent_texts(world)[c_idx]
+    assert "овощей" in sent_texts(world)[c_idx] and "2–3 порции белка в день" in sent_texts(world)[c_idx]
 
     aid = await checkpoint_assignment(world, uid)
-    settled = await walk_card(world, mini_app, aid, freq=1, days=[0])
+    settled = await walk_card(world, mini_app, aid, freq=6, days=range(6))
     assert settled["notice"] == "Новое задание начнётся с недели 3"
     assert [a.status for a in await assignments_of(world, uid, "scheduled")] == ["scheduled"]
     await assert_single_active(world, uid)
@@ -178,15 +178,15 @@ async def test_normal_checkpoint_through_dispatcher_card_new_theme_and_habit_che
     # неделя 3: первый чек-лист уже с новым заданием, старое — в закреплённых
     await world.tick(slot_of(week_start(3), MORNING, time(8, 30)))
     first = await world.checklist(uid, week_start(3))
-    assert "Закупка по списку" in world.sends()[-1].text and "Овощи" not in world.sends()[-1].text
-    assert [ln.kind for ln in await world.lines(first.id)] == ["weekly_planned"]
+    assert "Белок: 2–3 порции в день" in world.sends()[-1].text and "Овощи" not in world.sends()[-1].text
+    assert [ln.kind for ln in await world.lines(first.id)] == ["daily"]
     veg, shop = await assignments_of(world, uid, "closed", "active")
     assert (veg.status, veg.close_reason, veg.ended_week) == ("closed", "consolidated", 3)
-    await deliver_week(world, uid, 3, {"nutrition": 1})
+    await deliver_week(world, uid, 3, {"nutrition": 6})
     await world.tick(msk(2026, 12, 22, 8, 0))
     # итог недели 3 и проверка привычки в следующем сообщении
     h_idx = idx(world, "Держится ли это сейчас", idx(world, "Итоги недели 3"))
-    assert "Овощи в 2 приёма пищи" in sent_texts(world)[h_idx]
+    assert "2–3 порции овощей в день" in sent_texts(world)[h_idx]
     assert "на прошлой неделе" not in sent_texts(world)[idx(world, "Итоги недели 3")]  # другое задание — без сравнения
     habit_msg, habit_cb = last_with(world, "hc:")
     assert sorted(v.rsplit(":", 1)[1] for v in buttons(habit_msg).values()) == ["n", "s", "y"]
@@ -204,17 +204,17 @@ async def test_accelerated_path_with_already_doing_on_cards_including_weekly_lev
     await world.tick(msk(2026, 12, 8, 8, 0))
     assert (await one_dw(world, uid, 1, "activity")).outcome == "checkpoint"  # одна неделя
     aid = await checkpoint_assignment(world, uid)
-    await walk_card(world, mini_app, aid, ad=True, days=range(6))  # walk_30: «Уже делаю это» → дни
-    await deliver_week(world, uid, 2, {"activity": 6})
+    await walk_card(world, mini_app, aid, ad=True, days=[0])  # strength_mini: «Уже делаю это» → дни
+    await deliver_week(world, uid, 2, {"activity": 1})
     await world.tick(msk(2026, 12, 15, 8, 0))
     row = await one_dw(world, uid, 2, "activity")
-    assert (row.level_key, row.accelerated, row.outcome) == ("activity.walk_30", True, "checkpoint")
-    # следующий уровень — недельный (силовые): карточка стартует с дней, «Уже делаю это» доступна и там
-    aid = await checkpoint_assignment(world, uid)
-    await walk_card(world, mini_app, aid, ad=True, days=[1, 4])
-    await deliver_week(world, uid, 3, {"activity": 2})
-    row = await one_dw(world, uid, 3, "activity")
     assert (row.level_key, row.accelerated, row.outcome) == ("activity.strength_mini", True, "checkpoint")
+    # следующий уровень — ежедневная прогулка
+    aid = await checkpoint_assignment(world, uid)
+    await walk_card(world, mini_app, aid, ad=True, days=range(6))
+    await deliver_week(world, uid, 3, {"activity": 6})
+    row = await one_dw(world, uid, 3, "activity")
+    assert (row.level_key, row.accelerated, row.outcome) == ("activity.walk_30", True, "checkpoint")
     await assert_single_active(world, uid)
 
 
@@ -262,8 +262,8 @@ async def test_habit_checks_two_nos_offer_tips_then_return_defers_current_task(w
     await deliver_week(world, uid, 2, {"nutrition": 6})
     await world.tick(msk(2026, 12, 15, 8, 0))
     aid = await checkpoint_assignment(world, uid)
-    await walk_card(world, mini_app, aid, freq=1, days=[0])
-    await deliver_week(world, uid, 3, {"nutrition": 1})
+    await walk_card(world, mini_app, aid, freq=6, days=range(6))
+    await deliver_week(world, uid, 3, {"nutrition": 6})
     await world.tick(msk(2026, 12, 22, 8, 0))
     msg3, cb = last_with(world, "hc:")
     await world.press(cb.rsplit(":", 1)[0] + ":n", message_id=msg3.id)
@@ -296,9 +296,9 @@ async def test_habit_checks_two_nos_offer_tips_then_return_defers_current_task(w
     (ret,) = await assignments_of(world, uid, "scheduled")
     assert ret.return_of_assignment_id is not None
     await world.tick(slot_of(week_start(5), MORNING, time(8, 30)))
-    assert "Овощи" in world.sends()[-1].text and "Закупка" not in world.sends()[-1].text
+    assert "Овощи" in world.sends()[-1].text and "Белок" not in world.sends()[-1].text
     (deferred,) = await assignments_of(world, uid, "deferred")
-    assert deferred.level_snapshot["key"] == "nutrition.shopping"
+    assert deferred.level_snapshot["key"] == "nutrition.protein"
     assert (await events_of(world, "habit_returned"))
     await assert_single_active(world, uid)
     dump(world, "Сценарий 5. Проверка привычек: два «нет», предложение сразу, советы, возврат")
@@ -311,24 +311,24 @@ def buttons_of(sent) -> list[str]:
 # --- 6. карточка завершена в начатой неделе → новое задание сразу ----------------------------------------------------------
 
 async def test_card_completed_in_started_week_applies_immediately_and_redraws_checklist(world, mini_app):
-    uid = await setup(world, WALK)
+    uid = await setup(world, {"activity.walk_30": {}})
     await deliver_week(world, uid, 1, {"activity": 6})
     await deliver_week(world, uid, 2, {"activity": 6})
     await world.tick(msk(2026, 12, 15, 8, 0))
     await world.tick(msk(2026, 12, 15, 8, 30))  # первый чек-лист недели 3 выдан (со старым заданием)
     day1 = await world.checklist(uid, week_start(3))
-    assert day1.message_id and "Прогулка 20" in world.sends()[-1].text
+    assert day1.message_id and "Прогулка 30" in world.sends()[-1].text
     world.clock.set(msk(2026, 12, 15, 10, 0))  # до дедлайна дня 1
     aid = await checkpoint_assignment(world, uid)
     result = await walk_card(world, mini_app, aid, freq=6, days=range(6))
     assert result["notice"] == "Новое задание уже действует"
     redrawn = edits_of(world, day1.message_id)
-    assert redrawn and "Прогулка 30" in redrawn[-1].text and "Прогулка 20" not in redrawn[-1].text
+    assert redrawn and "Прогулка 45" in redrawn[-1].text and "Прогулка 30" not in redrawn[-1].text
     (line,) = await world.lines(day1.id)
     assert line.assignment_id == aid
-    old = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "activity.walk_20"))[0]
+    old = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "activity.walk_30"))[0]
     assert (old.status, old.close_reason) == ("closed", "replaced")
-    assert (await one_dw(world, uid, 3, "activity")).level_key == "activity.walk_30"
+    assert (await one_dw(world, uid, 3, "activity")).level_key == "activity.walk_45"
     await assert_single_active(world, uid)
 
 
@@ -339,12 +339,12 @@ async def test_mini_challenge_button_marks_once_and_repeat_says_already(world):
     await deliver_week(world, uid, 1, {"activity": 6})
     await world.tick(msk(2026, 12, 8, 8, 0))
     msg, data = last_with(world, "mc:")
-    assert data == "mc:2"
-    await world.press(data, message_id=msg.id)
+    assert data == "mc:1"
+    await world.press(data, message_id=msg.id, markup=msg.reply_markup)
     assert answers(world)[-1] == "Челлендж отмечен! 🎯"
     shown = next(m for m in world.rec.screen() if m.id == msg.id)
-    assert buttons(shown) == {"✅ Челлендж выполнен": "mc:2"}
-    await world.press(data, message_id=msg.id)
+    assert buttons(shown) == {"✅ Челлендж выполнен": "mc:1"}
+    await world.press(data, message_id=msg.id, markup=shown.reply_markup)
     assert answers(world)[-1] == "Уже отмечено."
     await world.press("mc:9", message_id=msg.id)
     assert answers(world)[-1] == "Этот челлендж уже неактуален."
@@ -373,14 +373,14 @@ async def test_pending_card_reopens_from_checklist_button_and_foreign_user_is_ig
     params = {"page": "tasks", "target": target}
     assert (await mini_app.get(HABITS, headers=other, params=params)).status_code == 404
     screen = await open_page(mini_app, owner, "tasks", target)
-    assert "Закупка по списку" in str(screen)
-    [token] = [a["action"] for a in actions(screen) if a["label"] == "2"]
+    assert "2–3 порции белка в день" in str(screen)
+    [token] = [a["action"] for a in actions(screen) if a["label"] == "4"]
     assert (await mini_app.post(HABITS, headers=other, json={"action": token})).status_code == 409
-    await walk_card(world, mini_app, pending.id, freq=2, days=[0, 3])
+    await walk_card(world, mini_app, pending.id, freq=4, days=[0, 1, 2, 3])
     finished = await mini_app.get(HABITS, headers=owner, params=params)
     assert finished.status_code == 200
     [card] = finished.json()["cards"]  # кнопку «Назад» рисует фронтенд, сервер её карточкой не добавляет
-    assert card["title"] == "Закупка по списку"
+    assert card["title"] == "2–3 порции белка в день"
     (assignment,) = await db_all(world, Assignment, Assignment.id == pending.id)
     assert assignment.status in ("active", "scheduled")
     expected = (

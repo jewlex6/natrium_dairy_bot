@@ -267,8 +267,15 @@ async def test_renewal_continues_program_days_without_gap_or_new_onboarding(worl
         assert profile.onboarding_step == "done"
 
 
-async def test_checklist_without_lines_is_not_sent(world):
+async def test_checklist_without_lines_sends_challenge_only_on_first_day(world):
     uid = await _user(world, levels={})
     await world.tick(FIRST_SLOT)
     cl = await _only(world, uid)
-    assert cl.message_id is None and cl.completed_at is not None and not world.sends()
+    assert cl.message_id is not None and cl.completed_at is not None
+    assert await world.lines(cl.id) == []
+    [message] = _checklist_messages(world)
+    assert "Мини-челлендж недели" in message.text and "+50 очков" in message.text
+    await world.tick(msk(2026, 12, 2, 8, 30))
+    second = (await world.checklists(uid))[-1]
+    assert second.message_id is None and second.completed_at is not None
+    assert await world.lines(second.id) == [] and len(_checklist_messages(world)) == 1

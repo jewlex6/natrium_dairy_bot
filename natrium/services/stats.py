@@ -202,7 +202,8 @@ class UserStats:
     streak: int
     best_streak: int
     freezes: int
-    points: int
+    points: int  # заработано всего: от этой суммы зависит статус
+    available_points: int  # за вычетом покупок
     status_key: str
     status_title: str
     next_status_title: str | None
@@ -229,6 +230,7 @@ async def user_stats(session: AsyncSession, user_id: int, now: datetime) -> User
     w7, w28, w30 = (window_from_days(days[:size], size, directions) for size in WINDOWS)
     return UserStats(
         streak=overview.streak, best_streak=overview.best_streak, freezes=overview.freezes, points=overview.points,
+        available_points=overview.available_points,
         status_key=overview.status_key, status_title=overview.status_title,
         next_status_title=overview.next_status_title, next_status_points=overview.next_status_points,
         levels=await direction_paths(session, user_id),

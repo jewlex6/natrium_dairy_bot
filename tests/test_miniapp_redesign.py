@@ -86,9 +86,11 @@ async def test_home_streak_checklist_and_sections(scenes):
     assert checklist["date"].startswith("ПН · 14.12") and checklist["rows"][0]["emoji"]
     [slot] = views_of(home, "next_checklist")
     assert slot["time"] == "08:30" and slot["relative"].startswith("через ")
+    assert [view["type"] for view in views(home)][-2:] == ["next_checklist", "sections"]
+    assert not views_of(home, "freeze_purchase")  # покупка живёт в статистике
     [sections] = views_of(home, "sections")
     assert {link["page"] for link in sections["links"]} == {
-        "tasks", "settings", "stats", "path", "achievements", "library",
+        "tasks", "settings", "stats", "path", "achievements", "library", "diary",
     }
 
 
@@ -105,14 +107,12 @@ async def test_tasks_screen_orders_challenge_heading_and_tasks_with_difficulty(s
     assert new["direction"] == "Питание" and new["primary"]["target"].startswith("setup:") and new["level"] == 2
     assert new["difficulty"] == 1 and "week_total" not in new
     assert by_direction["Питание"]["level"] == 1 and by_direction["Питание"]["about"]
-    sleep, walk = by_direction["Сон"], by_direction["Активность"]
+    sleep = by_direction["Сон"]
     assert sleep["level"] == 1 and sleep["week_total"] == 6 and sleep["goal"] == "6 в неделю"
     assert sleep["about"]["target"].startswith("card:")
-    assert sleep["prep"]["state"] == "available" and sleep["prep"]["points"] == 20 and sleep["prep"]["action"]
-    assert walk["prep"]["state"] == "done" and "action" not in walk["prep"]
+    assert all("prep" not in view for view in views_of(tasks, "task"))
     assert tasks["hero"] == {"type": "title", "title": "Мои задания", "text": "Неделя 3"}
-    # Прежние поля остаются: кнопка «Сделано» доступна и в карточке, и во view.
-    assert any(action["label"] == "Сделано" for action in actions(tasks))
+    assert all(action["label"] != "Сделано" and "action" not in action for action in actions(tasks))
 
 
 async def test_task_card_shows_what_why_prep_and_materials(scenes):
@@ -126,6 +126,9 @@ async def test_task_card_shows_what_why_prep_and_materials(scenes):
     assert what["window"] == {"from": "07:00", "to": "09:00"} and "⏰ Окно 2 ч" in what["chips"]
     [prep] = views_of(card, "prep")
     assert prep["points"] == 20 and prep["done"] is False and prep["action"]["label"] == "Сделано"
+    assert prep["action"]["action"] and prep["action"] in actions(card)
+    [completed_prep] = views_of(scenes["tasks_card_activity"], "prep")
+    assert completed_prep["done"] is True and "action" not in completed_prep
     materials = views_of(card, "material")
     assert materials and any(item["ready"] and item.get("study") and item.get("url") for item in materials)
     assert any(not item["ready"] and "ещё не готов" in item["text"] for item in materials)
@@ -135,6 +138,7 @@ async def test_task_card_shows_what_why_prep_and_materials(scenes):
 async def test_stats_path_and_achievements_views(scenes):
     stats = scenes["stats"]
     [points] = views_of(stats, "points")
+    assert points["freeze"]["type"] == "freeze_purchase" and points["freeze"]["price"] == 200
     assert [step["from"] for step in points["ladder"]] == [0, 500, 1500, 3500, 6000]
     assert points["points"] > 0 and points["calendar"]["page"] == "stats" and points["next_hint"].startswith("До «")
     [plates] = views_of(stats, "plates")
@@ -145,15 +149,15 @@ async def test_stats_path_and_achievements_views(scenes):
     assert {card["title"] for card in stats["cards"]} >= {"Прогресс", "Как считается статистика"}
 
     path = scenes["path"]
-    assert path["hero"]["type"] == "title" and path["progress"]["total"] == 24
+    assert path["hero"]["type"] == "title" and path["progress"]["total"] == 26
     ropes = views_of(path, "rope")
-    assert [rope["total"] for rope in ropes] == [8, 8, 8] and ropes[0]["done"] == 1
+    assert [rope["total"] for rope in ropes] == [9, 8, 9] and ropes[0]["done"] == 1
     assert ropes[0]["open"]["target"] == "nutrition" and not ropes[0]["maintenance"]
 
     direction = scenes["path_nutrition"]
-    assert direction["hero"]["type"] == "direction" and direction["hero"]["total"] == 8
+    assert direction["hero"]["type"] == "direction" and direction["hero"]["total"] == 9
     [ladder] = views_of(direction, "ladder")
-    assert [level["difficulty"] for level in ladder["levels"]] == DIFFICULTIES
+    assert [level["difficulty"] for level in ladder["levels"]] == DIFFICULTIES + [5]
     assert [level["state"] for level in ladder["levels"]][:3] == ["done", "pending", "locked"]
     assert ladder["levels"][2]["note"] == "Откроется позже"
     assert ladder["levels"][1]["action"]["target"].startswith("setup:")
@@ -162,7 +166,7 @@ async def test_stats_path_and_achievements_views(scenes):
 
     achievements = scenes["achievements"]
     medals = views_of(achievements, "medal")
-    assert len(medals) == 18 and any(medal.get("unlocked") for medal in medals)
+    assert len(medals) == 19 and any(medal.get("unlocked") for medal in medals)
     assert [view["text"] for view in views_of(achievements, "heading")][0] == "Открытые"
 
 
@@ -339,7 +343,7 @@ async def test_new_levels_carry_difficulty_in_snapshot_and_fall_back_to_catalog(
     uid = await setup(world, {"nutrition.vegetables": {}})
     async with world.session_factory() as session:
         levels = (await session.scalars(select(Level).order_by(Level.direction_code, Level.position))).all()
-        assert len(levels) == 24
+        assert len(levels) == 26
         assert [level.difficulty for level in levels if level.direction_code == "sleep"] == DIFFICULTIES
         assert level_snapshot(levels[0])["difficulty"] == 1
         assert level_snapshot(next(l for l in levels if l.position == 8))["difficulty"] == 5
@@ -366,7 +370,7 @@ async def test_new_levels_carry_difficulty_in_snapshot_and_fall_back_to_catalog(
 async def test_admin_edits_difficulty_with_validation(world):
     await setup(world, None)
     level = await get_level(world, "nutrition.protein")
-    assert level.difficulty == 2
+    assert level.difficulty == 1
     result = await edit_level(world, "nutrition.protein", difficulty="4")
     assert result.changed and (await get_level(world, "nutrition.protein")).difficulty == 4
     for bad in ("0", "6", "", "abc", "2.5"):
@@ -388,10 +392,9 @@ async def test_seed_texts_say_not_ready_everywhere(world):
         body = record["body"] if isinstance(record, dict) else record[2]
         assert "готовится" not in body and "готовятся" not in body, record
     async with world.session_factory() as session:
-        texts = await load_texts(session, ["content.preparing", "content.deep_preparing", "lib.item_preparing"])
+        texts = await load_texts(session, ["content.preparing", "content.deep_preparing"])
         assert texts["content.preparing"] == "⏳ ещё не готов: {title}"
         assert texts["content.deep_preparing"] == "Материал ещё не готов."
-        assert texts["lib.item_preparing"].endswith("Материал ещё не готов.")
 
 
 async def test_tips_for_unready_materials_say_not_ready(world):
@@ -432,10 +435,10 @@ async def test_0021_backfills_difficulty_and_renames_only_seed_texts(database_ur
             ))).all()
             assert (await conn.execute(text("SELECT body FROM bot_texts WHERE key = 'content.preparing'"))
                     ).scalar_one() == "⏳ готовится: {title}"
-            await conn.execute(text("UPDATE bot_texts SET body = 'Моя правка: готовится' WHERE key = 'lib.empty'"))
+            await conn.execute(text("UPDATE bot_texts SET body = 'Моя правка: готовится' WHERE key = 'content.deep_preparing'"))
             await conn.execute(text(
                 "INSERT INTO levels (key, direction_code, position, tier, title, task_text, checklist_template, cadence, "
-                "target_per_week, day_mode, plan_b_text, why_text) SELECT 'nutrition.extra', direction_code, 9, 'advanced', "
+                "target_per_week, day_mode, plan_b_text, why_text) SELECT 'nutrition.extra', direction_code, 10, 'advanced', "
                 "title, task_text, checklist_template, cadence, target_per_week, day_mode, plan_b_text, why_text "
                 "FROM levels WHERE key = 'nutrition.vegetables'"
             ))
@@ -448,12 +451,11 @@ async def test_0021_backfills_difficulty_and_renames_only_seed_texts(database_ur
             by_direction.setdefault(key.split(".")[0], {})[position] = difficulty
         for positions in by_direction.values():
             assert [positions[i] for i in range(1, 9)] == DIFFICULTIES
-        assert by_direction["nutrition"][9] == 5
-        bodies = dict((await conn.execute(text("SELECT key, body FROM bot_texts WHERE key LIKE 'content.%' "
-                                               "OR key LIKE 'lib.%'"))).all())
+        assert by_direction["nutrition"][9] == by_direction["nutrition"][10] == 5
+        assert by_direction["activity"][9] == 5
+        bodies = dict((await conn.execute(text("SELECT key, body FROM bot_texts WHERE key LIKE 'content.%'"))).all())
         assert bodies["content.preparing"] == "⏳ ещё не готов: {title}"
-        assert bodies["lib.item_preparing"] == "⏳ <b>{title}</b>\n\nМатериал ещё не готов."
-        assert bodies["lib.empty"] == "Моя правка: готовится"  # правка администратора не тронута
+        assert bodies["content.deep_preparing"] == "Моя правка: готовится"  # правка администратора не тронута
         snapshot = (await conn.execute(text(
             "SELECT seed_snapshot ->> 'body' FROM bot_texts WHERE key = 'content.preparing'"))).scalar_one()
         assert snapshot == "⏳ ещё не готов: {title}"

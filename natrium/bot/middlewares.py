@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiogram import BaseMiddleware
+from aiogram.enums import ChatType
 from aiogram.types import TelegramObject, Update, User
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -11,6 +12,7 @@ from natrium.bot import keyboards as kb
 from natrium.bot.handlers.delete_data import is_delete_data_update
 from natrium.clock import Clock
 from natrium.config import Settings
+from natrium.services.trainers import resolve_trainer
 from natrium.services.users import TelegramIdentity, register_user
 
 
@@ -20,10 +22,20 @@ NAVIGATION_BUTTONS = {
 }
 
 
+def is_private_update(event: TelegramObject) -> bool:
+    """Личное сообщение или callback из личного чата (служебные апдейты вроде my_chat_member не считаются)."""
+    if not isinstance(event, Update):
+        return False
+    message = event.message or event.edited_message
+    if message is None and event.callback_query is not None:
+        message = event.callback_query.message
+    return message is not None and message.chat.type == ChatType.PRIVATE
+
+
 class DbSessionMiddleware(BaseMiddleware):
     """Открывает сессию на апдейт, регистрирует отправителя (upsert) и коммитит после хендлера.
 
-    В хендлеры попадают: session, session_factory, db_user, user_created, clock, settings.
+    В хендлеры попадают: session, session_factory, db_user, user_created, trainer (или None), clock, settings.
     """
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession], clock: Clock, settings: Settings) -> None:
@@ -61,6 +73,10 @@ class DbSessionMiddleware(BaseMiddleware):
                 )
                 data["db_user"] = db_user
                 data["user_created"] = created
+                data["trainer"] = (
+                    await resolve_trainer(session, tg_user.id, tg_user.username, now=self.clock.now())
+                    if is_private_update(event) else None
+                )
             result = await handler(event, data)
             await session.commit()
             return result

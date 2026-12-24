@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from natrium.bot.keyboards import habit_menu
 from natrium.models import Assignment, Direction, Level
 from natrium.services import assignments as asg, schedule
 from natrium.services.events import record_event
@@ -15,6 +16,7 @@ from natrium.services.habit_actions import (
 )
 from natrium.services.level_variants import MAIN_VARIANT, VARIANT_OPTIONS
 from natrium.services.path import level_infos, snapshot_difficulty
+from natrium.services.progression_outbox import enqueue_message
 from natrium.services.rewards import get_rewards
 from natrium.services.rewards_rules import POINTS
 from natrium.services.timezone_detect import iana_zones
@@ -50,6 +52,12 @@ def advance(ctx: HabitContext, step: str) -> None:
     clear_prompt(ctx)
     ctx.profile.onboarding_step = step
     ctx.target = None
+
+
+async def onboarding_back(ctx: HabitContext, previous: str, _value: str | None) -> None:
+    if ctx.profile.onboarding_completed_at is not None:
+        raise HabitError(STALE, 409)
+    advance(ctx, previous)
 
 
 async def save_timezone(ctx: HabitContext, value: str | None) -> None:
@@ -239,6 +247,12 @@ async def finish_onboarding(ctx: HabitContext, _value: str | None = None) -> Non
         ctx.session, user_id=p.user_id, kind="onboarding_completed", event_key=f"onboarding_completed:{p.user_id}",
         occurred_at=ctx.now, payload={"program_start_date": p.program_start_date.isoformat()},
     )
+    # Настройка прошла в Mini App: постоянное меню в чате появляется вместе с этим сообщением.
+    await enqueue_message(
+        ctx.session, user_id=p.user_id, kind="menu", ref_key=f"menu:{p.user_id}", not_before=ctx.now,
+        body="Настройка завершена. Кнопки чек-листа, дневника питания и приложения теперь внизу чата.",
+        reply_markup=habit_menu(),
+    )
     ctx.page = "home"
     ctx.notice = "Настройка программы завершена"
 
@@ -291,6 +305,8 @@ async def change_setup(
         await asg.mark_already_doing(ctx.session, a)
     elif operation == "day":
         await asg.toggle_day(ctx.session, a, int(argument))
+    elif operation == "all_days":
+        await asg.toggle_all_days(ctx.session, a)
     elif operation == "confirm":
         await asg.confirm_days(ctx.session, a)
     elif operation == "param":
@@ -342,15 +358,17 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
         return ctx.button(label, *command(operation, argument), **flags)
 
     step = a.setup_step
-    target_per_week = snap["target_per_week"]
+    target_per_week = a.target_per_week
+    details_text = "\n\n".join(filter(None, (
+        snap.get("task_text"), snap.get("why_text"), *asg.setup_hints(snap),
+        "«Уже делаю это» — если это у тебя уже получается, проверим за неделю и пойдём дальше."
+        if step in ("frequency", "days") and not a.already_doing else None,
+    )))
     view = await setup_view(
-        ctx, a, direction, "open", step=step if step in SETUP_STEPS else None, text=snap.get("task_text"),
+        ctx, a, direction, "open", step=step if step in SETUP_STEPS else None,
+        text=details_text,
         target=int(target_per_week) if step == "frequency" and target_per_week else None,
     )
-    details_text = "\n\n".join(filter(None, (
-        snap.get("task_text"), snap.get("why_text"),
-        (snap.get("rules") or {}).get("weekly_hint"), (snap.get("rules") or {}).get("medical_warning"),
-    )))
     details_title = f"{direction.emoji} {snap['title']}"
     goal = Metric(label="Цель в неделю", value=str(a.target_per_week or snap["target_per_week"]))
     if a.setup_step == "variant":
@@ -365,7 +383,8 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
             ))
         return cards
     if step == "frequency":
-        heading_text = "Частота в неделю"
+        heading_text = "Выберите цель уровня" if a.target_per_week is None else "Выберите стартовую частоту в неделю"
+        view.note = heading_text
         controls: dict = {"actions": [
             *(button(str(n), "frequency", n) for n in asg.frequency_options(a)),
             button("Уже делаю это", "already", selected=a.already_doing),
@@ -375,7 +394,9 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
         heading_text = "Дни задания"
         description = f"Выберите ровно {count} дн." if snap["cadence"] == "weekly" else f"Выберите не менее {count} дн."
         actions = [button(day, "day", i, selected=i in (a.planned_weekdays or [])) for i, day in enumerate(DAYS)]
-        if (snap["cadence"] == "weekly" or "variant_key" in snap) and not a.already_doing:
+        if asg.can_select_all_days(a):
+            actions.append(button("Все дни", "all_days", selected=len(a.planned_weekdays or []) == 7))
+        if not a.already_doing:
             actions.append(button("Уже делаю это", "already"))
         if asg.days_error(a) is None:
             actions.append(button("Подтвердить дни", "confirm", primary=True))
@@ -538,6 +559,10 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
     else:
         raise HabitError("Шаг настройки временно недоступен", 409)
     title, hero_text = hero
+    back = None
+    if step in PROFILE_STEPS[1:]:
+        previous = PROFILE_STEPS[PROFILE_STEPS.index(step) - 1]
+        back = ctx.button("Назад", f"back:{step}", partial(onboarding_back, ctx, previous))
     return Screen(
         page="onboarding", title="Настройка программы",
         subtitle=(
@@ -546,7 +571,7 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
         ),
         progress=Progress(current=current, total=total),
         hero=HeroOnboarding(
-            step=min(current + 1, total + 1), steps=total + 1, label=label, title=title, text=hero_text,
+            step=min(current + 1, total + 1), steps=total + 1, label=label, title=title, text=hero_text, back=back,
         ),
         cards=cards,
     )

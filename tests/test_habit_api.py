@@ -9,6 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
+from natrium import diary_api
 from natrium.diary_api import create_app
 from natrium.models import Assignment, Level, UserEvent, UserProfile
 from natrium.services import assignments, schedule
@@ -93,6 +94,29 @@ async def test_habits_access_session_and_retired_http_routes(habit_client, world
     assert (await habit_client.get(PATH, headers=authorization(777, clock.now() - timedelta(hours=2)))).status_code == 401
 
 
+@pytest.mark.parametrize(("skew_after_lock", "status"), [(36, 200), (120, 200), (121, 401)])
+async def test_post_rechecks_future_auth_date_under_lock(
+    habit_client, world, clock, monkeypatch, skew_after_lock, status,
+):
+    await create_user(world, onboarded=False, levels={})
+    initial_skew = min(skew_after_lock, 120)
+    headers = authorization(777, clock.now() + timedelta(seconds=initial_skew))
+    screen = await screen_get(habit_client, headers)
+    control = field(screen, "timezone")
+    lock_diary_session = diary_api.lock_diary_session
+
+    async def lock_and_adjust_clock(ctx):
+        profile = await lock_diary_session(ctx)
+        clock.advance(seconds=initial_skew - skew_after_lock)
+        return profile
+
+    monkeypatch.setattr(diary_api, "lock_diary_session", lock_and_adjust_clock)
+    response = await habit_client.post(
+        PATH, headers=headers, json={"action": control["action"], "value": "Pacific/Honolulu"},
+    )
+    assert response.status_code == status, response.text
+
+
 async def test_complete_onboarding_from_new_profile(habit_client, world, clock, session_factory):
     uid = await create_user(world, onboarded=False, levels={})
     headers = authorization(777, clock.now())
@@ -155,6 +179,64 @@ async def test_complete_onboarding_from_new_profile(habit_client, world, clock, 
         assert (await session.scalar(select(func.count()).where(
             UserEvent.user_id == uid, UserEvent.kind == "prep_step_done",
         ))) == answered_preparations
+
+
+async def test_onboarding_back_returns_to_previous_step_keeping_saved_values(
+    habit_client, world, clock, session_factory,
+):
+    uid = await create_user(world, onboarded=False, levels={})
+    headers = authorization(777, clock.now())
+    screen = await screen_get(habit_client, headers)
+    assert "back" not in screen["hero"]
+    screen = await screen_post(habit_client, headers, field(screen, "timezone"), value="Pacific/Honolulu")
+    assert screen["hero"]["label"] == "Утро или вечер"
+    first_back = screen["hero"]["back"]
+    assert first_back["label"] == "Назад"
+    screen = await screen_post(habit_client, headers, action_named(screen, "Вечером за сегодня"))
+    assert screen["hero"]["label"] == "Время чек-листа"
+    stale = first_back
+    back = screen["hero"]["back"]
+    screen = await screen_post(habit_client, headers, back)
+    assert screen["hero"]["label"] == "Утро или вечер"
+    assert screen["cards"][0]["view"]["value"] == "evening"
+    async with session_factory() as session:
+        profile = await session.get(UserProfile, uid)
+        assert profile.checklist_mode == schedule.EVENING
+        assert profile.timezone == "Pacific/Honolulu"
+    screen = await screen_post(habit_client, headers, action_named(screen, "Утром за вчера"))
+    time_view = screen["cards"][0]["view"]
+    assert (time_view["from"], time_view["to"], time_view["value"]) == ("03:00", "13:59", "08:30")
+    stale_back = screen["hero"]["back"]
+    screen = await screen_post(habit_client, headers, field(screen, "time"), value="08:30")
+    assert screen["hero"]["label"] == "Цель на год"
+    assert screen["hero"]["back"]["label"] == "Назад"
+    async with session_factory() as session:
+        profile = await session.get(UserProfile, uid)
+        assert profile.checklist_mode == schedule.MORNING
+        assert profile.checklist_time == time(8, 30)
+    for old in (stale_back, stale):
+        response = await habit_client.post(PATH, headers=headers, json={"action": old["action"]})
+        assert response.status_code == 409, response.text
+    screen = await screen_post(habit_client, headers, screen["hero"]["back"])
+    assert screen["hero"]["label"] == "Время чек-листа"
+    assert screen["cards"][0]["view"]["value"] == "08:30"
+    async with session_factory() as session:
+        profile = await session.get(UserProfile, uid)
+        assert profile.checklist_time == time(8, 30)
+        assert profile.onboarding_step == "time"
+
+
+async def test_onboarding_hero_back_only_on_steps_with_previous_profile_step(
+    habit_client, world, clock, session_factory,
+):
+    uid = await create_user(world, onboarded=False, levels={})
+    headers = authorization(777, clock.now())
+    for step, has_back in (("timezone", False), ("mode", True), ("time", True), ("goal_long", True),
+                           ("goal_short", True), ("tasks", False)):
+        async with session_factory.begin() as session:
+            (await session.get(UserProfile, uid)).onboarding_step = step
+        hero = (await screen_get(habit_client, headers))["hero"]
+        assert ("back" in hero) is has_back, step
 
 
 async def test_existing_onboarding_day_choice_cannot_be_replayed_or_used_by_other_user(
@@ -234,7 +316,7 @@ async def test_tasks_configures_pending_level_through_existing_progression(
 ):
     uid = await create_user(world)
     async with session_factory.begin() as session:
-        level = await session.scalar(select(Level).where(Level.key == "nutrition.shopping"))
+        level = await session.scalar(select(Level).where(Level.key == "nutrition.meal_prep"))
         a = await assignments.create_next_assignment(session, uid, level)
         assignment_id = a.id
     headers = authorization(777, clock.now())
@@ -256,3 +338,63 @@ async def test_tasks_configures_pending_level_through_existing_progression(
         assert next_level.starts_program_week == 1
         active = await assignments.active_assignments(session, uid)
         assert next(a for a in active if a.direction_code == "nutrition").level_snapshot["key"] == "nutrition.vegetables"
+
+
+async def test_all_days_setup_action_is_atomic_and_versioned(habit_client, world, clock, session_factory):
+    uid = await create_user(world, onboarded=False, levels={})
+    await create_user(world, telegram_id=778, onboarded=False, levels={})
+    async with session_factory.begin() as session:
+        profile = await session.get(UserProfile, uid)
+        profile.onboarding_step = "tasks"
+        level = await session.scalar(select(Level).where(Level.key == "nutrition.vegetables"))
+        draft = await assignments.create_setup_assignment(session, uid, level)
+        await assignments.choose_frequency(session, draft, 4)
+        draft_id = draft.id
+    headers = authorization(777, clock.now())
+    screen = await screen_get(habit_client, headers, page="library")
+    button = action_named(screen, "Все дни")
+    assert button["selected"] is False
+    body = {"action": button["action"]}
+    forged = await habit_client.post(PATH, headers=authorization(778, clock.now()), json=body)
+    assert forged.status_code == 409
+    first, second = await asyncio.gather(
+        habit_client.post(PATH, headers=headers, json=body),
+        habit_client.post(PATH, headers=headers, json=body),
+    )
+    assert sorted([first.status_code, second.status_code]) == [200, 409]
+    fresh = first.json() if first.status_code == 200 else second.json()
+    assert action_named(fresh, "Все дни")["selected"] is True
+    assert all(action_named(fresh, day)["selected"] for day in ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"))
+    async with session_factory() as session:
+        draft = await session.get(Assignment, draft_id)
+        assert draft.planned_weekdays == list(range(7))
+        assert draft.personal_per_week == 4 and draft.setup_step == "days"
+    fresh = await screen_post(habit_client, headers, action_named(fresh, "Все дни"))
+    assert action_named(fresh, "Все дни")["selected"] is False
+    assert not any(action_named(fresh, day)["selected"] for day in ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"))
+    async with session_factory() as session:
+        assert (await session.get(Assignment, draft_id)).planned_weekdays == []
+    fresh = await screen_post(habit_client, headers, action_named(fresh, "Все дни"))
+    assert action_named(fresh, "Все дни")["selected"] is True
+    fresh = await screen_post(habit_client, headers, action_named(fresh, "Вс"))
+    assert action_named(fresh, "Все дни")["selected"] is False
+    assert action_named(fresh, "Вс")["selected"] is False
+    await screen_post(habit_client, headers, action_named(fresh, "Подтвердить дни"))
+    async with session_factory() as session:
+        draft = await session.get(Assignment, draft_id)
+        assert draft.planned_weekdays == list(range(6))
+        assert draft.personal_per_week == 4
+
+
+async def test_all_days_hidden_for_weekly_exact_count(habit_client, world, clock, session_factory):
+    uid = await create_user(world, levels={})
+    async with session_factory.begin() as session:
+        level = await session.scalar(select(Level).where(Level.key == "activity.strength_mini"))
+        draft = await assignments.create_setup_assignment(session, uid, level)
+        assert draft.setup_step == "days" and draft.target_per_week == 1
+        draft_id = draft.id
+    screen = await screen_get(
+        habit_client, authorization(777, clock.now()), page="tasks", target=f"setup:{draft_id}",
+    )
+    assert not any(action["label"] == "Все дни" for action in actions(screen))
+    assert action_named(screen, "Пн")["selected"] is False

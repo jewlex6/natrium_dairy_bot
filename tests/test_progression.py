@@ -96,29 +96,29 @@ WALK = {"activity.walk_20": {}}
 # --- обычный чек-поинт, карточка, расписание ---------------------------------------------------------------------
 
 async def test_normal_checkpoint_after_two_weeks_then_card_schedule_and_new_line_from_next_week(world):
-    uid = await setup(world, WALK)
+    uid = await setup(world, {"activity.walk_30": {}})
     await play(world, uid, 1, {"activity": 6})
     (w1,) = await db_all(world, ProgramWeek, ProgramWeek.program_week == 1)
-    assert (w1.days, w1.completed_days, w1.stage, w1.challenge_position) == (7, 6, 1, 2)
+    assert (w1.days, w1.completed_days, w1.stage, w1.challenge_position) == (7, 6, 1, 8)
     assert (await one_dw(world, uid, 1, "activity")).outcome == "success"
     assert await assignments_of(world, uid, "setup", "scheduled") == []
     await play(world, uid, 2, {"activity": 6})
     row = await one_dw(world, uid, 2, "activity")
     assert (row.done, row.success, row.streak, row.outcome) == (6, True, 2, "checkpoint")
 
-    (walk20,) = await assignments_of(world, uid, "active")
-    assert walk20.checkpoint_week == 2
+    (walk30,) = await assignments_of(world, uid, "active")
+    assert walk30.checkpoint_week == 2
     (setup_a,) = await assignments_of(world, uid, "setup")
-    assert setup_a.level_snapshot["key"] == "activity.walk_30" and setup_a.setup_step == "frequency"
+    assert setup_a.level_snapshot["key"] == "activity.walk_45" and setup_a.setup_step == "frequency"
     (event,) = await events_of(world, "checkpoint_reached")
-    assert event.payload["level_key"] == "activity.walk_20" and event.payload["week"] == 2
+    assert event.payload["level_key"] == "activity.walk_30" and event.payload["week"] == 2
     # сообщения: итог недели идёт раньше чек-поинта, у чек-поинта кнопка настройки карточки
     sent = await outbox_of(world)
     kinds = [m.kind for m in sent if m.ref_key.endswith(":2") or m.kind == "checkpoint"]
     assert kinds.index("week_summary") < kinds.index("checkpoint")
     checkpoint = next(m for m in sent if m.kind == "checkpoint")
     assert callbacks_of_json(checkpoint.reply_markup) == [f"pc:{setup_a.id}"]
-    assert "Прогулка 30 минут" in checkpoint.body and "Прогулка 20 минут" in checkpoint.body
+    assert "Прогулка 45 минут" in checkpoint.body and "Прогулка 30 минут" in checkpoint.body
 
     # карточка завершена между закрытием недели 2 и первым чек-листом недели 3 → новый уровень с недели 3
     world.clock.set(msk(2026, 12, 15, 10, 0))
@@ -128,15 +128,15 @@ async def test_normal_checkpoint_after_two_weeks_then_card_schedule_and_new_line
     assert (await events_of(world, "level_scheduled"))[0].payload["from_week"] == 3
     await assert_single_active(world, uid)
     (still,) = await assignments_of(world, uid, "active")
-    assert still.id == walk20.id  # до начала недели 3 в чек-листе прежнее задание
+    assert still.id == walk30.id  # до начала недели 3 в чек-листе прежнее задание
 
     issued = await play(world, uid, 3, {"activity": 6})
     lines = await world.lines(issued[0].id)
-    assert "Прогулка 30 минут" in lines[0].text
-    old = await db_all(world, Assignment, Assignment.id == walk20.id)
+    assert "Прогулка 45 минут" in lines[0].text
+    old = await db_all(world, Assignment, Assignment.id == walk30.id)
     assert (old[0].status, old[0].close_reason, old[0].ended_week) == ("closed", "replaced", 3)
     assert (await assignments_of(world, uid, "active"))[0].id == setup_a.id
-    assert (await one_dw(world, uid, 3, "activity")).level_key == "activity.walk_30"
+    assert (await one_dw(world, uid, 3, "activity")).level_key == "activity.walk_45"
     assert await db_all(world, HabitCheck) == []  # замена — не закреплённая привычка
     await assert_single_active(world, uid)
 
@@ -172,10 +172,10 @@ async def test_old_task_stays_as_holding_until_card_completed(world):
     # в итоге недели 3 — напоминание о карточке
     data = (await db_all(world, ProgramWeek, ProgramWeek.program_week == 3))[0].summary
     assert data["directions"][0]["change"]["type"] == "setup_pending"
-    assert [p["title"] for p in data["pending_setup"]] == ["Прогулка 30 минут"]
+    assert [p["title"] for p in data["pending_setup"]] == ["Силовая мини-тренировка"]
     async with world.session_factory() as s:
         pending = await prog.pending_setup_assignments(s, uid)
-    assert [a.level_snapshot["key"] for a in pending] == ["activity.walk_30"]
+    assert [a.level_snapshot["key"] for a in pending] == ["activity.strength_mini"]
 
 
 # --- ускоренный чек-поинт ------------------------------------------------------------------------------------------
@@ -188,12 +188,12 @@ async def test_accelerated_checkpoint_after_one_week(world):
     row = await one_dw(world, uid, 1, "activity")
     assert row.outcome == "checkpoint" and row.accelerated
     (setup_a,) = await assignments_of(world, uid, "setup")
-    assert setup_a.level_snapshot["key"] == "activity.walk_30"
+    assert setup_a.level_snapshot["key"] == "activity.strength_mini"
     # ускорение нового уровня: карточка «Уже делаю это» → один успешный неделя → чек-поинт
     await complete_card(world, setup_a.id, already_doing=True)
-    await play(world, uid, 2, {"activity": 6})
+    await play(world, uid, 2, {"activity": 1})
     assert (await one_dw(world, uid, 2, "activity")).outcome == "checkpoint"
-    assert (await one_dw(world, uid, 2, "activity")).level_key == "activity.walk_30"
+    assert (await one_dw(world, uid, 2, "activity")).level_key == "activity.strength_mini"
 
 
 async def test_failed_accelerated_week_drops_acceleration_and_offers_keep_or_lower(world):
@@ -289,7 +289,7 @@ async def test_plan_b_text_separate_success_and_return_offer(world):
     await answer(world, uid, offer.id, "plan_b")
     issued = await play(world, uid, 3, {"activity": 6, "nutrition": 6})
     text = next(line.text for line in await world.lines(issued[0].id) if line.direction_code == "activity")
-    assert text == "Прогулка 20 минут · План Б: 10 минут"
+    assert text == "Прогулка 20 минут или 2 000 шагов · План Б: 10 минут или 1 000 шагов"
     row = await one_dw(world, uid, 3, "activity")
     assert (row.plan_b, row.outcome, row.plan_b_streak, row.streak, row.success) == (True, "plan_b", 1, 0, True)
     await play(world, uid, 4, {"activity": 6, "nutrition": 6})
@@ -302,7 +302,7 @@ async def test_plan_b_text_separate_success_and_return_offer(world):
     assert [e.kind for e in await events_of(world) if e.kind.startswith("plan_b")] == ["plan_b_started", "plan_b_finished"]
     issued = await play(world, uid, 5, {"activity": 6, "nutrition": 6})
     text = next(line.text for line in await world.lines(issued[0].id) if line.direction_code == "activity")
-    assert text == "Прогулка 20 минут"
+    assert text == "Прогулка 20 минут или 2 000 шагов"
     row = await one_dw(world, uid, 5, "activity")
     assert (row.plan_b, row.outcome, row.streak) == (False, "success", 1)  # серия основного задания с нуля
 
@@ -310,7 +310,7 @@ async def test_plan_b_text_separate_success_and_return_offer(world):
 async def test_plan_b_week_target_for_weekly_level_and_texts(world):
     from natrium.services import assignments as asg
 
-    uid = await setup(world, {"activity.strength_mini": {"days": [1, 4]}})
+    uid = await setup(world, {"activity.strength_twice": {"days": [1, 4]}})
     (a,) = await assignments_of(world, uid, "active")
     assert asg.week_target(a) == 2
     a.plan_b = True
@@ -326,10 +326,10 @@ async def test_new_topic_consolidates_old_task_and_asks_about_habit_weekly(world
     await play(world, uid, 1, {"nutrition": 6})
     await play(world, uid, 2, {"nutrition": 6})
     (setup_a,) = await assignments_of(world, uid, "setup")
-    assert setup_a.level_snapshot["key"] == "nutrition.shopping"
+    assert setup_a.level_snapshot["key"] == "nutrition.protein"
     world.clock.set(msk(2026, 12, 15, 10, 0))
-    await complete_card(world, setup_a.id, frequency=1, days=[5])
-    await play(world, uid, 3, {"nutrition": 1})
+    await complete_card(world, setup_a.id, frequency=6)
+    await play(world, uid, 3, {"nutrition": 6})
     vegetables = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "nutrition.vegetables"))[0]
     assert (vegetables.status, vegetables.close_reason, vegetables.ended_week) == ("closed", "consolidated", 3)
     (check,) = await db_all(world, HabitCheck)
@@ -337,7 +337,7 @@ async def test_new_topic_consolidates_old_task_and_asks_about_habit_weekly(world
     msg = (await outbox_of(world, "habit_checks"))[0]
     assert msg.ref_key == f"habit_checks:{uid}:3"
     assert callbacks_of_json(msg.reply_markup) == [f"hc:{check.id}:y", f"hc:{check.id}:s", f"hc:{check.id}:n"]
-    assert "Овощи в 2 приёма" in msg.body
+    assert "2–3 порции овощей" in msg.body
     summary = next(m for m in await outbox_of(world, "week_summary") if m.ref_key.endswith(":3"))
     assert summary.id < msg.id
     async with world.session_factory() as s:
@@ -347,37 +347,37 @@ async def test_new_topic_consolidates_old_task_and_asks_about_habit_weekly(world
     assert res.status == "ok" and "держится" in res.text and res.reply_markup is None
     assert again.status == "already"
     # на следующей неделе привычка проверяется снова
-    await play(world, uid, 4, {"nutrition": 1})
+    await play(world, uid, 4, {"nutrition": 6})
     assert [c.program_week for c in await db_all(world, HabitCheck)] == [3, 4]
 
 
 async def test_superseded_habit_stops_being_checked(world):
-    uid = await setup(world, {"sleep.no_screens_30": {"params": {"bedtime": time(23, 0)}}})
+    uid = await setup(world, {"sleep.wake_window_2h": {}})
     now = world.clock.now()
-    async with world.session_factory() as s:  # закреплённая привычка той же темы, что и «вечерний ритуал»
+    async with world.session_factory() as s:  # закреплённая привычка той же темы, что и новое окно подъёма
         from tests.factories import add_assignment
 
         h = (await s.scalars(select(Assignment))).one()
         h.status, h.close_reason, h.ended_week, h.closed_at = "closed", "consolidated", 2, now
         await s.flush()
-        await add_assignment(s, uid, "sleep.wake_window_1h", now=now)
+        await add_assignment(s, uid, "sleep.duration_7h", now=now)
         await s.commit()
     async with world.session_factory() as s:
         from natrium.models import Level
         from natrium.services import assignments as asg
 
-        level = await s.scalar(select(Level).where(Level.key == "sleep.evening_ritual"))
+        level = await s.scalar(select(Level).where(Level.key == "sleep.wake_window_1h"))
         card = await asg.create_next_assignment(s, uid, level)
         await s.commit()
         card_id = card.id
     await complete_card(world, card_id)
     await play(world, uid, 1, {"sleep": 6})
-    habit = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "sleep.no_screens_30"))[0]
+    habit = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "sleep.wake_window_2h"))[0]
     assert habit.close_reason == "superseded"
     checks = await db_all(world, HabitCheck)
     assert [c.assignment_id for c in checks] == [(await assignments_of(world, uid, "closed", direction="sleep"))[1].id]
-    assert all(c.assignment_id != habit.id for c in checks)  # проверяется только wake_window_1h
-    replaced = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "sleep.wake_window_1h"))[0]
+    assert all(c.assignment_id != habit.id for c in checks)  # проверяется только длительность сна
+    replaced = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "sleep.duration_7h"))[0]
     assert (replaced.status, replaced.close_reason) == ("closed", "consolidated")  # другая тема: закреплено
     await assert_single_active(world, uid)
 
@@ -390,11 +390,11 @@ async def test_return_habit_defers_current_task_keeps_progress_and_restores_afte
     await play(world, uid, 2, {"nutrition": 6})
     (card,) = await assignments_of(world, uid, "setup")
     world.clock.set(msk(2026, 12, 15, 10, 0))
-    await complete_card(world, card.id, frequency=1, days=[5])
-    await play(world, uid, 3, {"nutrition": 0})  # закупка: неуспех
-    await play(world, uid, 4, {"nutrition": 1})  # закупка: успех, серия 1 (чек-поинт нужен 2)
-    shopping = (await assignments_of(world, uid, "active"))[0]
-    assert shopping.level_snapshot["key"] == "nutrition.shopping"
+    await complete_card(world, card.id, frequency=6)
+    await play(world, uid, 3, {"nutrition": 0})  # белок: неуспех
+    await play(world, uid, 4, {"nutrition": 6})  # белок: успех, серия 1 (чек-поинт нужен 2)
+    protein = (await assignments_of(world, uid, "active"))[0]
+    assert protein.level_snapshot["key"] == "nutrition.protein"
     assert (await one_dw(world, uid, 4, "nutrition")).streak == 1
     checks = await db_all(world, HabitCheck, order=HabitCheck.id)
     assert [c.program_week for c in checks] == [3, 4]
@@ -424,7 +424,7 @@ async def test_return_habit_defers_current_task_keeps_progress_and_restores_afte
 
     await play(world, uid, 5, {"nutrition": 6})
     deferred = await assignments_of(world, uid, "deferred")
-    assert [a.id for a in deferred] == [shopping.id] and deferred[0].resume_week is None
+    assert [a.id for a in deferred] == [protein.id] and deferred[0].resume_week is None
     assert (await assignments_of(world, uid, "active"))[0].id == copy.id
     assert (await one_dw(world, uid, 5, "nutrition")).is_return
     await assert_single_active(world, uid)
@@ -436,15 +436,15 @@ async def test_return_habit_defers_current_task_keeps_progress_and_restores_afte
     assert len(await outbox_of(world, "checkpoint")) == 1  # у копии-возврата нет следующего уровня
     assert await assignments_of(world, uid, "setup") == []
 
-    issued = await play(world, uid, 7, {"nutrition": 1})
-    restored = (await db_all(world, Assignment, Assignment.id == shopping.id))[0]
+    issued = await play(world, uid, 7, {"nutrition": 6})
+    restored = (await db_all(world, Assignment, Assignment.id == protein.id))[0]
     assert restored.status == "active" and restored.resume_week is None
     closed_copy = (await db_all(world, Assignment, Assignment.id == copy.id))[0]
     assert (closed_copy.status, closed_copy.close_reason, closed_copy.ended_week) == ("closed", "reconsolidated", 7)
     row = await one_dw(world, uid, 7, "nutrition")
-    assert row.assignment_id == shopping.id and row.level_key == "nutrition.shopping"
+    assert row.assignment_id == protein.id and row.level_key == "nutrition.protein"
     assert (row.streak, row.outcome) == (2, "checkpoint")  # прогресс (серия 1 до возврата) сохранён
-    assert "Закупка" in (await world.lines(issued[0].id))[0].text
+    assert "Белок" in (await world.lines(issued[0].id))[0].text
     await assert_single_active(world, uid)
     # после повторного закрепления привычка снова проверяется
     assert [c.program_week for c in await db_all(world, HabitCheck, order=HabitCheck.id)] == [3, 4, 7]
@@ -485,19 +485,19 @@ async def test_activity_direction_through_all_levels_to_maintenance(world):
             await record_event(s, user_id=uid, kind="direction_completed", event_key=f"direction_completed:{uid}:{code}",
                                occurred_at=world.clock.now(), payload={})
         await s.commit()
-    needs = [6, 6, 2, 4, 6, 3, 6, 1]  # цели восьми уровней активности
-    keys = ["walk_20", "walk_30", "strength_mini", "sitting_breaks", "walk_40", "three_activities", "walk_50",
-            "active_weekend"]
+    needs = [6, 1, 6, 6, 2, 2, 6, 6, 4]
+    keys = ["walk_20", "strength_mini", "walk_30", "walk_45", "additional_training", "strength_twice",
+            "walk_60", "walk_75", "combined_training"]
     for week, (need, key) in enumerate(zip(needs, keys), 1):
-        workout_types = ("strength", "strength", "other") if key == "three_activities" else ()
+        workout_types = ("strength", "strength", "other", "other") if key == "combined_training" else ()
         await play(world, uid, week, {"activity": need}, workout_types=workout_types)
         row = await one_dw(world, uid, week, "activity")
         assert (row.level_key, row.level_position, row.outcome) == (f"activity.{key}", week, "checkpoint"), week
         await assert_single_active(world, uid)
-        if week < 8:
+        if week < 9:
             (card,) = await assignments_of(world, uid, "setup")
             assert card.level_snapshot["key"] == f"activity.{keys[week]}"
-            await complete_card(world, card.id, already_doing=True)
+            await complete_card(world, card.id, already_doing=True, frequency=4 if week == 8 else None)
         if week == 6:
             kinds = [e.kind for e in await events_of(world) if e.kind in ("advanced_unlocked", "direction_main_completed")]
             assert kinds == ["advanced_unlocked", "direction_main_completed"]
@@ -505,28 +505,28 @@ async def test_activity_direction_through_all_levels_to_maintenance(world):
             stage = (await db_all(world, ProgramWeek, ProgramWeek.program_week == 4))[0].summary["stage_summary"]
             assert (stage["stage"], stage["name"], stage["weeks"], stage["days"]) == (1, "Фундамент", [1, 2, 3, 4], 28)
             activity = next(d for d in stage["directions"] if d["code"] == "activity")
-            assert (activity["done"], activity["level_position"]) == (6 + 6 + 2 + 4, 4)
+            assert (activity["done"], activity["level_position"]) == (6 + 1 + 6 + 6, 4)
             assert [c["week"] for c in stage["checkpoints"]] == [1, 2, 3, 4]
             assert len(await events_of(world, "stage_completed")) == 1
     # поддержание: нового уровня нет, задание уходит в привычки со следующей невыданной недели
     (last,) = await assignments_of(world, uid, "active")
-    assert last.level_snapshot["key"] == "activity.active_weekend" and last.closes_at_week == 9
+    assert last.level_snapshot["key"] == "activity.combined_training" and last.closes_at_week == 10
     assert last.pending_close_reason == "consolidated" and await assignments_of(world, uid, "setup") == []
     assert len(await events_of(world, "direction_completed")) == 3 and len(await events_of(world, "program_completed")) == 1
     final = (await outbox_of(world, "checkpoint"))[-1].body
     assert "Направление «Активность» пройдено" in final and "Все три направления" in final
     assert len(await events_of(world, "stage_completed")) == 2
-    issued = await play(world, uid, 9, {})
+    issued = await play(world, uid, 10, {})
     assert len(issued) == 7 and [await world.lines(c.id) for c in issued] == [[]] * 7  # строки направления больше нет
     assert await assignments_of(world, uid, "active") == []
-    habit = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "activity.active_weekend"))[0]
-    assert (habit.status, habit.close_reason, habit.ended_week) == ("closed", "consolidated", 9)
-    checks = await db_all(world, HabitCheck, HabitCheck.program_week == 9)
+    habit = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "activity.combined_training"))[0]
+    assert (habit.status, habit.close_reason, habit.ended_week) == ("closed", "consolidated", 10)
+    checks = await db_all(world, HabitCheck, HabitCheck.program_week == 10)
     assert habit.id in [c.assignment_id for c in checks]  # проверка привычек в поддержании идёт
     # замененные/вытесненные задания в проверку не попадают
     reasons = {a.id: a.close_reason for a in await assignments_of(world, uid, "closed")}
     assert all(reasons[c.assignment_id] == "consolidated" for c in checks)
-    assert (await _eff(world, uid)).week == 10
+    assert (await _eff(world, uid)).week == 11
 
 
 async def test_directions_progress_independently(world):
@@ -536,15 +536,15 @@ async def test_directions_progress_independently(world):
     await play(world, uid, 1, {"activity": 6, "nutrition": 6, "sleep": 3})
     (activity_card,) = await assignments_of(world, uid, "setup", direction="activity")
     await complete_card(world, activity_card.id, already_doing=True)
-    await play(world, uid, 2, {"activity": 6, "nutrition": 6, "sleep": 3})
+    await play(world, uid, 2, {"activity": 1, "nutrition": 6, "sleep": 3})
     cards = {a.direction_code: a for a in await assignments_of(world, uid, "setup")}
     assert set(cards) == {"activity", "nutrition"}  # у сна чек-поинта нет: 3 из 6 дважды
-    assert cards["activity"].level_snapshot["key"] == "activity.strength_mini"
-    await complete_card(world, cards["nutrition"].id, frequency=1, days=[5])  # карточку активности оставляем «на потом»
+    assert cards["activity"].level_snapshot["key"] == "activity.walk_30"
+    await complete_card(world, cards["nutrition"].id, frequency=6)  # карточку активности оставляем «на потом»
     issued = await play(world, uid, 3, {}, close=False)
     keys = {d: (await one_dw(world, uid, 3, d)) for d in ("activity", "nutrition", "sleep")}
     assert {d: r.level_key for d, r in keys.items()} == {
-        "activity": "activity.walk_30", "nutrition": "nutrition.shopping", "sleep": "sleep.wake_window_2h"}
+        "activity": "activity.strength_mini", "nutrition": "nutrition.protein", "sleep": "sleep.wake_window_2h"}
     assert (keys["activity"].level_position, keys["nutrition"].level_position, keys["sleep"].level_position) == (2, 2, 1)
     assert len(await world.lines(issued[0].id)) == 3
     await assert_single_active(world, uid)
@@ -662,7 +662,7 @@ async def _week_2_open_then_week_3_day_1_issued(world, uid):
 
 
 async def test_mode_switch_decision_applies_to_started_next_week_with_rebind(world):
-    uid = await setup(world, WALK)
+    uid = await setup(world, {"activity.walk_30": {}})
     day1 = await _week_2_open_then_week_3_day_1_issued(world, uid)
     eff = await _eff(world, uid)
     assert (eff.week, eff.latest, eff.started) == (3, 3, True)
@@ -673,10 +673,10 @@ async def test_mode_switch_decision_applies_to_started_next_week_with_rebind(wor
     result = await complete_card(world, card.id)
     assert (result.status, result.starts_program_week, result.redraw_checklist_ids) == ("scheduled", 3, [day1.id])
     (line,) = await world.lines(day1.id)
-    assert "Прогулка 30 минут" in line.text and line.assignment_id == card.id and line.answer is None
-    old = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "activity.walk_20"))[0]
+    assert "Прогулка 45 минут" in line.text and line.assignment_id == card.id and line.answer is None
+    old = (await db_all(world, Assignment, Assignment.level_snapshot["key"].astext == "activity.walk_30"))[0]
     assert (old.status, old.close_reason, old.ended_week) == ("closed", "replaced", 3)
-    assert (await one_dw(world, uid, 3, "activity")).level_key == "activity.walk_30"
+    assert (await one_dw(world, uid, 3, "activity")).level_key == "activity.walk_45"
     assert (await assignments_of(world, uid, "active"))[0].id == card.id
     await assert_single_active(world, uid)
     # нажатие по уже выданной кнопке засчитывается новому заданию
@@ -692,7 +692,7 @@ async def prog_done(world, assignment_id):
 
 
 async def test_answered_line_keeps_text_but_counts_for_new_assignment_on_rebind(world):
-    uid = await setup(world, WALK)
+    uid = await setup(world, {"activity.walk_30": {}})
     day1 = await _week_2_open_then_week_3_day_1_issued(world, uid)
     (line,) = await world.lines(day1.id)
     await mark(world, uid, line.id, "d")  # отмечено до закрытия недели 2 по старому заданию
@@ -701,12 +701,12 @@ async def test_answered_line_keeps_text_but_counts_for_new_assignment_on_rebind(
     world.clock.set(msk(2026, 12, 15, 10, 0))
     await complete_card(world, card.id)
     (line,) = await world.lines(day1.id)
-    assert line.answer == "done" and line.text == "Прогулка 20 минут" and line.assignment_id == card.id
+    assert line.answer == "done" and line.text == "Прогулка 30 минут или 3 000 шагов" and line.assignment_id == card.id
     assert await prog_done(world, card.id) == 1
 
 
 async def test_card_completed_after_first_day_of_next_week_closed_starts_from_week_after(world):
-    uid = await setup(world, WALK)
+    uid = await setup(world, {"activity.walk_30": {}})
     day1 = await _week_2_open_then_week_3_day_1_issued(world, uid)
     await world.tick(msk(2026, 12, 15, 0, 0))
     (card,) = await assignments_of(world, uid, "setup")
@@ -716,12 +716,12 @@ async def test_card_completed_after_first_day_of_next_week_closed_starts_from_we
     result = await complete_card(world, card.id)
     assert (result.starts_program_week, result.redraw_checklist_ids) == (4, [])
     (active,) = await assignments_of(world, uid, "active")
-    assert active.level_snapshot["key"] == "activity.walk_20"  # старое задание — holding до недели 4
+    assert active.level_snapshot["key"] == "activity.walk_30"  # старое задание — holding до недели 4
     (line,) = await world.lines(day1.id)
-    assert "Прогулка 20 минут" in line.text
+    assert "Прогулка 30 минут" in line.text
     await world.tick(msk(2026, 12, 15, 20, 0))  # день 2 недели 3: всё ещё прежняя строка
     day2 = await world.checklist(uid, date(2026, 12, 15))
-    assert "Прогулка 20 минут" in (await world.lines(day2.id))[0].text
+    assert "Прогулка 30 минут" in (await world.lines(day2.id))[0].text
     (still,) = await assignments_of(world, uid, "scheduled")
     assert still.starts_program_week == 4 and still.id == card.id
 
@@ -878,25 +878,27 @@ async def test_plan_b_decision_in_started_week_rebinds_unanswered_lines(world):
     assert result.status == "ok" and result.redraw_checklist_ids == [day1.id]
     assert "уже на этой неделе" in result.settle_text
     (line,) = await world.lines(day1.id)
-    assert line.text.endswith("План Б: 10 минут")
+    assert line.text.endswith("План Б: 10 минут или 1 000 шагов")
     assert (await one_dw(world, uid, 3, "activity")).plan_b is True
 
 
 # --- мини-челлендж -----------------------------------------------------------------------------------------------------------------------------------
 
-async def test_mini_challenge_by_week_number_repeats_after_sixteen_and_completion_rules(world):
+async def test_mini_challenge_queue_and_completion_rules(world):
     uid = await setup(world, WALK)
     async with world.session_factory() as s:
-        texts = {w: (await prog.challenge_for_week(s, w)).position for w in (1, 2, 16, 17, 18, 32, 33)}
-        assert texts == {1: 1, 2: 2, 16: 16, 17: 1, 18: 2, 32: 16, 33: 1}
-        assert "овощей" in (await prog.challenge_for_week(s, 1)).text
+        weeks = range(1, 19)
+        positions = [(await prog.challenge_for_week(s, uid, w)).position for w in weeks]
+        assert positions == [8, 10, 12, 14, 15, 16, 17, 18, *range(19, 27), 19, 20]
+        await s.rollback()
     await play(world, uid, 1, {"activity": 6})
     summary = (await outbox_of(world, "week_summary"))[0]
-    assert callbacks_of_json(summary.reply_markup) == ["mc:2"]
-    assert "Мини-челлендж недели 2" in summary.body and "гаджеты" in summary.body
+    assert callbacks_of_json(summary.reply_markup) == ["mc:1"]
+    assert "Мини-челлендж недели 1" in summary.body and "новый вид активности" in summary.body
+    await play(world, uid, 2, {}, close=False, days=1)
     async with world.session_factory() as s:
         cur = await prog.current_challenge(s, uid)
-        assert (cur.week, cur.position, cur.completed) == (2, 2, False)
+        assert (cur.week, cur.position, cur.completed) == (2, 10, False)
         assert (await prog.complete_challenge(s, uid, 2, world.clock.now())).status == "ok"
         assert (await prog.complete_challenge(s, uid, 2, world.clock.now())).status == "already"
         assert (await prog.complete_challenge(s, uid, 1, world.clock.now())).status == "ok"  # предыдущая неделя
@@ -922,13 +924,13 @@ async def test_week_summary_data_and_message_content(world):
     act = next(d for d in data["directions"] if d["code"] == "activity")
     nut = next(d for d in data["directions"] if d["code"] == "nutrition")
     assert (act["done"], act["per_week"], act["success"], act["prev_done"], act["outcome"]) == (6, 6, True, 6, "checkpoint")
-    assert act["change"]["type"] == "new_level" and act["change"]["title"] == "Прогулка 30 минут"
+    assert act["change"]["type"] == "new_level" and act["change"]["title"] == "Силовая мини-тренировка"
     assert (nut["done"], nut["prev_done"], nut["success"], nut["change"]) == (5, 4, False, None)
-    assert (data["days"], data["completed_days"], data["challenge"]["week"]) == (7, 5, 3)
+    assert (data["days"], data["completed_days"], data["challenge"]["week"]) == (7, 5, 2)
     summary = next(m for m in await outbox_of(world, "week_summary") if m.ref_key.endswith(":2"))
     assert "Итоги недели 2" in summary.body and "Заполнено дней: 5 из 7" in summary.body
     assert "<b>5 из 6</b>" in summary.body and "на прошлой неделе: 4" in summary.body
-    assert "Новое задание: «Прогулка 30 минут»" in summary.body
+    assert "Новое задание: «Силовая мини-тренировка»" in summary.body
     checkpoint = next(m for m in await outbox_of(world, "checkpoint"))
     assert "Ходить &lt;b&gt;каждый&lt;/b&gt; день" in checkpoint.body  # цель человека экранирована
 

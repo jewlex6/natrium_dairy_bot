@@ -25,7 +25,7 @@ async def test_authentication_and_access(world, clock, tmp_path, monkeypatch):
             [("Authorization", header), ("Authorization", header)],
             authorization(777, clock.now(), token="wrong"),
             authorization(777, clock.now() - timedelta(hours=1, seconds=1)),
-            authorization(777, clock.now() + timedelta(seconds=31)),
+            authorization(777, clock.now() + timedelta(seconds=121)),
             {"Authorization": header.replace("777", "778")},
         ):
             assert (await client.get(HABITS, headers=headers)).status_code == 401
@@ -35,6 +35,14 @@ async def test_authentication_and_access(world, clock, tmp_path, monkeypatch):
         response = await client.get(HABITS, headers=valid)
         assert response.json()["page"] == "home"
         assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("seconds", [31, 36, 120])
+async def test_authentication_accepts_bounded_future_auth_date(world, clock, tmp_path, monkeypatch, seconds):
+    await create_user(world, levels={})
+    headers = authorization(777, clock.now() + timedelta(seconds=seconds))
+    async with habit_client(world, tmp_path, monkeypatch) as client:
+        assert (await client.get(HABITS, headers=headers)).status_code == 200
 
 
 async def test_retired_endpoints_return_404_for_authorized_user(world, clock, tmp_path, monkeypatch):

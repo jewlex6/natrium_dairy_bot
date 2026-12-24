@@ -413,3 +413,16 @@ class BotOutbox(Base):
     message_id: Mapped[int | None] = mapped_column(BigInteger)
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ChallengeSelection(Base):
+    """Weekly mini-challenge selection, fixed once completed or imported as legacy."""
+    __tablename__ = "challenge_selections"
+
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("telegram_users.id", ondelete="CASCADE"), primary_key=True
+    )
+    program_week: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    challenge_position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    legacy: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    text: Mapped[str] = mapped_column(Text, nullable=False)

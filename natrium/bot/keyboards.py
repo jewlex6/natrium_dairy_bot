@@ -43,7 +43,10 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 def habit_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=BTN_CHECKLIST), KeyboardButton(text=BTN_APP)]],
+        keyboard=[
+            [KeyboardButton(text=BTN_CHECKLIST), KeyboardButton(text=BTN_DIARY)],
+            [KeyboardButton(text=BTN_APP)],
+        ],
         resize_keyboard=True,
     )
 

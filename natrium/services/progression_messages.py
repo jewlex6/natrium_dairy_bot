@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import Assignment, ContentItem, Direction, HabitCheck, ProgressOffer
 from natrium.services.level_variants import ALTERNATIVE_VARIANT, MAIN_VARIANT, VARIANT_OPTIONS
-from natrium.services.progression_rules import stage_title
+from natrium.services.progression_rules import NUTRITION_80_20, STAGE_NEXT
 from natrium.services.texts import load_texts, render, text
 
 CB_OFFER = "po:"
@@ -139,6 +139,8 @@ async def _render_checkpoint(
             session, "progress.direction_done", raw={"goal_line": goal_line},
             emoji=direction.emoji, direction=direction.title, old=snap["title"],
         )
+        if direction.code == "nutrition":
+            body += "\n\n" + NUTRITION_80_20
         if program_done:
             body += "\n\n" + await text(session, "progress.program_done")
         return body, None
@@ -155,6 +157,13 @@ async def _render_checkpoint(
         session, "progress.checkpoint", raw={"goal_line": goal_line},
         emoji=direction.emoji, direction=direction.title, old=snap["title"], new=next_title, task=next_task,
     )
+    if options:
+        targets = " или ".join(freq_phrase(option, option["target_per_week"]) for option in options.values())
+    else:
+        targets = " или ".join(freq_phrase(next_snap, n) for n in (next_snap.get("target_choices") or [next_snap["target_per_week"]]))
+    body += "\n\nДля следующего чек-поинта: 2 недели подряд на полной цели — " + targets + ". При выборе «Уже делаю это» достаточно одной успешной недели."
+    if direction.code == "nutrition" and snap.get("key") == "nutrition.food_diary":
+        body += "\n\n" + NUTRITION_80_20
     markup = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=await text(session, "progress.btn.setup"), callback_data=f"{CB_CARD}{setup_id}"),
     ]])
@@ -194,6 +203,8 @@ async def render_habit_checks(
             ])
         lines.append(line)
     body = f"{t['progress.habits.head']}\n\n" + "\n".join(lines)
+    if any(a.level_snapshot.get("key") == "nutrition.daily_portions" for _, a, _ in rows):
+        body += "\n\n" + NUTRITION_80_20
     return body, InlineKeyboardMarkup(inline_keyboard=keyboard) if keyboard else None
 
 
@@ -236,6 +247,13 @@ async def render_week_summary(
                 t[f"progress.week.change.{change['type']}"], emoji=d["emoji"], old=d["level_title"],
                 new=change.get("title", ""),
             ))
+            if change.get("next_targets"):
+                targets = " или ".join(freq_phrase({"cadence": change["next_cadence"]}, n) for n in change["next_targets"])
+                changes.append("Следующий чек-поинт: 2 недели подряд на полной цели — " + targets + ".")
+            if (d["code"] == "nutrition" and change["type"] == "new_level"
+                    and (d.get("level_key") == "nutrition.food_diary"
+                         or (not d.get("level_key") and d["level_position"] == 7))):
+                changes.append(NUTRITION_80_20)
     parts.append("\n".join(lines) if lines else t["progress.week.no_directions"])
     if changes:
         parts.append(f"{t['progress.week.changes_head']}\n" + "\n".join(changes))
@@ -249,9 +267,12 @@ async def render_week_summary(
     markup = None
     if challenge:
         parts.append(render(t["progress.week.challenge"], week=challenge["week"], text=challenge["text"]))
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text=t["progress.btn.challenge"], callback_data=f"{CB_CHALLENGE}{challenge['week']}"),
-        ]])
+        if challenge.get("completed"):
+            parts.append("✅ Мини-челлендж выполнен")
+        else:
+            markup = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=t["progress.btn.challenge"], callback_data=f"{CB_CHALLENGE}{challenge['week']}"),
+            ]])
     stage = data.get("stage_summary")
     if stage:
         parts.append(render_stage_block(t, stage))
@@ -283,4 +304,4 @@ def render_stage_block(t: dict[str, str], stage: dict[str, Any]) -> str:
         t["progress.week.stage"], stage=stage["stage"], name=stage["name"], weeks=len(stage["weeks"]),
         completed=stage["completed_days"], days=stage["days"],
     )
-    return "\n".join([head, *lines, checkpoints, *levels, *goals])
+    return "\n".join([head, *lines, checkpoints, *levels, *goals, STAGE_NEXT.get(stage["stage"], "")])

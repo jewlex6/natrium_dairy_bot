@@ -82,6 +82,8 @@ async def run_service(engine: AsyncEngine, settings: Settings, dp: Dispatcher, j
             BotCommand(command="start", description="Начать и статус доступа"),
             BotCommand(command="checklist", description="Открыть чек-лист"),
             BotCommand(command="app", description="Открыть Натриум"),
+            BotCommand(command="diary", description="Дневник питания"),
+            BotCommand(command="food", description="Записать еду текстом"),
             BotCommand(command="delete_data", description="Удалить мои данные"),
         ])
         await scheduler.recover()

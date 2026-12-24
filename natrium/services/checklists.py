@@ -20,14 +20,16 @@ from natrium.models import (
     Direction,
     DirectionWeek,
     PointsLedger,
+    ProgramWeek,
     TelegramUser,
     UserProfile,
 )
 from natrium.services.assignments import render_line_text, week_target, weekdays_phrase
 from natrium.services.events import record_event
+from natrium.services.challenges import ChallengeInfo, challenge_for_week
 from natrium.services.rewards import award, get_rewards, perfect_day_reached, settle_streak
 from natrium.services.rewards_rules import POINTS
-from natrium.services.schedule import Plan, night_ending_on, plan_next
+from natrium.services.schedule import Plan, local_today, night_ending_on, plan_next
 from natrium.services.workouts import (
     WORKOUT_LABELS, WorkoutProgress, direction_weeks, typed_workouts, workout_counts, workout_terms,
 )
@@ -55,6 +57,7 @@ class LineSnapshot:
     workout_type: str | None = None
     workout_progress: str | None = None
     assignment_id: int | None = None
+    diary_prompt: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,7 @@ class ChecklistSnapshot:
     program_week: int
     closed: bool  # закрыт или дедлайн уже наступил: кнопок нет
     lines: list[LineSnapshot] = field(default_factory=list)
+    challenge: ChallengeInfo | None = None
 
 
 async def week_done_counts(session: AsyncSession, user_id: int, program_week: int) -> dict[int, int]:
@@ -76,7 +80,11 @@ async def week_done_counts(session: AsyncSession, user_id: int, program_week: in
         select(Assignment).where(Assignment.id.in_(counts)).execution_options(populate_existing=True)
     )).all()
     terms = await direction_weeks(session, user_id, program_week)
-    return {a.id: counts[a.id].credited(full=workout_terms(a, terms.get(a.id))[1]) for a in assignments}
+    result = {}
+    for a in assignments:
+        target, full = workout_terms(a, terms.get(a.id))
+        result[a.id] = counts[a.id].credited(full=full, per_week=target)
+    return result
 
 
 async def load_snapshot(session: AsyncSession, checklist_id: int, *, now: datetime) -> ChecklistSnapshot | None:
@@ -114,22 +122,24 @@ async def load_snapshot(session: AsyncSession, checklist_id: int, *, now: dateti
         lines.append(LineSnapshot(
             line_id=line.id, direction_code=line.direction_code, emoji=emoji, direction_title=title,
             text=line.text, kind=line.kind, required=line.required, answer=line.answer,
-            week_done=progress.credited(full=full),
+            week_done=progress.credited(full=full, per_week=target),
             week_target=target if typed else per_week.get(line.direction_code, target),
             points=points.get(line.id, 0),
             typed_workout=typed, workout_type=line.workout_type,
             workout_progress=progress.describe(target, full=full) if typed else None,
             assignment_id=line.assignment_id,
+            diary_prompt=(a.level_snapshot.get("rules") or {}).get("diary_prompt"),
         ))
     return ChecklistSnapshot(
         checklist_id=cl.id, report_date=cl.report_date, mode=cl.mode, program_week=cl.program_week,
         closed=cl.closed_at is not None or now >= cl.deadline_at, lines=lines,
+        challenge=await challenge_for_week(session, cl.user_id, cl.program_week),
     )
 
 
 # --- следующая отчётная дата и выдача ----------------------------------------------------------
 
-def _is_onboarded(profile: UserProfile | None) -> bool:
+def is_onboarded(profile: UserProfile | None) -> bool:
     return bool(
         profile and profile.onboarding_completed_at and profile.checklist_mode and profile.checklist_time
         and profile.program_start_date
@@ -173,7 +183,7 @@ async def next_checklist_plan(session: AsyncSession, user_id: int, *, now: datet
     None — онбординг не завершён.
     """
     profile = await session.get(UserProfile, user_id, populate_existing=True)
-    if not _is_onboarded(profile):
+    if not is_onboarded(profile):
         return None
     assert profile is not None
     return await _plan(session, profile, now)
@@ -202,7 +212,10 @@ def compose_line(
     # Обычные строки отражают действующие настройки назначения при выдаче и синхронизации.
     # Типизированные строки должны использовать те же условия недели, что и зачёт.
     effective_terms = terms if typed_workouts(a) else None
-    text = render_line_text(snap, a.params, plan_b=effective_terms.plan_b if effective_terms is not None else a.plan_b)
+    text = render_line_text(
+        snap, a.params, plan_b=effective_terms.plan_b if effective_terms is not None else a.plan_b,
+        per_week=effective_terms.per_week if effective_terms is not None else week_target(a),
+    )
     night = night_ending_on(report_date, mode) if snap["report_scope"] == "night" else None
     if snap["cadence"] == "daily":
         kind, required = "daily", True
@@ -250,17 +263,32 @@ async def _compose_lines(
     return result
 
 
-async def issue_checklist(session: AsyncSession, user_id: int, *, now: datetime) -> Checklist | None:
-    """Выдаёт следующий чек-лист, если подошёл срок. Идемпотентно (UNIQUE user+report_date + блокировка профиля)."""
+async def weeks_pending(session: AsyncSession, user_id: int) -> bool:
+    """Есть неделя, чей последний день закрыт, а закрытия недели ещё не было (её закроет шаг `_weeks`)."""
+    return bool(await session.scalar(select(exists().where(
+        Checklist.user_id == user_id, Checklist.week_day == 7, Checklist.closed_at.is_not(None),
+        ~exists().where(ProgramWeek.user_id == user_id, ProgramWeek.program_week == Checklist.program_week)))))
+
+
+async def issue_checklist(
+    session: AsyncSession, user_id: int, *, now: datetime, early: bool = False,
+) -> Checklist | None:
+    """Выдаёт следующий чек-лист, если подошёл срок. Идемпотентно (UNIQUE user+report_date + блокировка профиля).
+
+    early — досрочная выдача (services/early_checklist): слот ещё впереди, но отчётный день уже наступил.
+    Чек-лист ставится на доставку сейчас, дедлайн обычный. Доступ и открытые чек-листы проверяет вызывающий.
+    """
     profile = await session.scalar(
         select(UserProfile).where(UserProfile.user_id == user_id).with_for_update()
         .execution_options(populate_existing=True)
     )
-    if not _is_onboarded(profile):
+    if not is_onboarded(profile):
         return None
     assert profile is not None
     plan = await _plan(session, profile, now)
-    if plan is None or plan.action != "issue":
+    if plan is None or plan.action != ("wait" if early else "issue"):
+        return None
+    if early and plan.report_date > local_today(now, profile.timezone):
         return None
     telegram_id = await session.scalar(select(TelegramUser.telegram_id).where(TelegramUser.id == user_id))
     assert telegram_id is not None
@@ -276,15 +304,18 @@ async def issue_checklist(session: AsyncSession, user_id: int, *, now: datetime)
     lines = await _compose_lines(
         session, user_id, report_date=plan.report_date, program_week=week, mode=profile.checklist_mode or ""
     )
+    challenge = await challenge_for_week(session, user_id, week)
     has_required = any(row["required"] for row in lines)
+    first_day = (index - 1) % 7 == 0
+    send_challenge = bool(challenge and not challenge.completed and first_day)
     stmt = (
         insert(Checklist)
         .values(
             user_id=user_id, report_date=plan.report_date, mode=profile.checklist_mode, timezone=profile.timezone,
-            scheduled_for=plan.slot, deadline_at=plan.deadline, program_day_index=index, program_week=week,
+            scheduled_for=now if early else plan.slot, deadline_at=plan.deadline, program_day_index=index, program_week=week,
             week_day=(index - 1) % 7 + 1,
-            # Без строк отправлять нечего: считаем «доставленным», сообщения не будет.
-            delivery_state="pending" if lines else "sent",
+            # При поддержании отправляем челлендж только в первый день недели.
+            delivery_state="pending" if lines or send_challenge else "sent",
             chat_id=telegram_id,
             created_at=now,
             completed_at=None if has_required else now,
@@ -467,6 +498,7 @@ async def _carry_postponed(session: AsyncSession, cl: Checklist, line: Checklist
     assert assignment is not None
     typed = typed_workouts(assignment)
     plan_b = assignment.plan_b
+    per_week = week_target(assignment)
     if typed:
         terms = (await direction_weeks(session, cl.user_id, nxt.program_week)).get(assignment.id)
         if terms is None or assignment.status != "active":
@@ -475,7 +507,8 @@ async def _carry_postponed(session: AsyncSession, cl: Checklist, line: Checklist
         if done >= terms.per_week:
             return None
         plan_b = terms.plan_b
-    text = render_line_text(assignment.level_snapshot, assignment.params, plan_b=plan_b)
+        per_week = terms.per_week
+    text = render_line_text(assignment.level_snapshot, assignment.params, plan_b=plan_b, per_week=per_week)
     required = nxt.completed_at is None
     existing = await session.scalar(
         select(ChecklistLine)

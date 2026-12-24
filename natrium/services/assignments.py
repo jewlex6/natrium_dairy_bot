@@ -5,9 +5,9 @@
 
 Шаги карточки (`setup_step`): variant → frequency → days → params → prep → done; `done` — можно активировать.
   * ежедневный уровень: frequency (своя частота min_start…цель; без min_start пропускается), days;
-  * недельный с target_choices: frequency — выбор цели (1 или 2); без выбора цель берётся из уровня;
-  * «Уже делаю это»: для ежедневных частота = цель, шаг frequency пропускается; для недельных ставит
-    флаг (цель выбирается как обычно). Событие already_doing пишется при активации.
+  * недельный с target_choices: сначала выбор цели, затем стартовой частоты при наличии min_start;
+  * «Уже делаю это»: частота = выбранная цель, шаг выбора стартовой частоты пропускается.
+    Событие already_doing пишется при активации.
 """
 
 import html
@@ -17,7 +17,7 @@ from dataclasses import field as dc_field
 from datetime import datetime, time
 from typing import Any
 
-from sqlalchemy import Select, exists, literal, select
+from sqlalchemy import Select, exists, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import Assignment, Direction, Level, UserEvent, UserProfile
@@ -54,8 +54,8 @@ def level_snapshot(level: Level) -> dict[str, Any]:
     snap = deepcopy({f: getattr(level, f) for f in SNAPSHOT_FIELDS})
     if snap["rules"] is not None:
         snap["rules"].pop(ALTERNATIVE_RULE, None)
-    if snap["target_per_week"] == 3 and has_standard_composition(level.key, level.cadence, snap["rules"]):
-        snap["composition_version"] = 1
+    if has_standard_composition(level.key, level.cadence, snap["rules"]):
+        snap["composition_version"] = 1 if snap["target_per_week"] == 3 else 2
     if alternative := configured_alternative(level):
         base = deepcopy(snap)
         branch = {
@@ -64,24 +64,65 @@ def level_snapshot(level: Level) -> dict[str, Any]:
             "required_params": [], "prep_step_text": None,
             "rules": {"track": f"{level.key}:alternative"},
         }
+        branch.pop("composition_version", None)
         snap[VARIANT_OPTIONS] = {MAIN_VARIANT: base, ALTERNATIVE_VARIANT: branch}
     return snap
 
 
-async def first_levels(session: AsyncSession) -> list[Level]:
-    """Уровень position=1 каждого направления, в порядке направлений."""
+async def first_levels(session: AsyncSession, *, direction: str | None = None) -> list[Level]:
+    """Первый активный уровень каждого направления, в порядке направлений."""
+    first = (
+        select(Level.direction_code, func.min(Level.position).label("position"))
+        .where(Level.is_active.is_(True))
+        .group_by(Level.direction_code)
+    )
+    if direction is not None:
+        first = first.where(Level.direction_code == direction)
+    first = first.subquery()
     stmt = (
         select(Level)
+        .join(first, (Level.direction_code == first.c.direction_code) & (Level.position == first.c.position))
         .join(Direction, Direction.code == Level.direction_code)
-        .where(Level.position == 1, Level.is_active.is_(True))
         .order_by(Direction.position)
+        .execution_options(populate_existing=True)
     )
     return list((await session.scalars(stmt)).all())
+
+
+async def lock_catalog_direction(session: AsyncSession, direction: str) -> None:
+    """Согласовать выбор с удалением/восстановлением каталога до конца транзакции."""
+    # Админка блокирует направление перед Level; блокировка самого Level здесь
+    # конфликтовала бы с обновлением текстов, которое сначала блокирует Level, затем Assignment.
+    await session.scalar(
+        select(Direction.code).where(Direction.code == direction).with_for_update(read=True)
+    )
+
+
+async def _active_level_for_setup(session: AsyncSession, level: Level) -> Level:
+    current = await session.scalar(
+        select(Level).where(Level.id == level.id, Level.is_active.is_(True))
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        raise AssignmentError("not_found", "Уровень снят с программы")
+    return current
 
 
 def level_track(snapshot: dict[str, Any]) -> str:
     """Тема уровня: версии одного задания (прогулка 20 → 30) имеют общий track. Без track — ключ уровня."""
     return (snapshot.get("rules") or {}).get("track") or snapshot["key"]
+
+
+def setup_hints(snapshot: dict[str, Any]) -> list[str]:
+    """Подсказки каталога перед выбором частоты и дней."""
+    rules = snapshot.get("rules") or {}
+    hints = []
+    if rules.get("can_split_min_minutes"):
+        hints.append(f"Прогулку можно собирать частями от {rules['can_split_min_minutes']} минут.")
+    hints.extend(rules[key] for key in ("weekly_hint", "trend_note", "medical_warning") if rules.get(key))
+    if snapshot.get("cadence") == "weekly" and not rules.get("weekly_hint"):
+        hints.append("Выбери дни, но можно выполнить задание и отметить его в другой день.")
+    return hints
 
 
 def week_target(a: Assignment) -> int:
@@ -115,17 +156,15 @@ def _initial_step(a: Assignment) -> str:
     snap = a.level_snapshot
     if a.target_per_week is None:
         return "frequency"
-    if snap["cadence"] == "daily":
-        lo = snap["min_start_per_week"]
-        return "frequency" if lo is not None and lo < snap["target_per_week"] else "days"
-    return "days"
+    lo = snap["min_start_per_week"]
+    return "frequency" if lo is not None and lo < a.target_per_week else "days"
 
 
 async def _configure_from_snapshot(session: AsyncSession, a: Assignment) -> None:
     snap = a.level_snapshot
     a.target_per_week = None if snap["target_choices"] else snap["target_per_week"]
     low = snap["min_start_per_week"]
-    lower_start = snap["cadence"] == "daily" and low is not None and low < snap["target_per_week"]
+    lower_start = low is not None and low < snap["target_per_week"]
     a.personal_per_week = None if lower_start else a.target_per_week
     a.planned_weekdays = []
     params: dict[str, str] = {}
@@ -173,6 +212,7 @@ async def choose_variant(session: AsyncSession, a: Assignment, key: str) -> Assi
 
 async def create_setup_assignment(session: AsyncSession, user_id: int, level: Level) -> Assignment:
     """Назначение в статусе setup со снимком уровня. Повтор для того же уровня возвращает то же назначение."""
+    await lock_catalog_direction(session, level.direction_code)
     busy = await session.scalar(
         select(Assignment.id).where(
             Assignment.user_id == user_id, Assignment.direction_code == level.direction_code,
@@ -190,11 +230,12 @@ async def create_setup_assignment(session: AsyncSession, user_id: int, level: Le
     if existing is not None:
         if existing.level_id == level.id and existing.status == "setup":
             return existing
-        if existing.status == "setup":
-            await session.delete(existing)
-            await session.flush()
-        else:
+        if existing.status != "setup":
             raise AssignmentError("direction_busy", "В направлении уже есть назначение со следующей недели")
+    level = await _active_level_for_setup(session, level)
+    if existing is not None:
+        await session.delete(existing)
+        await session.flush()
     return await _new_setup(session, user_id, level)
 
 
@@ -203,6 +244,7 @@ async def create_next_assignment(session: AsyncSession, user_id: int, level: Lev
 
     Идемпотентно: если в направлении уже есть setup/scheduled этого же уровня, возвращается оно.
     """
+    await lock_catalog_direction(session, level.direction_code)
     existing = await session.scalar(
         select(Assignment)
         .where(Assignment.user_id == user_id, Assignment.direction_code == level.direction_code,
@@ -213,7 +255,7 @@ async def create_next_assignment(session: AsyncSession, user_id: int, level: Lev
         if existing.level_id == level.id:
             return existing
         raise AssignmentError("direction_busy", "В направлении уже есть ожидающее назначение")
-    return await _new_setup(session, user_id, level)
+    return await _new_setup(session, user_id, await _active_level_for_setup(session, level))
 
 
 async def get_owned_setup(session: AsyncSession, user_id: int, assignment_id: int, *, lock: bool = True) -> Assignment:
@@ -237,52 +279,40 @@ def _require_step(a: Assignment, *steps: str) -> None:
 def frequency_options(a: Assignment) -> list[int]:
     """Допустимые значения на шаге frequency (кнопки карточки)."""
     snap = a.level_snapshot
-    if snap["cadence"] == "weekly":
+    if a.target_per_week is None:
         return list(snap["target_choices"] or [snap["target_per_week"]])
-    lo = snap["min_start_per_week"] or snap["target_per_week"]
-    return list(range(lo, snap["target_per_week"] + 1))
+    target = a.target_per_week
+    lo = snap["min_start_per_week"] or target
+    return list(range(lo, target + 1))
 
 
 async def choose_frequency(session: AsyncSession, a: Assignment, value: int) -> Assignment:
-    """Выбор частоты (ежедневный) или цели (недельный с выбором)."""
+    """Выбор цели уровня, затем стартовой частоты, если она может быть ниже цели."""
     _require_step(a, "frequency")
     if value not in frequency_options(a):
         raise AssignmentError("bad_value", "Недопустимая частота")
-    snap = a.level_snapshot
-    if snap["cadence"] == "weekly":
+    if a.target_per_week is None:
         a.target_per_week = value
-        a.personal_per_week = value
-    else:
-        if a.already_doing:
-            raise AssignmentError("wrong_step", "Для «Уже делаю это» частота равна цели")
-        a.personal_per_week = value
+        if not a.already_doing and (a.level_snapshot.get("min_start_per_week") or value) < value:
+            await session.flush()
+            return a
+    if a.already_doing and value != a.target_per_week:
+        raise AssignmentError("wrong_step", "Для «Уже делаю это» частота равна цели")
+    a.personal_per_week = value
     a.setup_step = "days"
     await session.flush()
     return a
 
 
 async def mark_already_doing(session: AsyncSession, a: Assignment) -> Assignment:
-    """Ставит флаг «Уже делаю это». Ежедневный: частота = цель, шаг days. Недельный на шаге days: шаг не меняется.
-
-    Повторное нажатие на шаге days недельного безопасно.
-    """
-    if a.status != "setup":
-        raise AssignmentError("not_setup")
-    snap = a.level_snapshot
-    has_variant = "variant_key" in snap
-    if a.setup_step == "days" and (snap["cadence"] == "weekly" or has_variant):
-        a.already_doing = True
-        await session.flush()
-        return a
-    _require_step(a, "frequency")
+    """Ускоренный путь на выбранной цели (при нескольких целях сначала выбирается цель)."""
+    _require_step(a, "frequency", "days")
     a.already_doing = True
-    if snap["cadence"] == "daily":
-        a.personal_per_week = snap["target_per_week"]
-        a.setup_step = "days"
-    elif has_variant:
-        a.target_per_week = a.personal_per_week = snap["target_per_week"]
-        a.setup_step = "days"
-    elif a.target_per_week is not None:
+    if (a.target_per_week is None and "variant_key" in a.level_snapshot
+            and a.level_snapshot.get("min_start_per_week") is None):
+        a.target_per_week = a.level_snapshot["target_per_week"]
+    if a.target_per_week is not None:
+        a.personal_per_week = a.target_per_week
         a.setup_step = "days"
     await session.flush()
     return a
@@ -295,6 +325,22 @@ async def toggle_day(session: AsyncSession, a: Assignment, weekday: int) -> Assi
     days = set(a.planned_weekdays or [])
     days.symmetric_difference_update({weekday})
     a.planned_weekdays = sorted(days)
+    await session.flush()
+    return a
+
+
+def can_select_all_days(a: Assignment) -> bool:
+    return a.level_snapshot["cadence"] == "daily" or (
+        a.level_snapshot["cadence"] == "weekly" and week_target(a) == 7
+    )
+
+
+async def toggle_all_days(session: AsyncSession, a: Assignment) -> Assignment:
+    """«Все дни» — переключатель: выбирает всю неделю, а если она уже выбрана, снимает все дни."""
+    _require_step(a, "days")
+    if not can_select_all_days(a):
+        raise AssignmentError("not_exact", "Выбрано неподходящее число дней")
+    a.planned_weekdays = [] if len(a.planned_weekdays or []) == 7 else list(range(7))
     await session.flush()
     return a
 
@@ -428,7 +474,16 @@ async def activate_assignment(
             session, user_id=a.user_id, kind="already_doing", event_key=f"already_doing:{a.id}",
             occurred_at=now, assignment_id=a.id, payload=payload,
         )
+    await announce_unlocked(session, a, now)
     return a
+
+
+async def announce_unlocked(session: AsyncSession, a: Assignment, now: datetime) -> None:
+    """Что открывает активация уровня помимо самого задания."""
+    from natrium.services import food_journal  # поздний импорт: food_journal использует этот модуль
+
+    if a.level_snapshot["key"] == food_journal.LEVEL_KEY:
+        await food_journal.announce_open(session, a.user_id, now)
 
 
 @dataclass
@@ -495,20 +550,31 @@ def weekdays_phrase(days: list[int]) -> str:
     return f"{prep} {', '.join(names[:-1])} и {names[-1]}"
 
 
-def render_line_text(snapshot: dict[str, Any], params: dict[str, str], *, plan_b: bool = False) -> str:
+def render_line_text(snapshot: dict[str, Any], params: dict[str, str], *, plan_b: bool = False, per_week: int | None = None) -> str:
     """Формулировка задания из шаблона: подставляет {wake_window} и {bedtime}, текст каталога экранирован."""
+    if snapshot.get("composition_version") == 2 and per_week is not None:
+        other = per_week - 2
+        label = "дополнительная" if other == 1 else "дополнительные"
+        return f"Тренировки: 2 силовые + {other} {label} в неделю" + (" · План Б" if plan_b else "")
     text = html.escape(snapshot["checklist_template"], quote=False)
     wake_template = "{wake_window}" in text
     rules = snapshot.get("rules") or {}
     start = _parse_param((params or {}).get("wake_window_start"))
-    key = "plan_b_wake_window_minutes" if plan_b else "wake_window_minutes"
-    if start is not None and rules.get(key):
-        window = wake_window_text(start, int(rules[key]))
+    minutes = rules.get("wake_window_minutes")
+    if plan_b:
+        minutes = rules.get("plan_b_wake_window_minutes", minutes)
+    if start is not None and minutes:
+        window = wake_window_text(start, int(minutes))
     else:
         window = "—"
     bedtime = _parse_param((params or {}).get("bedtime"))
     text = text.replace("{wake_window}", window).replace("{bedtime}", format_time(bedtime) if bedtime else "—")
     plan_b_text = snapshot.get("plan_b_text")
-    if plan_b and plan_b_text and not wake_template:
+    if plan_b and rules.get("plan_b_bedtime_tolerance_minutes") and rules.get("bedtime_tolerance_minutes"):
+        text = text.replace(
+            f"±{rules['bedtime_tolerance_minutes']} минут",
+            f"±{rules['plan_b_bedtime_tolerance_minutes']} минут",
+        )
+    if plan_b and plan_b_text and not (wake_template and rules.get("plan_b_wake_window_minutes")):
         text = f"{text} · План Б: {html.escape(plan_b_text, quote=False)}"
     return text

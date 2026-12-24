@@ -15,7 +15,7 @@ from natrium.services.access import AccessStatus, get_access_status
 from natrium.services.users import get_profile
 
 COMMAND_PAGES: dict[str, Page] = {page: page for page in LABELS if page != "home"}
-COMMAND_PAGES.update(app="home", diary="home", help="home")
+COMMAND_PAGES.update(app="home", help="home")
 
 LEGACY_BUTTONS: dict[str, Page] = {
     kb.BTN_TASKS: "tasks",
@@ -24,7 +24,6 @@ LEGACY_BUTTONS: dict[str, Page] = {
     kb.BTN_ACHIEVEMENTS: "achievements",
     kb.BTN_LIBRARY: "library",
     kb.BTN_SETTINGS: "settings",
-    kb.BTN_DIARY: "home",
     kb.BTN_APP: "home",
     kb.BTN_HOW: "home",
 }
@@ -49,11 +48,12 @@ def check_access_keyboard(settings: Settings, profile: UserProfile | None) -> In
 
 
 async def entry_screen(
-    page: Page, session: AsyncSession, profile: UserProfile | None, status: AccessStatus, settings: Settings,
+    page: Page, session: AsyncSession, user_id: int, profile: UserProfile | None, status: AccessStatus,
+    settings: Settings,
 ) -> tuple[str, InlineKeyboardMarkup]:
     if not status.is_active:
         tz = profile.timezone if profile is not None else settings.default_timezone
-        state = await access_status_text(session, status, tz, settings)
+        state = await access_status_text(session, user_id, status, tz, settings)
         action = "продления или возобновления" if status.state == "expired" else "выдачи"
         return f"{state}\n\nПосле {action} доступа нажми «Проверить доступ».", check_access_keyboard(settings, profile)
     if profile is None or profile.onboarding_completed_at is None:
@@ -69,7 +69,7 @@ async def send_page(
 ) -> None:
     profile = await get_profile(session, db_user.id)
     status = await get_access_status(session, db_user.id, now=clock.now())
-    body, markup = await entry_screen(page, session, profile, status, settings)
+    body, markup = await entry_screen(page, session, db_user.id, profile, status, settings)
     await message.answer(body, reply_markup=markup)
 
 

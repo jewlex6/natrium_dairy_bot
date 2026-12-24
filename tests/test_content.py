@@ -78,9 +78,10 @@ async def test_card_texts_come_from_level_snapshot_and_content_items(world):
     await setup(world, VEG)
     await run_days(world, START, 8)
     why, how, deep = cards(world, "💡")[0], cards(world, "🛠")[0], cards(world, "🔎")[0]
-    assert "Зачем: 🥦 Овощи в 2 приёма пищи" in why and "Клетчатка и сытость" in why
-    assert "Задание:" in how and "Овощи: порция размером с кулак" in how
-    assert "Подготовка:" in how and "Если не получается:" in how and "Овощи в 1 приём" in how
+    assert "Зачем: 🥦 2–3 порции овощей в день" in why
+    assert "Клетчатка, сытость, витамины. Начинаем с того, что добавить, а не убрать." in why
+    assert "Задание:" in how and "Овощи: 2–3 порции в день (порция — с кулак)" in how
+    assert "Подготовка:" in how and "Если не получается:" in how and "1 порция в день" in how
     assert "⏳ ещё не готов: Руководство челленджа: неделя 1, 5 советов про овощи" in how
     assert 'href="https://t.me/natriumcf/3262"' in deep and "Витамины в свежих и замороженных овощах" in deep
     assert 'href="https://youtu.be/aEkzZvVy9nM"' in deep and "о чём: активность, вред ограничений" in deep
@@ -98,7 +99,7 @@ async def test_new_level_after_checkpoint_gets_cards_from_its_own_first_day(worl
     rows = await delivery_rows(world)
     assert all(row.assignment_id != old_assignment.id for row in rows)
     assert [(r.role, r.program_day_index) for r in rows] == [("why", 15), ("how", 17), ("deep", 21)]
-    assert "Зачем: 🚶 Прогулка 30 минут" in cards(world, "💡")[0]
+    assert "Зачем: 🚶 Силовая мини-тренировка" in cards(world, "💡")[0]
 
 
 async def test_catch_up_skips_overdue_cards_without_messages_then_new_assignment_is_normal(world):
@@ -216,13 +217,16 @@ async def test_copy_enabled_and_successful_uses_copy_message(session_factory, cl
     world, uid = await copy_world(session_factory, clock, settings, enabled=True)
     stub_channel(world, monkeypatch)
     await run_days(world, START, 8)
-    (call,) = world.rec.sent(CopyMessage)
-    assert (call.from_chat_id, call.message_id, call.chat_id) == (-10012345, 3262, 777)
+    assert [(call.from_chat_id, call.message_id, call.chat_id) for call in world.rec.sent(CopyMessage)] == [
+        (-10012345, 3262, 777), (-10012345, 3092, 777),
+    ]
     deep = cards(world, "🔎")[0]
-    assert "Дополнительные материалы из канала" in deep and "t.me/natriumcf/3262" not in deep
-    row = next(m for m in await outbox_of(world) if m.ref_key.endswith(":post:" + str(call.message_id)) or m.media == "copy")
-    assert (row.media, row.state) == ("copy", "sent")
-    assert (row.payload["chat"], row.payload["message_id"]) == ("@natriumcf", 3262)
+    assert "Дополнительные материалы из канала" in deep
+    assert "t.me/natriumcf/3262" not in deep and "t.me/natriumcf/3092" not in deep
+    rows = [m for m in await outbox_of(world) if m.media == "copy"]
+    assert [(row.state, row.payload["chat"], row.payload["message_id"]) for row in rows] == [
+        ("sent", "@natriumcf", 3262), ("sent", "@natriumcf", 3092),
+    ]
     assert not any("📎" in t for t in texts_sent(world)) and uid
 
 
@@ -231,17 +235,18 @@ async def test_copy_enabled_but_refused_falls_back_to_link(session_factory, cloc
     stub_channel(world, monkeypatch)
     world.rec.fail_next(CopyMessage, bad_request())
     await run_days(world, START, 8)
-    assert len(world.rec.sent(CopyMessage)) == 1  # повторно не пробуем
+    assert [call.message_id for call in world.rec.sent(CopyMessage)] == [3262, 3092]  # каждый пост один раз
     fallback = [t for t in texts_sent(world) if t.startswith("📎")]
     assert len(fallback) == 1 and "https://t.me/natriumcf/3262" in fallback[0]
-    assert next(m for m in await outbox_of(world) if m.media == "copy").state == "sent" and uid
+    assert [m.state for m in await outbox_of(world) if m.media == "copy"] == ["sent", "sent"] and uid
 
 
 async def test_copy_disabled_sends_only_link(session_factory, clock, settings):
     world, uid = await copy_world(session_factory, clock, settings, enabled=False)
     await run_days(world, START, 8)
     assert world.rec.sent(CopyMessage) == []
-    assert 'href="https://t.me/natriumcf/3262"' in cards(world, "🔎")[0]
+    deep = cards(world, "🔎")[0]
+    assert 'href="https://t.me/natriumcf/3262"' in deep and 'href="https://t.me/natriumcf/3092"' in deep
     assert all(m.media is None for m in await outbox_of(world)) and uid
 
 
@@ -252,17 +257,19 @@ async def test_channel_without_copy_rights_only_gets_fallback(
     world, _ = await copy_world(session_factory, clock, settings, enabled=True)
     stub_channel(world, monkeypatch, status=status, protected=protected)
     await run_days(world, START, 8)
-    assert len(world.rec.sent(GetChat)) == 1
+    assert len(world.rec.sent(GetChat)) == 2
     assert not world.rec.sent(CopyMessage)
-    (fallback,) = [t for t in texts_sent(world) if t.startswith("📎")]
-    assert 'href="https://t.me/natriumcf/3262"' in fallback
+    first, second = [t for t in texts_sent(world) if t.startswith("📎")]
+    assert 'href="https://t.me/natriumcf/3262"' in first
+    assert 'href="https://t.me/natriumcf/3092"' in second
 
 
 async def test_copy_permits_only_the_configured_channel(session_factory, clock, settings):
     world, _ = await copy_world(session_factory, clock, settings, enabled=True, channel="@fictional_channel")
     await run_days(world, START, 8)
     assert not world.rec.sent(GetChat) and not world.rec.sent(CopyMessage)
-    assert 'href="https://t.me/natriumcf/3262"' in cards(world, "🔎")[0]
+    deep = cards(world, "🔎")[0]
+    assert 'href="https://t.me/natriumcf/3262"' in deep and 'href="https://t.me/natriumcf/3092"' in deep
 
 
 async def test_stale_copy_payload_uses_fallback_when_copy_is_disabled(settings):
@@ -296,8 +303,9 @@ async def test_copy_uncertain_result_is_not_repeated(session_factory, clock, set
     world.rec.fail_next(CopyMessage, net_error())
     await run_days(world, START, 9)
     await world.tick(msk(2026, 12, 15, 9, 0))
-    assert len(world.rec.sent(CopyMessage)) == 1 and not any(t.startswith("📎") for t in texts_sent(world))
-    assert next(m for m in await outbox_of(world) if m.media == "copy").state == "uncertain" and uid
+    assert [call.message_id for call in world.rec.sent(CopyMessage)] == [3262, 3092]
+    assert not any(t.startswith("📎") for t in texts_sent(world))
+    assert [m.state for m in await outbox_of(world) if m.media == "copy"] == ["uncertain", "sent"] and uid
 
 
 # --- недостающие материалы ------------------------------------------------------------------------------------
@@ -309,10 +317,10 @@ async def test_content_gaps_lists_preparing_items_by_level_and_library(world):
         titles = {r[3] for r in rows}
         library = [r for r in rows if r[0].startswith("библиотека")]
         levels = (await s.scalars(select(Level.key))).all()
-    assert len(rows) == total > 0 and len(levels) == 24
+    assert len(rows) == total > 0 and len(levels) == 26
     assert "Руководство челленджа: неделя 1, 5 советов про овощи" in titles and library
     first = next(r for r in rows if "Руководство челленджа: неделя 1, 5" in r[3])
-    assert first[0] == "nutrition · уровень 1: Овощи в 2 приёма пищи" and first[1:3] == ("how", "guide")
+    assert first[0] == "nutrition · уровень 1: 2–3 порции овощей в день" and first[1:3] == ("how", "guide")
 
 
 async def test_missing_video_has_no_link_on_day_three_and_appears_in_gaps(world):

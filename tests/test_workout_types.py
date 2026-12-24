@@ -5,7 +5,8 @@ import pytest
 from aiogram.methods import EditMessageText
 from sqlalchemy import select
 
-from natrium.models import Assignment, BotOutbox, DirectionWeek, PointsLedger, ProgramWeek, ProgressOffer, UserEvent
+from natrium.models import Assignment, BotOutbox, DirectionWeek, Level, PointsLedger, ProgramWeek, ProgressOffer, UserEvent
+from natrium.services import assignments as asg
 from natrium.services.checklists import load_snapshot, mark_line, week_done_counts
 from natrium.services.progression import answer_offer
 from natrium.services.schedule import MORNING
@@ -17,6 +18,22 @@ START = date(2026, 11, 30)
 
 async def setup(world, *, accelerated=False, plan_b=False, frequency=3, typed=True):
     world.clock.set(msk(2026, 11, 30, 9))
+    # Восстанавливаем условия выданной до обновления карточки.
+    async with world.session_factory.begin() as session:
+        level = await session.scalar(select(Level).where(Level.key == "activity.combined_training"))
+        level.key = LEVEL
+        level.title = "3 активности в неделю"
+        level.task_text = "3 активности в неделю: 2 силовые + 1 новая или любимая"
+        level.checklist_template = "Активность: силовая или новая/любимая"
+        level.target_per_week = 3
+        level.target_choices = None
+        level.min_start_per_week = None
+        level.plan_b_text = "2 активности"
+        level.plan_b_target_per_week = 2
+        level.rules = {"composition": [
+            {"kind": "strength", "count": 2, "label": "Силовая"},
+            {"kind": "other", "count": 1, "label": "Новая или любимая активность"},
+        ]}
     uid = await create_user(world, levels={LEVEL: {"days": [0, 3, 5]}}, start_date=START)
     async with world.session_factory.begin() as session:
         assignment = await session.scalar(select(Assignment).where(Assignment.user_id == uid))
@@ -224,3 +241,56 @@ async def test_returned_habit_keeps_typed_snapshot(world):
     assert (await mark(world, uid, row)).status == "denied"
     assert (await mark(world, uid, row, "strength")).status == "ok"
     assert await counted(world, uid, row.assignment_id) == 1
+
+
+@pytest.mark.parametrize(("target", "types", "credited"), [
+    (4, ("strength", "strength", "other", "other"), 4),
+    (4, ("strength", "strength", "strength", "other"), 3),
+    (5, ("strength", "strength", "other", "other", "other"), 5),
+    (5, ("other", "other", "other", "other", "strength"), 4),
+])
+async def test_final_training_composition(world, target, types, credited):
+    world.clock.set(msk(2026, 11, 30, 9))
+    uid = await create_user(world, levels={
+        "activity.combined_training": {"days": list(range(target)), "already_doing": True},
+    }, start_date=START)
+    async with world.session_factory() as session:
+        assignment = await session.scalar(select(Assignment).where(Assignment.user_id == uid))
+        assert assignment.level_snapshot["composition_version"] == 2
+        assert assignment.target_per_week == target
+    for day, kind in enumerate(types):
+        _, line = await issue(world, uid, day)
+        assert (await mark(world, uid, line, kind)).status == "ok"
+    assert await counted(world, uid, assignment.id) == credited
+    for day in range(len(types), 8):
+        await issue(world, uid, day)
+    async with world.session_factory() as session:
+        term = await session.scalar(select(DirectionWeek).where(
+            DirectionWeek.assignment_id == assignment.id, DirectionWeek.program_week == 1,
+        ))
+        assert (term.done, term.outcome) == (credited, "checkpoint" if credited == target else "accelerated_failed")
+
+
+@pytest.mark.parametrize("plan_b", [False, True])
+async def test_final_training_reduced_frequency_keeps_strength_requirement(world, plan_b):
+    world.clock.set(msk(2026, 11, 30, 9))
+    uid = await create_user(world, levels={}, start_date=START)
+    async with world.session_factory.begin() as session:
+        level = await session.scalar(select(Level).where(Level.key == "activity.combined_training"))
+        assignment = await asg.create_setup_assignment(session, uid, level)
+        await asg.choose_frequency(session, assignment, 4)
+        await asg.choose_frequency(session, assignment, 3)
+        for day in range(3):
+            await asg.toggle_day(session, assignment, day)
+        await asg.confirm_days(session, assignment)
+        await asg.answer_prep_step(session, assignment, done=False, now=world.clock.now())
+        await asg.activate_assignment(session, assignment, now=world.clock.now())
+        assignment.plan_b = plan_b
+        assert assignment.level_snapshot["composition_version"] == 2
+        assert assignment.target_per_week == 4 and assignment.personal_per_week == 3
+    for day, kind in enumerate(("other", "other", "strength", "strength")):
+        _, line = await issue(world, uid, day)
+        assert (await mark(world, uid, line, kind)).status == "ok"
+        assert await counted(world, uid, assignment.id) == (1, 1, 2, 3)[day]
+    _, line = await issue(world, uid, 4)
+    assert line is None

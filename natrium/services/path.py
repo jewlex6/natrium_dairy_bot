@@ -1,4 +1,4 @@
-"""Путь по направлениям (этап 04, фаза B): 8 уровней каталога, пройденные / текущий / следующие.
+"""Путь по направлениям (этап 04, фаза B): уровни каталога, пройденные / текущий / следующие.
 
 Пройденные и текущий берутся из назначений пользователя (снимок уровня), будущие — из каталога.
 Копии-возвраты (`return_of_assignment_id`) путь не меняют. Сервис только читает.
@@ -15,8 +15,6 @@ from natrium.services.assignments import render_line_text
 from natrium.services.checklists import week_done_counts
 from natrium.services.workouts import WorkoutProgress, direction_weeks, typed_workouts, workout_counts, workout_terms
 
-MAIN_LEVELS = 6
-COMPOSITION_EXPLANATION = "Состав недели: до 2 силовых + до 1 другой. Для полной цели нужны все три."
 TRANSITION_EXPLANATION = (
     "Обычный переход: 2 успешные недели подряд на полной цели. При ускорении достаточно одной "
     "успешной недели на полной цели. Неуспешная неделя снимает ускорение.",
@@ -49,7 +47,8 @@ class AssignmentBasis:
     @property
     def composition_text(self) -> str:
         if self.requires_composition:
-            return COMPOSITION_EXPLANATION
+            other = self.per_week - 2
+            return f"Состав недели: 2 силовые + {other} " + ("другая тренировка." if other == 1 else "другие тренировки.")
         if self.typed:
             return "Типы отметок: силовая и другая активность. В зачёт идёт общее число."
         return ""
@@ -66,7 +65,7 @@ def assignment_basis(a: Assignment, week: DirectionWeek | None = None) -> Assign
     return AssignmentBasis(
         title=snap.get("title", snap.get("key", "")),
         task=snap.get("task_text") or "",
-        report_text=html.unescape(render_line_text(snap, a.params, plan_b=plan_b))
+        report_text=html.unescape(render_line_text(snap, a.params, plan_b=plan_b, per_week=per_week))
         if snap.get("checklist_template") and (week is None or week.done is None) else "",
         variant_key=snap.get("variant_key"),
         report_scope=snap.get("report_scope"),
@@ -147,6 +146,14 @@ class DirectionPath:
     description: str | None = None
 
     @property
+    def current_index(self) -> int:
+        """Порядковый номер на шкале без пропусков каталожной нумерации."""
+        if self.maintenance:
+            return self.total
+        return next((index for index, level in enumerate(self.levels, 1)
+                     if level.position == self.current_position), min(self.total, self.done_count + 1))
+
+    @property
     def done_count(self) -> int:
         return sum(1 for level in self.levels if level.state == "done")
 
@@ -180,17 +187,19 @@ def level_bar(position: int, total: int) -> str:
 
 async def direction_paths(session: AsyncSession, user_id: int) -> list[DirectionPath]:
     directions = list((await session.scalars(select(Direction).order_by(Direction.position))).all())
-    catalog: dict[str, list[Level]] = {}
-    for level in (await session.scalars(
-        select(Level).where(Level.is_active.is_(True)).order_by(Level.direction_code, Level.position)
-    )).all():
-        catalog.setdefault(level.direction_code, []).append(level)
     mine: dict[tuple[str, int], list[Assignment]] = {}
     for a in (await session.scalars(
         select(Assignment).where(Assignment.user_id == user_id, Assignment.return_of_assignment_id.is_(None))
         .order_by(Assignment.id)
     )).all():
         mine.setdefault((a.direction_code, a.level_id), []).append(a)
+    catalog: dict[str, list[Level]] = {}
+    for level in (await session.scalars(
+        select(Level)
+        .where(or_(Level.is_active.is_(True), Level.id.in_([level_id for _, level_id in mine])))
+        .order_by(Level.direction_code, Level.position).execution_options(populate_existing=True)
+    )).all():
+        catalog.setdefault(level.direction_code, []).append(level)
     completed = set((await session.scalars(
         select(UserEvent.event_key).where(UserEvent.user_id == user_id, UserEvent.kind == "direction_completed")
     )).all())
@@ -224,12 +233,20 @@ async def direction_paths(session: AsyncSession, user_id: int) -> list[Direction
                 else level.difficulty
             )
             path_levels.append(PathLevel(level.position, title, level.tier, state, aid, difficulty))
+        if current_assignment is None:
+            current_assignment = next((
+                a.id for (code, _), assignments in mine.items() if code == d.code
+                for a in assignments if a.status == "active"
+            ), None)
         total = len(path_levels)
         if maintenance:
-            position = total
+            position = path_levels[-1].position if path_levels else 1
         else:
-            position = next((p.position for p in path_levels if p.state in ("current", "pending", "scheduled")), None) or min(
-                total, sum(1 for p in path_levels if p.state == "done") + 1)
+            position = next(
+                (p.position for p in path_levels if p.state in ("current", "pending", "scheduled")),
+                next((p.position for p in path_levels if p.state == "locked"),
+                     path_levels[-1].position if path_levels else 1),
+            )
         result.append(DirectionPath(d.code, d.emoji, d.title, path_levels, max(position, 1), total, maintenance,
                                     current_assignment, d.description))
     return result

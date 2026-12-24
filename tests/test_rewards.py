@@ -154,7 +154,7 @@ async def test_perfect_day_gives_bonus_and_its_own_phrase(world):
 async def test_perfect_day_needs_three_done_and_offplan_done_counts(world):
     """Две строки «сделано» из двух — не идеальный день; внеплановое «Уже сделано» считается третьим."""
     uid = await setup(world, {"activity.walk_20": {}, "sleep.wake_window_2h": {},
-                              "nutrition.shopping": {"days": [5]}})
+                              "nutrition.meal_prep": {"days": [5]}})
     cl = await press_day(world, uid, 0, "d")  # две ежедневные строки + внеплановая «Уже сделано»
     lines = await world.lines(cl.id)
     assert sorted(line.kind for line in lines) == ["daily", "daily", "weekly_offplan"]
@@ -299,8 +299,11 @@ async def test_challenge_fifty_once_and_explorer_after_four(world):
     for week in (1, 2, 3, 4):
         if week > 1:
             await play(world, uid, week - 1, {"nutrition": 1}, days=7)
-        await world.press(f"mc:{week}")
-        await world.press(f"mc:{week}")  # двойное нажатие
+        checklist = await open_day(world, uid, (week - 1) * 7)
+        message = next(m for m in world.rec.screen() if m.id == checklist.message_id)
+        assert f"mc:{week}" in [button.callback_data for row in message.reply_markup.inline_keyboard for button in row]
+        await world.press(f"mc:{week}", message_id=checklist.message_id)
+        await world.press(f"mc:{week}", message_id=checklist.message_id)  # двойное нажатие
         rows = await ledger(world, uid, "challenge")
         assert len(rows) == week and all(p.points == 50 for p in rows)
         if week < 4:

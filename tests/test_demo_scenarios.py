@@ -58,7 +58,7 @@ async def test_week_close_summary_checkpoint_and_card(dworld, tmp_path, monkeypa
     assert "Итоги недели 1" not in "".join(texts(w))  # история не пересылается
     assert w.sends().index(summary) < w.sends().index(checkpoint)
     assert checkpoint.reply_markup.inline_keyboard[0][0].web_app is not None
-    assert "Прогулка 20 минут" in checkpoint.text and "Прогулка 30 минут" in checkpoint.text
+    assert "Прогулка 20 минут" in checkpoint.text and "Силовая мини-тренировка" in checkpoint.text
     assert len(w.sends()) == 3  # итог, чек-поинт и чек-лист следующего дня
     assert [c.report_date for c in await w.checklists(uid)][-1] == date(2026, 12, 8)
     (pending,) = await assignments_of(w, uid, "setup")

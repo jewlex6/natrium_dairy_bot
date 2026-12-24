@@ -35,7 +35,7 @@ from urllib.parse import urlencode, urlsplit
 
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.bot import keyboards as kb
@@ -189,7 +189,7 @@ async def on_onboarding_start(
         status = await get_access_status(session, db_user.id, now=ctx.now)
         if not status.is_active:  # начать можно только с активным доступом, продолжить — и без него
             tz = await user_timezone(session, db_user, settings)
-            await ctx.send(await access_status_text(session, status, tz, settings), kb.no_access_keyboard())
+            await ctx.send(await access_status_text(session, db_user.id, status, tz, settings), kb.no_access_keyboard())
         else:
             ctx.profile.onboarding_step = "timezone"
             await show_step(ctx)
@@ -476,9 +476,8 @@ def card_keyboard(a: Assignment) -> InlineKeyboardMarkup | None:
             for i, label in enumerate(DAY_LABELS)
         ]
         rows = [days[:4], days[4:], [InlineKeyboardButton(text=ready_label(a), callback_data=f"as:{a.id}:ok")]]
-        if a.level_snapshot["cadence"] == "weekly" or "variant_key" in a.level_snapshot:
-            label = "✅ Уже делаю это" if a.already_doing else "Уже делаю это"
-            rows.append([InlineKeyboardButton(text=label, callback_data=f"as:{a.id}:ad")])
+        label = "✅ Уже делаю это" if a.already_doing else "Уже делаю это"
+        rows.append([InlineKeyboardButton(text=label, callback_data=f"as:{a.id}:ad")])
         return InlineKeyboardMarkup(inline_keyboard=rows)
     if step == "prep":
         return InlineKeyboardMarkup(inline_keyboard=[[
@@ -515,12 +514,15 @@ async def card_text(session: AsyncSession, a: Assignment, direction: Direction, 
     if step == "frequency":
         prompt = render(t["onboarding.freq_weekly"]) if snap["cadence"] == "weekly" else render(
             t["onboarding.freq_daily"], target=snap["target_per_week"])
+        if a.target_per_week is None:
+            prompt = "Выбери цель уровня."
+        elif snap["cadence"] == "weekly":
+            prompt = f"С какой частоты начнёшь? Цель уровня — {a.target_per_week} в неделю."
         prompt += f"\n\n«Уже делаю это» — {html.escape(render(t['onboarding.already_hint']))}"
     elif step == "days":
         key = "onboarding.days_weekly" if snap["cadence"] == "weekly" else "onboarding.days_daily"
         prompt = render(t[key], need=asg.week_target(a))
-        if snap["cadence"] == "weekly" or "variant_key" in snap:
-            prompt += "\n\n" + render(t["onboarding.days_already" if a.already_doing else "onboarding.days_already_hint"])
+        prompt += "\n\n" + render(t["onboarding.days_already" if a.already_doing else "onboarding.days_already_hint"])
     elif step == "params":
         param = asg.missing_required_params(a)[0]
         if param["key"] == "wake_window_start":
@@ -534,12 +536,12 @@ async def card_text(session: AsyncSession, a: Assignment, direction: Direction, 
         prompt = ""
     if not full:
         return f"{head}\n\n{prompt}"
-    rules = snap.get("rules") or {}
-    extra = "".join(
-        f"\n\n{html.escape(rules[k])}" for k in ("weekly_hint", "medical_warning") if rules.get(k)
-    )
+    extra = "".join(f"\n\n{html.escape(hint)}" for hint in asg.setup_hints(snap))
     tip = render(t["onboarding.card_tip"], tip=snap["prep_step_text"]) if snap.get("prep_step_text") else ""
-    checkpoint = render(t["onboarding.card_checkpoint"], goal=goal_phrase(snap))
+    goal_snapshot = snap if a.target_per_week is None else {
+        **snap, "target_choices": None, "target_per_week": a.target_per_week,
+    }
+    checkpoint = render(t["onboarding.card_checkpoint"], goal=goal_phrase(goal_snapshot))
     body = render(
         t["onboarding.card"], task=snap["task_text"], why=snap["why_text"],
         raw={"head": head, "tip": tip, "checkpoint": checkpoint, "extra": extra},
@@ -573,10 +575,20 @@ async def continue_tasks(ctx: Ctx, *, intro: bool = False) -> None:
     active = {a.direction_code for a in await asg.active_assignments(ctx.session, ctx.user.id)}
     if intro:
         await ctx.say("onboarding.tasks_intro")
-    for level in await asg.first_levels(ctx.session):
-        if level.direction_code in active:
+    directions = await ctx.session.scalars(select(Direction.code).order_by(Direction.position))
+    for direction in directions:
+        if direction in active:
             continue
-        a = await asg.create_setup_assignment(ctx.session, ctx.user.id, level)
+        await asg.lock_catalog_direction(ctx.session, direction)
+        a = await ctx.session.scalar(select(Assignment).where(
+            Assignment.user_id == ctx.user.id, Assignment.direction_code == direction,
+            Assignment.status == "setup",
+        ))
+        if a is None:
+            levels = await asg.first_levels(ctx.session, direction=direction)
+            if not levels:
+                continue
+            a = await asg.create_setup_assignment(ctx.session, ctx.user.id, levels[0])
         await present_card(ctx, a)
         return
     await finish_onboarding(ctx)
@@ -754,7 +766,7 @@ async def finish_onboarding(ctx: Ctx) -> None:
             report=format_report_date(plan.report_date),
         )
     else:
-        access = await access_status_text(ctx.session, status, p.timezone, ctx.settings)
+        access = await access_status_text(ctx.session, ctx.user.id, status, p.timezone, ctx.settings)
         body = f"Готово! Чек-лист, настройки и помощь — в меню внизу.\n\n{access}"
         if status.is_active:
             body += f"\n\n{NO_SLOT_BEFORE_END}"

@@ -14,9 +14,10 @@ async def test_legacy_diary_ui_opens_habits_and_food_input_has_no_effect(world, 
     await world.command("/diary")
     await world.press("diary:edit")
     assert len(world.sends()) == 2
-    for reply in world.sends():
-        button = reply.reply_markup.inline_keyboard[0][0]
-        assert parse_qs(urlsplit(button.web_app.url).query)["page"] == ["home"]
+    locked, legacy = world.sends()
+    assert "Дневник питания пока закрыт" in locked.text  # /diary — новый дневник, а не переход в приложение
+    button = legacy.reply_markup.inline_keyboard[0][0]
+    assert parse_qs(urlsplit(button.web_app.url).query)["page"] == ["home"]
     await world.dp.feed_update(world.bot, text_update("Овсянка 120 г", tg_user()))
     assert len(world.sends()) == 2
     provider.assert_not_awaited()

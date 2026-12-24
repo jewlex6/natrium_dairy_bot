@@ -29,6 +29,7 @@ STATUS_KEYS = tuple(k for k, _ in STATUSES)
 MILESTONES = (3, 7, 14, 30, 50, 75, 100)
 MILESTONE_ACHIEVEMENTS = {7: "streak_7", 30: "streak_30", 100: "streak_100"}
 
+FREEZE_PRICE = 200
 MAX_FREEZES = 2
 START_FREEZES = 1
 BREAK_DAYS = 3  # перерыв: столько дней без отметок подряд
@@ -56,7 +57,7 @@ ACHIEVEMENTS: tuple[Achievement, ...] = tuple(
         ("perfect_week", "🌟"),
         ("first_checkpoint_nutrition", "🥦"), ("first_checkpoint_sleep", "😴"), ("first_checkpoint_activity", "🚶"),
         ("mastery_nutrition", "🏅"), ("mastery_sleep", "🏅"), ("mastery_activity", "🏅"),
-        ("stage_1", "1️⃣"), ("stage_2", "2️⃣"), ("stage_3", "3️⃣"), ("stage_4", "4️⃣"),
+        ("stage_1", "1️⃣"), ("stage_2", "2️⃣"), ("stage_3", "3️⃣"), ("stage_4", "4️⃣"), ("stage_5", "5️⃣"),
         ("explorer", "🧭"), ("comeback", "🔁"), ("honest", "📝"),
     ), 1)
 )

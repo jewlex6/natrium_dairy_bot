@@ -11,7 +11,7 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError
 from aiogram.methods import (
     AnswerCallbackQuery, CopyMessage, DeleteMessage, EditMessageReplyMarkup, EditMessageText, SendMessage,
-    SendPhoto, TelegramMethod,
+    SendMediaGroup, SendPhoto, TelegramMethod,
 )
 from aiogram.types import CallbackQuery, Chat, Message, MessageEntity, MessageId, Update, User
 
@@ -61,12 +61,23 @@ class RecordingSession(BaseSession):
             )
         if isinstance(method, SendPhoto):
             mid = next(_ids)
-            self.photos.append(bytes(method.photo.data))  # BufferedInputFile
+            if not isinstance(method.photo, str):
+                self.photos.append(bytes(method.photo.data))  # BufferedInputFile
             shown = Msg(mid, method.caption or "", method.reply_markup)
             self.timeline.append(shown)
             self._chat[mid] = shown
             return Message(message_id=mid, date=datetime.now(UTC), chat=Chat(id=method.chat_id, type="private"),
                            caption=method.caption)
+        if isinstance(method, SendMediaGroup):
+            messages = []
+            for media in method.media:
+                mid = next(_ids)
+                shown = Msg(mid, media.caption or "", None)
+                self.timeline.append(shown)
+                self._chat[mid] = shown
+                messages.append(Message(message_id=mid, date=datetime.now(UTC),
+                                        chat=Chat(id=method.chat_id, type="private"), caption=media.caption))
+            return messages
         if isinstance(method, CopyMessage):
             mid = next(_ids)
             shown = Msg(mid, f"[копия поста {method.from_chat_id}/{method.message_id}]", method.reply_markup)

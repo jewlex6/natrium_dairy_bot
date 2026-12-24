@@ -1,6 +1,5 @@
 """Настройки приложения из переменных окружения и файла .env."""
 
-from decimal import Decimal
 from functools import lru_cache
 
 from pydantic import Field, SecretStr
@@ -27,7 +26,6 @@ class Settings(BaseSettings):
     admin_session_ttl_hours: int = Field(default=12, ge=1, le=24 * 30)
     admin_login_max_failures: int = Field(default=5, ge=1, le=100)
     admin_login_window_seconds: int = Field(default=900, ge=1, le=86400)
-    admin_ai_daily_budget_usd: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     admin_cookie_secure: bool = False
     bootstrap_admin_username: str | None = None
     bootstrap_admin_password: SecretStr | None = None
