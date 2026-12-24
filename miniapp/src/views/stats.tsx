@@ -3,7 +3,7 @@ import type { View } from '../api'
 import { viewOf } from '../contract'
 import { plural } from '../format'
 import { useEnv } from './context'
-import { ActionButton, HalfBarbell } from './parts'
+import { ActionButton, WeekBell } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
@@ -123,12 +123,13 @@ export function PlatesView({ view }: { view: Of<'plates'> }) {
   return (
     <section className="card">
       <h2>{view.title}</h2>
-      <p>{view.text}</p>
+      {/* Подпись объясняет рисунок, поэтому живёт рядом с ним; серверный `view.text` описывает прежние блины. */}
+      <p>Каждый слой гири — день, когда задание сделано.</p>
       <div className="stack">
         {view.rows.map((row, i) => (
           <div className="stk" key={i}>
             <span>{row.emoji} {row.title}<small>{row.done} из {row.total}</small></span>
-            <HalfBarbell done={row.done} total={row.total} />
+            <WeekBell done={row.done} total={row.total} />
           </div>
         ))}
       </div>

@@ -123,7 +123,7 @@ export function LoadingBarbell() {
 
 const BELL_SHAPE = 'M27 27C20 8 28 3 40 3C52 3 60 8 53 27C62 32 67 40 67 49C67 60 61 67 55 71L25 71C19 67 13 60 13 49C13 40 18 32 27 27ZM34 24L46 24C50 13 47 10 40 10C33 10 30 13 34 24Z'
 
-/** Гиря «сделано / всего» для недели в задании: каждая отметка заполняет один слой снизу вверх. */
+/** Гиря «сделано / всего» для недели в задании и статистики за 7 дней: каждая отметка заполняет один слой снизу вверх. */
 export function WeekBell({ done, total, dark }: { done: number; total: number; dark?: boolean }) {
   const clip = `bell${useId().replace(/\W/g, '')}`
   const n = Math.max(1, Math.min(Math.round(total), 14))
@@ -139,28 +139,6 @@ export function WeekBell({ done, total, dark }: { done: number; total: number; d
         ))}
       </g>
     </svg>
-  )
-}
-
-/** Полуштанга «сделано / всего» в статистике за 7 дней. */
-export function HalfBarbell({ done, total }: { done: number; total: number }) {
-  const n = Math.max(1, Math.min(Math.round(total), 14))
-  const filled = Math.max(0, Math.min(Math.round(done), n))
-  const sleeve = 15 * n + 13
-  const width = Math.max(220, 44 + 15 * n + 12)
-  return (
-    <div className="half" role="img" aria-label={`${done} из ${total}`}>
-      <svg viewBox={`0 0 ${width} 54`} aria-hidden="true">
-        <rect x="0" y="24" width="30" height="6" rx="3" fill="#8f8486" />
-        <rect x="0" y="23" width="22" height="8" rx="3" fill="#6f6466" />
-        <rect x="30" y="13" width="9" height="28" rx="3" fill="#c9bcbf" />
-        <rect x="39" y="23.5" width={sleeve} height="7" rx="3.5" fill="#b3a7a9" />
-        {Array.from({ length: n }, (_, k) => k < filled
-          ? <rect key={k} x={44 + 15 * k} y="2" width="10" height="50" rx="3.5" fill="#e3194b" />
-          : <rect key={k} x={44 + 15 * k + 0.75} y="2.75" width="8.5" height="48.5" rx="3" fill="none" stroke="var(--line)" strokeWidth="1.5" strokeDasharray="3 3" />)}
-        <rect x={44 + 15 * n + 6} y="20" width="6" height="14" rx="2" fill="#a99c9e" />
-      </svg>
-    </div>
   )
 }
 
