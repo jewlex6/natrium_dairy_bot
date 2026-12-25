@@ -15,7 +15,7 @@ from natrium.models import (
     BotText,
     ContentItem,
     Level,
-    MiniChallenge,
+    LevelChallenge,
     Survey,
     SurveyAnswer,
     TelegramUser,
@@ -290,7 +290,8 @@ async def test_level_edit_over_http_reaches_next_checklist_and_tasks(world, clie
     r = await client.post(f"/catalog/levels/{level.id}", data=data)
     assert r.status_code == 303 and "saved=1" in r.headers["location"] and "n=1" in r.headers["location"]
     page = (await client.get(r.headers["location"])).text
-    assert "Сохранено. Текст обновлён в 1 текущих заданиях; частоты применятся к новым назначениям." in page
+    assert ("Сохранено. Это уже видит 1 ученик. "
+            "Новая нагрузка начнёт действовать со следующей недели у 1 ученика.") in page
     assert 'value="Овощи 2.0"' in page
     # уровень и снимок: тексты — да, частота снимка — нет
     after = await get_level(world, "nutrition.vegetables")
@@ -346,8 +347,14 @@ async def test_level_conflict_409_and_repeat_submit(world, client, session_facto
         other.why_text = "Чужое «зачем»"
         await s.commit()
     r = await client.post(f"/catalog/levels/{level.id}", data=data)
-    assert r.status_code == 409 and "Запись уже изменили, обнови страницу" in r.text
-    assert (await get_level(world, "nutrition.vegetables")).why_text == "Чужое «зачем»"
+    assert r.status_code == 409 and "уровень изменили в другом окне" in r.text and "Моё «зачем»" in r.text
+    changed = await get_level(world, "nutrition.vegetables")
+    assert changed.why_text == "Чужое «зачем»"
+    # форма получила свежую версию: повторное сохранение осознанно записывает свой ввод
+    assert STAMP_RE.search(r.text).group(1) == changed.updated_at.isoformat()
+    again = await client.post(f"/catalog/levels/{level.id}", data={**data, "updated_at": STAMP_RE.search(r.text).group(1)})
+    assert again.status_code == 303
+    assert (await get_level(world, "nutrition.vegetables")).why_text == "Моё «зачем»"
     # повтор той же формы после успешного сохранения — успех без второго эффекта
     fresh = await level_form_data(client, await get_level(world, "nutrition.vegetables"), csrf, why_text="Итог")
     first = await client.post(f"/catalog/levels/{level.id}", data=fresh)
@@ -539,64 +546,42 @@ async def test_content_over_http(world, client, session_factory):
     await setup(world, None)
     csrf = await login(client)
     async with session_factory() as s:
-        post = await s.scalar(select(ContentItem).where(ContentItem.source_type == "telegram_post").limit(1))
-    page = (await client.get(f"/catalog/content/{post.id}")).text
-    stamp = STAMP_RE.search(page).group(1)
-    base = {"csrf_token": csrf, "updated_at": stamp, "title": "Новое название", "body": "", "status": "ready",
-            "url": "https://t.me/natriumcf/321", "position": str(post.position)}
+        post = await s.scalar(select(ContentItem).where(
+            ContentItem.source_type == "telegram_post", ContentItem.level_id.is_not(None)).limit(1))
+    url = f"/catalog/content/shelf/level-{post.level_id}/{post.id}"
+    base = {"csrf_token": csrf, "updated_at": post.updated_at.isoformat(), "title": "Новое название", "body": "",
+            "status": "ready", "url": "https://t.me/natriumcf/321", "role": post.role,
+            "source_type": post.source_type}
     for bad_url in ("javascript:alert(1)", "ftp://x", "t.me/x", "https://t.me/natriumcf/abc"):
-        r = await client.post(f"/catalog/content/{post.id}", data={**base, "url": bad_url})
-        assert r.status_code == 422 and "field-error" in r.text
+        r = await client.post(url, data={**base, "url": bad_url})
+        assert r.status_code == 422 and "url" in r.json()["errors"]
     async with session_factory() as s:
         assert (await s.get(ContentItem, post.id)).title == post.title
-    r = await client.post(f"/catalog/content/{post.id}", data=base)
-    assert r.status_code == 303 and "saved=1" in r.headers["location"]
+    r = await client.post(url, data=base)
+    assert r.status_code == 200 and r.json()["changed"]
     async with session_factory() as s:
         saved = await s.get(ContentItem, post.id)
         assert (saved.title, saved.url) == ("Новое название", "https://t.me/natriumcf/321")
     # устаревшая форма с другими значениями — 409
-    r = await client.post(f"/catalog/content/{post.id}", data={**base, "title": "Ещё одно"})
+    r = await client.post(url, data={**base, "title": "Ещё одно"})
     assert r.status_code == 409
-    # фильтры списка
-    assert "Новое название" in (await client.get("/catalog/content?topic=" + post.topic)).text
-    assert "Материалов по такому фильтру нет" in (await client.get("/catalog/content?level=99999")).text
+    assert "Новое название" in (await client.get(f"/catalog/content?shelf=level-{post.level_id}")).text
 
-
-async def test_challenge_and_text_over_http(world, client, session_factory):
+async def test_text_over_http(world, client, session_factory):
     await setup(world, None)
     csrf = await login(client)
     async with session_factory() as s:
-        ch = await s.scalar(select(MiniChallenge).order_by(MiniChallenge.position).limit(1))
         row = await s.get(BotText, "checklist.none_open")
-    page = (await client.get(f"/catalog/challenges/{ch.id}")).text
-    stamp = STAMP_RE.search(page).group(1)
-    r = await client.post(f"/catalog/challenges/{ch.id}", data={"csrf_token": csrf, "updated_at": stamp, "text": ""})
-    assert r.status_code == 422
-    r = await client.post(f"/catalog/challenges/{ch.id}", data={"csrf_token": csrf, "updated_at": stamp,
-                                                                "text": "Новый челлендж"})
-    assert r.status_code == 303
-    async with session_factory() as s:
-        assert (await s.get(MiniChallenge, ch.id)).text == "Новый челлендж"
-    assert "Новый челлендж" in (await client.get("/catalog/challenges")).text
 
-    # шаблон сообщения
-    page = (await client.get("/catalog/texts/checklist.none_open")).text
-    stamp = STAMP_RE.search(page).group(1)
-    for bad in ("Привет {unknown}", "<script>alert(1)</script>", "<b>не закрыт", "Скобка {"):
-        r = await client.post("/catalog/texts/checklist.none_open", data={"csrf_token": csrf, "updated_at": stamp, "body": bad})
-        assert r.status_code == 422 and "field-error" in r.text
-    async with session_factory() as s:
-        assert (await s.get(BotText, "checklist.none_open")).body == row.body
-    r = await client.post("/catalog/texts/checklist.none_open", data={"csrf_token": csrf, "updated_at": stamp,
-                                                              "body": "Пока заданий нет 🌱"})
+    # тексты (подробно — tests/test_admin_texts.py): правка из раздела видна боту сразу
+    page = (await client.get("/catalog/texts?section=checklist")).text
+    stamp = re.search(r'name="stamp:checklist.none_open" value="([^"]+)"', page).group(1)
+    r = await client.post("/catalog/texts?section=checklist", data={
+        "csrf_token": csrf, "stamp:checklist.none_open": stamp, "orig:checklist.none_open": row.body,
+        "body:checklist.none_open": "Пока заданий нет 🌱"})
     assert r.status_code == 303
     async with session_factory() as s:
-        assert await text(s, "checklist.none_open") == "Пока заданий нет 🌱"  # бот видит сразу
-    r = await client.post("/catalog/texts/checklist.none_open", data={"csrf_token": csrf, "updated_at": stamp, "body": "Иначе"})
-    assert r.status_code == 409
-    found = (await client.get("/catalog/texts?q=checklist.none_open")).text
-    assert "checklist.none_open" in found and "Пока заданий нет" in found
-    assert "checklist.none_open" in (await client.get("/catalog/texts?prefix=checklist")).text
+        assert await text(s, "checklist.none_open") == "Пока заданий нет 🌱"
     assert (await client.get("/catalog")).headers["location"] == "/catalog/levels"
 
 
@@ -609,11 +594,10 @@ async def test_unauthenticated_pages_redirect_and_leak_nothing(world, client, se
         await s.commit()
         level = await s.scalar(select(Level).limit(1))
         item = await s.scalar(select(ContentItem).limit(1))
-        ch = await s.scalar(select(MiniChallenge).limit(1))
     tg = str((await get_level_user(session_factory, uid)).telegram_id)
     gets = [f"/users/{uid}", "/users", "/catalog", "/catalog/levels", f"/catalog/levels/{level.id}?direction={level.direction_code}", "/catalog/content",
-            f"/catalog/content/{item.id}", "/catalog/challenges", f"/catalog/challenges/{ch.id}", "/catalog/texts",
-            "/catalog/texts/checklist.none_open", "/surveys", "/surveys?stage=1", f"/users/{uid}/demo"]
+            f"/catalog/content/{item.id}", "/catalog/challenges", "/catalog/texts",
+            "/catalog/texts?section=checklist", "/catalog/texts/checklist.none_open", "/surveys", "/surveys?stage=1", f"/users/{uid}/demo"]
     for path in gets:
         r = await client.get(path)
         assert r.status_code in (303, 404), path
@@ -624,8 +608,9 @@ async def test_unauthenticated_pages_redirect_and_leak_nothing(world, client, se
     posts = [f"/users/{uid}/access", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
              "/catalog/levels/new",
              "/catalog/levels/new",
-             f"/catalog/content/{item.id}", f"/catalog/challenges/{ch.id}",
-             "/catalog/texts/checklist.none_open"]
+             f"/catalog/content/shelf/sleep/{item.id}", "/catalog/content/preview",
+             "/catalog/challenges", "/catalog/challenges/preview",
+             "/catalog/texts?section=checklist", "/catalog/texts/preview?section=checklist"]
     for path in posts:
         r = await client.post(path, data={"csrf_token": "x", "title": "Взлом", "body": "Взлом", "text": "Взлом",
                                           "value": "1", "request_key": "k" * 20})
@@ -647,10 +632,10 @@ async def test_csrf_is_required_on_every_post(world, client, session_factory):
     async with session_factory() as s:
         level = await s.scalar(select(Level).limit(1))
         item = await s.scalar(select(ContentItem).limit(1))
-        ch = await s.scalar(select(MiniChallenge).limit(1))
     posts = [f"/users/{uid}/access", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
-             f"/catalog/content/{item.id}", f"/catalog/challenges/{ch.id}",
-             "/catalog/texts/checklist.none_open"]
+             f"/catalog/content/shelf/sleep/{item.id}", "/catalog/content/preview",
+             "/catalog/challenges", "/catalog/challenges/preview",
+             "/catalog/texts?section=checklist", "/catalog/texts/preview?section=checklist"]
     for path in posts:
         assert (await client.post(path, data={"value": "1", "title": "x"})).status_code == 403, path
         assert (await client.post(path, data={"csrf_token": csrf + "x", "value": "1"})).status_code == 403, path
@@ -667,13 +652,13 @@ async def test_html_is_escaped_in_card_list_and_catalog(world, client, session_f
         await s.execute(update(TelegramUser).where(TelegramUser.id == uid).values(first_name=evil))
         await s.execute(update(Level).where(Level.key == "nutrition.vegetables").values(title=evil))
         await s.execute(update(BotText).where(BotText.key == "checklist.none_open").values(body=evil))
-        await s.execute(update(MiniChallenge).where(MiniChallenge.position == 1).values(text=evil))
+        await s.execute(update(LevelChallenge).where(LevelChallenge.week == 1).values(text=evil))
         await s.execute(update(ContentItem).where(ContentItem.source_type == "telegram_post").values(title=evil))
         await s.commit()
     await login(client)
     level = await get_level(world, "nutrition.vegetables")
     for path in (f"/users/{uid}", "/users", "/catalog/levels", f"/catalog/levels/{level.id}?direction=nutrition", "/catalog/content",
-                 "/catalog/challenges", "/catalog/texts", "/catalog/texts/checklist.none_open", "/surveys"):
+                 f"/catalog/content?shelf=level-{level.id}", "/catalog/content?q=script", "/catalog/challenges", "/catalog/texts?section=checklist", "/catalog/texts?q=script", "/surveys"):
         r = await client.get(path)
         assert r.status_code == 200, path
         assert "<script>alert" not in r.text, path

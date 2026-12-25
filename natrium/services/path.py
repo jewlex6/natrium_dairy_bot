@@ -11,16 +11,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import Assignment, Direction, DirectionWeek, Level, UserEvent
+from natrium.seed.app_texts import DEFAULTS
+from natrium.services.app_texts import DEFAULT_LABELS, Labels
 from natrium.services.assignments import render_line_text
 from natrium.services.checklists import week_done_counts
 from natrium.services.workouts import WorkoutProgress, direction_weeks, typed_workouts, workout_counts, workout_terms
 
-TRANSITION_EXPLANATION = (
-    "Обычный переход: 2 успешные недели подряд на полной цели. При ускорении достаточно одной "
-    "успешной недели на полной цели. Неуспешная неделя снимает ускорение.",
-    "При сниженной частоте 2 успешные недели подряд дают предложение повысить её. "
-    "На Плане Б каждые 2 успешные недели подряд дают выбор: вернуться к основному заданию или остаться.",
-)
+TRANSITION_EXPLANATION = (DEFAULTS["app.path.rule_normal"], DEFAULTS["app.path.rule_reduced"])
 
 
 @dataclass(frozen=True)
@@ -89,9 +86,12 @@ class CurrentWeekProgress:
 
     @property
     def workout_progress_text(self) -> str:
+        return self.workout_progress(DEFAULT_LABELS)
+
+    def workout_progress(self, t: Labels) -> str:
         if self.workouts is None:
             return ""
-        return f"Отметки «Сделано»: силовые — {self.workouts.strength}, другие — {self.workouts.other}."
+        return t("app.tasks.workout_marks", strength=self.workouts.strength, other=self.workouts.other)
 
 
 async def current_week_progress(

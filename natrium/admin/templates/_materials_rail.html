@@ -1,0 +1,22 @@
+<summary>Полка: {{ label }}</summary>
+<nav aria-label="Полки">
+  <a class="mt-special" href="/catalog/content?shelf=todo"{% if current == "todo" %} aria-current="page"{% endif %}><span>Нужно заполнить</span><b>{{ todo }}</b></a>
+  <p class="mt-legend">В кружке — сколько без текста и ссылки</p>
+  {% for topic in topics %}
+  <details class="mt-topic"{% if topic.open %} open{% endif %}>
+    <summary><span class="mt-topic-name">{{ topic.emoji }} {{ topic.title }}</span>{% if topic.empty %}<small>{{ empties(topic.empty) }}</small>{% endif %}</summary>
+    <ul class="mt-shelves">
+      {% for shelf in topic.shelves %}
+      <li><a href="/catalog/content?shelf={{ shelf.id }}"{% if shelf.id == current %} aria-current="page"{% endif %}>
+        <span class="mt-name">{% if shelf.level %}{{ shelf.level.position }}. {{ shelf.level.title }}{% if not shelf.level.is_active %} <small>(вне программы)</small>{% endif %}{% else %}Общая полка{% endif %}</span>
+        <span class="mt-count">{{ shelf.total }}<span class="le-sr"> материалов</span></span>
+        {% if shelf.empty %}<b class="mt-hole" title="Без текста и ссылки: {{ shelf.empty }}">{{ shelf.empty }}<span class="le-sr">, из них {{ empties(shelf.empty) }}</span></b>{% else %}<b class="mt-hole is-none" aria-hidden="true"></b>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+  {% if hidden %}
+  <a class="mt-special" href="/catalog/content?shelf=hidden"{% if current == "hidden" %} aria-current="page"{% endif %}><span>Ученики не видят</span><b>{{ hidden }}</b></a>
+  {% endif %}
+</nav>

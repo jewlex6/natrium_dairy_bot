@@ -20,22 +20,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import Checklist, ChecklistLine, Direction, StreakDay, UserProfile
+from natrium.seed.app_texts import DEFAULTS
 from natrium.services.path import DirectionPath, direction_paths
 from natrium.services.rewards import rewards_overview
 from natrium.services.schedule import local_today
 
 WINDOWS = (7, 28, 30)
-WINDOW_EXPLANATION = (
-    "Окна берут последние закрытые отчётные дни. Из расчёта исключаются недоставленные дни "
-    "и дни без обязательных строк. Заполнение — доля оставшихся дней, в которые ответили "
-    "на все обязательные строки. Ответ «Не сегодня» тоже заполняет строку.",
-    "Выполнение — отметки «Сделано» из всех возможностей. Перенос убирает строку из исходного дня. "
-    "Строка на новой дате учитывается по условиям того дня. Внеплановая строка входит только с отметкой "
-    "«Сделано». При пустом знаменателе доля не показывается.",
-    "В этих процентах учитывается факт «Сделано». Для недельного зачёта на полной цели 2+1 "
-    "засчитываются до двух силовых и до одной другой активности. На Плане Б и при сниженной частоте "
-    "достаточно общего числа отметок.",
-)
+WINDOW_EXPLANATION = tuple(DEFAULTS[f"app.stats.how_{name}"] for name in ("window", "done", "credit"))
 
 # Календарь: значки и их смысл (легенда — bot_texts `stats.legend`).
 CAL_PERFECT, CAL_PART, CAL_FILLED, CAL_EMPTY, CAL_FROZEN, CAL_OPEN, CAL_NONE = "🟩", "🟨", "🟦", "⬜", "❄️", "⏳", "▫️"

@@ -655,8 +655,9 @@ async def rebuild_rewards(session: AsyncSession, user_id: int, now: datetime) ->
                         assignment_id=e.assignment_id, **quiet)
     for c in (await session.scalars(
             select(ChallengeCompletion).where(ChallengeCompletion.user_id == user_id)
-            .order_by(ChallengeCompletion.program_week))).all():
-        await award(session, user_id, reason="challenge", key=f"pts:challenge:{user_id}:{c.program_week}",
+            .order_by(ChallengeCompletion.program_week, ChallengeCompletion.id))).all():
+        await award(session, user_id, reason="challenge",
+                    key=f"pts:challenge:{user_id}:{c.program_week}:{c.direction_code}", points=c.points,
                     now=c.completed_at, program_week=c.program_week, **quiet)
     for week in (await session.scalars(
             select(ProgramWeek.program_week).where(ProgramWeek.user_id == user_id).order_by(ProgramWeek.program_week)

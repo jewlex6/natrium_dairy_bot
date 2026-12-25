@@ -99,7 +99,7 @@ async def test_normal_checkpoint_after_two_weeks_then_card_schedule_and_new_line
     uid = await setup(world, {"activity.walk_30": {}})
     await play(world, uid, 1, {"activity": 6})
     (w1,) = await db_all(world, ProgramWeek, ProgramWeek.program_week == 1)
-    assert (w1.days, w1.completed_days, w1.stage, w1.challenge_position) == (7, 6, 1, 8)
+    assert (w1.days, w1.completed_days, w1.stage) == (7, 6, 1)
     assert (await one_dw(world, uid, 1, "activity")).outcome == "success"
     assert await assignments_of(world, uid, "setup", "scheduled") == []
     await play(world, uid, 2, {"activity": 6})
@@ -884,30 +884,25 @@ async def test_plan_b_decision_in_started_week_rebinds_unanswered_lines(world):
 
 # --- мини-челлендж -----------------------------------------------------------------------------------------------------------------------------------
 
-async def test_mini_challenge_queue_and_completion_rules(world):
+async def test_mini_challenge_summary_and_completion_rules(world):
     uid = await setup(world, WALK)
-    async with world.session_factory() as s:
-        weeks = range(1, 19)
-        positions = [(await prog.challenge_for_week(s, uid, w)).position for w in weeks]
-        assert positions == [8, 10, 12, 14, 15, 16, 17, 18, *range(19, 27), 19, 20]
-        await s.rollback()
     await play(world, uid, 1, {"activity": 6})
     summary = (await outbox_of(world, "week_summary"))[0]
     assert callbacks_of_json(summary.reply_markup) == ["mc:1"]
-    assert "Мини-челлендж недели 1" in summary.body and "новый вид активности" in summary.body
+    assert "Мини-челленджи недели: выполнено 0 из 1" in summary.body
     await play(world, uid, 2, {}, close=False, days=1)
+    now = world.clock.now()
     async with world.session_factory() as s:
-        cur = await prog.current_challenge(s, uid)
-        assert (cur.week, cur.position, cur.completed) == (2, 10, False)
-        assert (await prog.complete_challenge(s, uid, 2, world.clock.now())).status == "ok"
-        assert (await prog.complete_challenge(s, uid, 2, world.clock.now())).status == "already"
-        assert (await prog.complete_challenge(s, uid, 1, world.clock.now())).status == "ok"  # предыдущая неделя
-        assert (await prog.complete_challenge(s, uid, 3, world.clock.now())).status == "unavailable"
-        assert (await prog.complete_challenge(s, uid, 0, world.clock.now())).status == "unavailable"
-        assert (await prog.current_challenge(s, uid)).completed
+        cur = next(c for c in await prog.current_challenges(s, uid) if c.direction == "activity")
+        assert (cur.week, cur.completed) == (2, False)
+        assert (await prog.complete_challenge(s, uid, 2, "activity", now)).status == "unavailable"  # пропуск
+        assert (await prog.complete_challenge(s, uid, 1, "activity", now)).status == "ok"  # предыдущая неделя
+        assert (await prog.complete_challenge(s, uid, 1, "activity", now)).status == "already"
+        assert (await prog.complete_challenge(s, uid, 3, "activity", now)).status == "unavailable"
+        assert (await prog.complete_challenge(s, uid, 0, "activity", now)).status == "unavailable"
         await s.commit()
     events = await events_of(world, "challenge_completed")
-    assert [e.event_key for e in events] == [f"challenge_completed:{uid}:2", f"challenge_completed:{uid}:1"]
+    assert [e.event_key for e in events] == [f"challenge_completed:{uid}:1:activity"]
 
 
 # --- итог недели и сообщение -----------------------------------------------------------------------------------------------------------------------------------
@@ -926,7 +921,8 @@ async def test_week_summary_data_and_message_content(world):
     assert (act["done"], act["per_week"], act["success"], act["prev_done"], act["outcome"]) == (6, 6, True, 6, "checkpoint")
     assert act["change"]["type"] == "new_level" and act["change"]["title"] == "Силовая мини-тренировка"
     assert (nut["done"], nut["prev_done"], nut["success"], nut["change"]) == (5, 4, False, None)
-    assert (data["days"], data["completed_days"], data["challenge"]["week"]) == (7, 5, 2)
+    assert (data["days"], data["completed_days"]) == (7, 5)
+    assert [(c["week"], c["direction"]) for c in data["challenges"]] == [(2, "nutrition")]
     summary = next(m for m in await outbox_of(world, "week_summary") if m.ref_key.endswith(":2"))
     assert "Итоги недели 2" in summary.body and "Заполнено дней: 5 из 7" in summary.body
     assert "<b>5 из 6</b>" in summary.body and "на прошлой неделе: 4" in summary.body

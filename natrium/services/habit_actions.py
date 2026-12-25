@@ -11,7 +11,9 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from natrium.config import Settings
 from natrium.models import UserProfile
+from natrium.services.app_texts import DEFAULT_LABELS, Labels
 
 Page = Literal["home", "tasks", "settings", "stats", "path", "achievements", "library", "onboarding", "diary"]
 FieldType = Literal["text", "time", "timezone", "number"]
@@ -39,6 +41,7 @@ class Action(BaseModel):
     url: str | None = None
     selected: bool | None = None
     primary: bool | None = None
+    all_days: bool | None = None  # «Все дни»: фронтенд узнаёт кнопку по признаку, а не по подписи
 
     @model_validator(mode="after")
     def check_destination(self):
@@ -206,14 +209,21 @@ class SectionsView(Strict):
     links: list[Action]
 
 
-class ChallengeView(Strict):
-    type: Literal["challenge"] = "challenge"
-    week: int | None = None
+class ChallengeRow(Strict):
+    code: str
+    emoji: str
     title: str
-    text: str
+    text: str | None = None  # нет текста — на этой неделе челленджа нет
     points: int | None = None
     completed: bool
-    open: Action | None = None
+    expanded: bool | None = None  # раскрыть сразу: только в предпросмотре админки
+    mark: Action | None = None
+
+
+class ChallengesView(Strict):
+    type: Literal["challenges"] = "challenges"
+    week: int
+    rows: list[ChallengeRow]
 
 
 class TaskView(Strict):
@@ -480,6 +490,7 @@ class SetupView(Strict):
     step: SetupStep | None = None
     text: str | None = None
     note: str | None = None
+    hint: str | None = None  # короткая пометка у выбора дней: «ровно 3»
     target: int | None = None
 
 
@@ -543,13 +554,21 @@ class DiaryLockedView(Strict):
     open: Action
 
 
+class SurveyView(Strict):
+    type: Literal["survey"] = "survey"
+    title: str
+    step: str | None = None  # «Вопрос 2 из 4»; нет в итоге опроса
+    text: str
+    options: list[Action]
+
+
 View = Annotated[
     Union[
-        ChecklistView, NextChecklistView, SectionsView, ChallengeView, TaskView, TaskWhatView, WhyView, PrepView,
+        ChecklistView, NextChecklistView, SectionsView, ChallengesView, TaskView, TaskWhatView, WhyView, PrepView,
         MaterialView, HeadingView, RopeView, LadderView, TransitionView, PointsView, PlatesView, DonutsView,
         ExplainView, MedalView, TopicView, LevelsRowView, FilterView, PagerView, ModeView, TimeView, TimezoneView,
         RemindersView, GoalView, SetupView, CouponsView, FinishView, DiaryDayView, DiaryEntryView, DiaryEmptyView,
-        DiaryLockedView,
+        DiaryLockedView, SurveyView,
     ],
     Field(discriminator="type"),
 ]
@@ -573,6 +592,7 @@ class Screen(BaseModel):
     hero: Hero | None = None
     cards: list[Card]
     notice: str | None = None
+    texts: dict[str, str] | None = None  # клиентские подписи, отличающиеся от заводских
 
 
 @dataclass(frozen=True)
@@ -592,6 +612,11 @@ class HabitContext:
     target: str | None
     commands: dict[str, Command] = field(default_factory=dict, init=False)
     redraw_ids: list[int] = field(default_factory=list, init=False)
+    redraw_surveys: list[int] = field(default_factory=list, init=False)
+    # (id опроса, итог) — только в ответе на последний ответ опроса
+    survey_done: tuple[int, str] | None = field(default=None, init=False)
+    settings: Settings | None = None
+    t: Labels = DEFAULT_LABELS
     notice: str | None = field(default=None, init=False)
 
     @property
@@ -611,18 +636,20 @@ class HabitContext:
 
     def button(
         self, label: str, key: str, handler: Handler, *, selected: bool | None = None, primary: bool | None = None,
+        all_days: bool | None = None,
     ) -> Action:
         return Action(
             label=label, action=self._register(key, handler, takes_value=False), selected=selected, primary=primary,
+            all_days=all_days,
         )
 
     def input(
         self, label: str, type: FieldType, key: str, handler: Handler, *, value: str | None = None,
-        placeholder: str | None = None, options: list[str] | None = None, submit: str = "Сохранить",
+        placeholder: str | None = None, options: list[str] | None = None, submit: str | None = None,
     ) -> InputField:
         return InputField(
             action=self._register(key, handler, takes_value=True), label=label, type=type, value=value,
-            placeholder=placeholder, options=options, submit=submit,
+            placeholder=placeholder, options=options, submit=submit or self.t("app.common.save"),
         )
 
     def locate(self, token: str) -> None:
@@ -637,7 +664,7 @@ class HabitContext:
         if command is None:
             raise HabitError(STALE, 409)
         if command.takes_value != (data.value is not None):
-            raise HabitError("Проверьте значение поля")
+            raise HabitError(self.t("app.error.value"))
         before = self.profile.updated_at
         await command.handler(data.value)
         await self.session.flush()

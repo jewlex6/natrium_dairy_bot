@@ -89,7 +89,7 @@ async def add_entry(world, uid, *, when, body="Суп", meal=None, photos=(), me
 
 def test_habit_menu_layout():
     assert [[b.text for b in row] for row in kb.habit_menu().keyboard] == [
-        ["📋 Чек-лист", "🍽 Дневник питания"], ["Открыть Натриум"],
+        ["📋 Чек-лист", "🎯 Мини-челленджи"], ["🍽 Дневник питания", "Открыть Натриум"],
     ]
 
 
@@ -484,8 +484,7 @@ async def test_mini_app_diary_pages(world, habit_client):  # noqa: F811
         response = await habit_client.get("/api/habits", headers=headers, params={"page": "diary", "target": target})
         assert response.status_code == 404
     home = await screen_get(habit_client, headers, page="home")
-    [card] = [c for c in home["cards"] if c.get("title") == "Пищевой дневник"]
-    assert card["actions"] == [{"label": "Открыть дневник", "page": "diary"}]
+    assert not [c for c in home["cards"] if c.get("title") == "Пищевой дневник"]  # у дневника свой раздел
     assert "diary" in [link["page"] for link in home["cards"][-1]["view"]["links"]]
 
 
@@ -579,7 +578,7 @@ async def test_announcement_once_with_morning_delay_and_menu(world):
     await world.tick(msk(2026, 12, 9, 8, 0))
     sent = next(c for c in world.sends() if "Открылся дневник" in c.text)
     assert isinstance(sent.reply_markup, ReplyKeyboardMarkup)
-    assert [b.text for b in sent.reply_markup.keyboard[0]] == [kb.BTN_CHECKLIST, kb.BTN_DIARY]
+    assert [b.text for b in sent.reply_markup.keyboard[1]] == [kb.BTN_DIARY, kb.BTN_APP]
 
 
 async def test_scheduled_level_announces_on_transition(world):

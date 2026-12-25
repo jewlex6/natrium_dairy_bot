@@ -9,6 +9,7 @@ from sqlalchemy import select
 from natrium.bot.keyboards import habit_menu
 from natrium.models import Assignment, Direction, Level
 from natrium.services import assignments as asg, schedule
+from natrium.services.app_texts import Labels
 from natrium.services.events import record_event
 from natrium.services.habit_actions import (
     Action, Card, CouponItem, CouponsView, FinishView, GoalView, HabitContext, HabitError, HeroOnboarding, HeroTitle,
@@ -24,13 +25,10 @@ from natrium.services.timezones import TIMEZONES, tz_label
 
 PROFILE_STEPS = ("timezone", "mode", "time", "goal_long", "goal_short")
 SETUP_STEPS = ("variant", "frequency", "days", "params", "prep", "done")
-STEP_LABELS = {
-    "timezone": "Часовой пояс", "mode": "Утро или вечер", "time": "Время чек-листа", "goal_long": "Цель на год",
-    "goal_short": "Цель на недели", "tasks": "Задания", "prep": "Первые шаги", "done": "Готово",
-}
-MODE_LABELS = {schedule.MORNING: "Утром за вчера", schedule.EVENING: "Вечером за сегодня"}
-GOALS = {"goal_long": "Долгосрочная цель", "goal_short": "Цель на ближайшие недели"}
-GOAL_LABELS = {"goal_long": "Моя цель на год", "goal_short": "На ближайшие недели"}
+STEP_KEYS = ("timezone", "mode", "time", "goal_long", "goal_short", "tasks", "prep", "done")
+MODE_LABELS = {schedule.MORNING: "app.settings.mode_morning", schedule.EVENING: "app.settings.mode_evening"}
+MODE_HINTS = {schedule.MORNING: "app.onboarding.mode_hint_morning", schedule.EVENING: "app.onboarding.mode_hint_evening"}
+GOALS = {"goal_long": "app.settings.goal_long", "goal_short": "app.settings.goal_short"}
 DEFAULT_TIMES = {schedule.MORNING: time(8, 30), schedule.EVENING: time(20, 0)}
 DAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 
@@ -63,13 +61,13 @@ async def onboarding_back(ctx: HabitContext, previous: str, _value: str | None) 
 async def save_timezone(ctx: HabitContext, value: str | None) -> None:
     zone = value.strip() if value is not None else ctx.profile.timezone
     if len(zone) > 64 or zone not in iana_zones():
-        raise HabitError("Выберите часовой пояс из списка")
+        raise HabitError(ctx.t("app.error.choose_zone"))
     ctx.profile.timezone = zone
     if ctx.page == "onboarding":
         advance(ctx, "mode")
     else:
         clear_prompt(ctx)
-        ctx.notice = "Часовой пояс сохранён"
+        ctx.notice = ctx.t("app.settings.saved_zone")
 
 
 async def save_mode(ctx: HabitContext, mode: str, _value: str | None) -> None:
@@ -80,40 +78,40 @@ async def save_mode(ctx: HabitContext, mode: str, _value: str | None) -> None:
         ctx.profile.checklist_mode = mode
         clear_prompt(ctx)
         ctx.target = None
-        ctx.notice = "Режим сохранён"
+        ctx.notice = ctx.t("app.settings.saved_mode")
 
 
 async def save_time(ctx: HabitContext, mode: str, value: str | None) -> None:
     at = schedule.parse_time(value or "")
     if at is None or not schedule.time_allowed(mode, at):
-        raise HabitError(f"Укажите время от {schedule.time_range_text(mode)}")
+        raise HabitError(ctx.t("app.error.time_range", range=schedule.time_range_text(mode)))
     ctx.profile.checklist_mode = mode
     ctx.profile.checklist_time = at
     if ctx.page == "onboarding":
         advance(ctx, "goal_long")
     else:
         clear_prompt(ctx)
-        ctx.notice = "Расписание сохранено"
+        ctx.notice = ctx.t("app.settings.saved_time")
 
 
 async def save_goal(ctx: HabitContext, key: str, value: str | None) -> None:
     if value is not None:
         goal = value.strip()
         if "\x00" in goal:
-            raise HabitError("Проверьте текст цели")
+            raise HabitError(ctx.t("app.error.goal_bad"))
         if not goal and ctx.page == "onboarding":
-            raise HabitError("Введите цель или пропустите шаг")
+            raise HabitError(ctx.t("app.error.goal_empty"))
         setattr(ctx.profile, key, goal or None)
     if ctx.page == "onboarding":
         advance(ctx, "goal_short" if key == "goal_long" else "tasks")
     else:
         clear_prompt(ctx)
-        ctx.notice = "Цель сохранена"
+        ctx.notice = ctx.t("app.settings.saved_goal")
 
 
 async def save_reminder(ctx: HabitContext, _value: str | None) -> None:
     ctx.profile.reminders_enabled = not ctx.profile.reminders_enabled
-    ctx.notice = "Настройки напоминаний сохранены"
+    ctx.notice = ctx.t("app.settings.saved_reminders")
 
 
 async def reject_detect(_value: str | None) -> None:
@@ -128,7 +126,7 @@ def local_clock(ctx: HabitContext, zone: str) -> str:
 def timezone_card(ctx: HabitContext, *, first_step: bool = False) -> Card:
     current_zone = ctx.profile.timezone if ctx.profile.timezone in iana_zones() else None
     field = ctx.input(
-        "Часовой пояс", "timezone", "timezone", partial(save_timezone, ctx),
+        ctx.t("app.settings.zone_title"), "timezone", "timezone", partial(save_timezone, ctx),
         value=None if first_step else current_zone,
         placeholder="Выберите часовой пояс",
         options=timezone_options(),
@@ -137,11 +135,11 @@ def timezone_card(ctx: HabitContext, *, first_step: bool = False) -> Card:
         ctx.button(f"Оставить {tz_label(current_zone, ctx.now)}", "keep-zone", partial(save_timezone, ctx))
     ] if first_step and current_zone is not None else None
     return Card(
-        title="Часовой пояс", field=field, actions=keep,
+        title=ctx.t("app.settings.zone_title"), field=field, actions=keep,
         view=TimezoneView(
             value=current_zone, label=tz_label(current_zone, ctx.now) if current_zone else None,
             now=local_clock(ctx, current_zone) if current_zone else None, field=field,
-            detect=ctx.button("Определить по телефону", "detect-zone", reject_detect),
+            detect=ctx.button(ctx.t("app.settings.detect_zone"), "detect-zone", reject_detect),
         ),
     )
 
@@ -156,8 +154,8 @@ def time_card(ctx: HabitContext, mode: str) -> Card:
     )
     low, high = schedule.TIME_RANGES[mode]
     return Card(
-        title="Время чек-листа",
-        text=f"{MODE_LABELS[mode]}\nДопустимое время: {schedule.time_range_text(mode)}",
+        title=ctx.t("app.settings.time_title"),
+        text=f"{ctx.t(MODE_LABELS[mode])}\nДопустимое время: {schedule.time_range_text(mode)}",
         field=field,
         view=TimeView(
             value=(allowed or DEFAULT_TIMES[mode]).strftime("%H:%M"), from_=low.strftime("%H:%M"),
@@ -167,14 +165,16 @@ def time_card(ctx: HabitContext, mode: str) -> Card:
 
 
 def goal_card(ctx: HabitContext, key: str, *, skip: bool = False) -> Card:
-    field = ctx.input(GOALS[key], "text", key, partial(save_goal, ctx, key), value=getattr(ctx.profile, key))
-    skip_action = ctx.button("Пропустить", f"skip:{key}", partial(save_goal, ctx, key)) if skip else None
+    title = ctx.t(GOALS[key])
+    field = ctx.input(title, "text", key, partial(save_goal, ctx, key), value=getattr(ctx.profile, key))
+    skip_action = ctx.button(ctx.t("app.setup.skip"), f"skip:{key}", partial(save_goal, ctx, key)) if skip else None
     return Card(
-        title=GOALS[key],
+        title=title,
         text="Что вы хотите изменить за год?" if skip and key == "goal_long" else None,
         field=field, actions=[skip_action] if skip_action else None,
         view=GoalView(
-            style="bib" if key == "goal_long" else "note", label=GOAL_LABELS[key], value=getattr(ctx.profile, key),
+            style="bib" if key == "goal_long" else "note", label=ctx.t(f"{GOALS[key]}_label"),
+            value=getattr(ctx.profile, key),
             field=field, skip=skip_action,
         ),
     )
@@ -183,41 +183,40 @@ def goal_card(ctx: HabitContext, key: str, *, skip: bool = False) -> Card:
 def settings_screen(ctx: HabitContext) -> Screen:
     profile = ctx.profile
     mode = profile.checklist_mode or schedule.MORNING
-    hero = HeroTitle(
-        title="Настройки",
-        text="Подстрой программу под свой ритм. Изменения начнут действовать со следующего чек-листа.",
-    )
+    title = ctx.t("app.nav.settings")
+    hero = HeroTitle(title=title, text=ctx.t("app.settings.lead"))
     if ctx.target is not None:
         if ctx.target not in MODE_LABELS:
-            raise HabitError("Раздел настроек не найден", 404)
+            raise HabitError(ctx.t("app.error.settings_not_found"), 404)
         return Screen(
-            page="settings", title="Настройки", hero=hero,
+            page="settings", title=title, hero=hero,
             cards=[time_card(ctx, ctx.target)],
         )
     modes = [
-        ctx.button(label, f"mode:{code}", partial(save_mode, ctx, code), selected=code == mode)
+        ctx.button(ctx.t(key), f"mode:{code}", partial(save_mode, ctx, code), selected=code == mode)
         if profile.checklist_time and schedule.time_allowed(code, profile.checklist_time)
-        else Action(label=label, page="settings", target=code, selected=code == mode)
-        for code, label in MODE_LABELS.items()
+        else Action(label=ctx.t(key), page="settings", target=code, selected=code == mode)
+        for code, key in MODE_LABELS.items()
     ]
     reminders = ctx.button(
         "Отключить" if profile.reminders_enabled else "Включить", "reminders", partial(save_reminder, ctx),
     )
-    return Screen(page="settings", title="Настройки", hero=hero, cards=[
-        Card(title="Когда отмечать день", actions=modes, view=ModeView(
+    return Screen(page="settings", title=title, hero=hero, cards=[
+        Card(title=ctx.t("app.settings.mode_title"), actions=modes, view=ModeView(
             value="morning" if mode == schedule.MORNING else "evening", morning=modes[0], evening=modes[1],
-            hint_morning="за вчерашний день", hint_evening="за сегодняшний день",
+            hint_morning=ctx.t("app.settings.mode_hint_morning"),
+            hint_evening=ctx.t("app.settings.mode_hint_evening"),
         )),
         time_card(ctx, mode),
         timezone_card(ctx),
         Card(
-            title="Напоминания", actions=[reminders],
+            title=ctx.t("app.settings.reminders_title"), actions=[reminders],
             metrics=[Metric(label="Статус", value="Включены" if profile.reminders_enabled else "Отключены")],
             view=RemindersView(
                 enabled=profile.reminders_enabled,
                 text=(
-                    "Напомним, если чек-лист ещё не отмечен" if profile.reminders_enabled
-                    else "Напоминания отключены"
+                    ctx.t("app.settings.reminders_on") if profile.reminders_enabled
+                    else ctx.t("app.settings.reminders_off")
                 ),
                 toggle=reminders,
             ),
@@ -254,13 +253,13 @@ async def finish_onboarding(ctx: HabitContext, _value: str | None = None) -> Non
         reply_markup=habit_menu(),
     )
     ctx.page = "home"
-    ctx.notice = "Настройка программы завершена"
+    ctx.notice = ctx.t("app.onboarding.completed")
 
 
 async def initial_assignments(ctx: HabitContext) -> tuple[list[Level], set[str]]:
     levels = await asg.first_levels(ctx.session)
     if len(levels) != 3:
-        raise HabitError("Стартовые задания временно недоступны", 503)
+        raise HabitError(ctx.t("app.error.no_start_tasks"), 503)
     active = {a.direction_code for a in await asg.active_assignments(ctx.session, ctx.user_id)}
     return levels, active
 
@@ -276,8 +275,8 @@ async def settle_setup(ctx: HabitContext, a: Assignment) -> None:
         return
     ctx.redraw_ids.extend(result.redraw_checklist_ids)
     ctx.notice = (
-        "Новое задание уже действует"
-        if result.applied_now else f"Новое задание начнётся с недели {result.starts_program_week}"
+        ctx.t("app.setup.applied_now")
+        if result.applied_now else ctx.t("app.setup.applied_week", week=result.starts_program_week)
     )
 
 
@@ -312,7 +311,7 @@ async def change_setup(
     elif operation == "param":
         at = schedule.parse_time(value or "")
         if at is None:
-            raise HabitError("Укажите время в формате ЧЧ:ММ")
+            raise HabitError(ctx.t("app.error.time_format"))
         await asg.set_param(ctx.session, a, str(argument), at)
     elif operation == "prep":
         await asg.answer_prep_step(ctx.session, a, done=bool(argument), now=ctx.now)
@@ -322,15 +321,11 @@ async def change_setup(
     await settle_setup(ctx, a)
 
 
-def setup_summary(a: Assignment) -> str:
+def setup_summary(a: Assignment, t: Labels) -> str:
     """Что настроено в задании: частота и дни."""
     count = asg.week_target(a)
     days = " ".join(DAYS[i] for i in sorted(a.planned_weekdays or []))
-    return " · ".join(filter(None, (f"{count} {plural_times(count)} в неделю", days)))
-
-
-def plural_times(count: int) -> str:
-    return "раз" if count % 10 not in (2, 3, 4) or 12 <= count % 100 <= 14 else "раза"
+    return " · ".join(filter(None, (t.plural("app.setup.times", count), days)))
 
 
 async def setup_view(
@@ -361,7 +356,7 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
     target_per_week = a.target_per_week
     details_text = "\n\n".join(filter(None, (
         snap.get("task_text"), snap.get("why_text"), *asg.setup_hints(snap),
-        "«Уже делаю это» — если это у тебя уже получается, проверим за неделю и пойдём дальше."
+        ctx.t("app.setup.already_hint")
         if step in ("frequency", "days") and not a.already_doing else None,
     )))
     view = await setup_view(
@@ -370,63 +365,68 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
         target=int(target_per_week) if step == "frequency" and target_per_week else None,
     )
     details_title = f"{direction.emoji} {snap['title']}"
-    goal = Metric(label="Цель в неделю", value=str(a.target_per_week or snap["target_per_week"]))
+    goal = Metric(label=ctx.t("app.setup.week_target"), value=str(a.target_per_week or snap["target_per_week"]))
     if a.setup_step == "variant":
         cards = [Card(title=details_title, view=view)]
         for key, option in snap[VARIANT_OPTIONS].items():
-            label = "Основное задание" if key == MAIN_VARIANT else "Альтернативное задание"
+            label = ctx.t("app.setup.main_variant" if key == MAIN_VARIANT else "app.setup.other_variant")
             cards.append(Card(
                 title=f"{direction.emoji} {label} · {option['title']}",
                 text=option["task_text"],
-                metrics=[Metric(label="Цель в неделю", value=str(option["target_per_week"]))],
-                actions=[button("Выбрать", "variant", key, primary=True)],
+                metrics=[Metric(label=ctx.t("app.setup.week_target"), value=str(option["target_per_week"]))],
+                actions=[button(ctx.t("app.setup.choose"), "variant", key, primary=True)],
             ))
         return cards
     if step == "frequency":
-        heading_text = "Выберите цель уровня" if a.target_per_week is None else "Выберите стартовую частоту в неделю"
+        heading_text = ctx.t("app.setup.choose_level_goal" if a.target_per_week is None else "app.setup.choose_start")
         view.note = heading_text
         controls: dict = {"actions": [
             *(button(str(n), "frequency", n) for n in asg.frequency_options(a)),
-            button("Уже делаю это", "already", selected=a.already_doing),
+            button(ctx.t("app.setup.already_button"), "already", selected=a.already_doing),
         ]}
     elif step == "days":
         count = asg.week_target(a)
         heading_text = "Дни задания"
-        description = f"Выберите ровно {count} дн." if snap["cadence"] == "weekly" else f"Выберите не менее {count} дн."
+        exact = snap["cadence"] == "weekly"
+        description = f"Выберите ровно {count} дн." if exact else f"Выберите не менее {count} дн."
+        view.hint = ctx.t("app.setup.days_exact_short" if exact else "app.setup.days_min_short", count=count)
         actions = [button(day, "day", i, selected=i in (a.planned_weekdays or [])) for i, day in enumerate(DAYS)]
         if asg.can_select_all_days(a):
-            actions.append(button("Все дни", "all_days", selected=len(a.planned_weekdays or []) == 7))
+            actions.append(button(
+                ctx.t("app.setup.all_days"), "all_days", selected=len(a.planned_weekdays or []) == 7, all_days=True,
+            ))
         if not a.already_doing:
-            actions.append(button("Уже делаю это", "already"))
+            actions.append(button(ctx.t("app.setup.already_button"), "already"))
         if asg.days_error(a) is None:
-            actions.append(button("Подтвердить дни", "confirm", primary=True))
+            actions.append(button(ctx.t("app.setup.confirm_days"), "confirm", primary=True))
         controls = {"actions": actions, "note": description}
         view.note = description
     elif step == "params":
         param = asg.missing_required_params(a)[0]
         heading_text = "Параметры задания"
         controls = {"field": ctx.input(
-            param["label"], "time", *command("param", param["key"]), placeholder="07:00", submit="Продолжить",
+            param["label"], "time", *command("param", param["key"]), placeholder="07:00",
+            submit=ctx.t("app.setup.continue"),
         )}
     elif step == "prep":
-        done = button("Сделано", "prep", True, primary=True)
-        skip = button("Пропустить", "prep", False)
+        done = button(ctx.t("app.common.done"), "prep", True, primary=True)
+        skip = button(ctx.t("app.setup.skip"), "prep", False)
         return [
             Card(title=details_title, text=details_text, metrics=[goal], view=view),
             Card(
                 title="Подготовительный шаг", text=snap["prep_step_text"], actions=[done, skip],
                 metrics=[Metric(label="За выполнение", value=f"+{POINTS['prep_step']} очков")],
                 view=CouponsView(items=[CouponItem(
-                    emoji=direction.emoji, task=snap["title"], title="Подготовительный шаг",
+                    emoji=direction.emoji, task=snap["title"], title=ctx.t("app.task.prep_title"),
                     text=snap["prep_step_text"], points=POINTS["prep_step"], done=False, action=done,
                 )]),
             ),
         ]
     elif step == "done":
         heading_text = "Завершить настройку"
-        controls = {"actions": [button("Завершить настройку", "finish", primary=True)]}
+        controls = {"actions": [button(ctx.t("app.setup.finish"), "finish", primary=True)]}
     else:
-        raise HabitError("Карточка временно недоступна", 409)
+        raise HabitError(ctx.t("app.error.card_unavailable"), 409)
     note = controls.pop("note", None)
     return [Card(
         title=details_title, text="\n\n".join(filter(None, (details_text, heading_text, note))), metrics=[goal],
@@ -434,24 +434,16 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
     )]
 
 
-MODE_HINTS = {
-    schedule.MORNING: "Отмечаю вчерашний день, пока он свеж в памяти",
-    schedule.EVENING: "Подвожу итог сегодняшнего дня перед сном",
-}
-
-
 async def onboarding_plan(ctx: HabitContext) -> list[PlanItem]:
     rows = []
     directions = {d.code: d for d in await ctx.session.scalars(select(Direction))}
     for a in await asg.active_assignments(ctx.session, ctx.user_id):
         direction = directions[a.direction_code]
-        rows.append(PlanItem(emoji=direction.emoji, text=f"{a.level_snapshot['title']} · {setup_summary(a)}"))
+        rows.append(PlanItem(emoji=direction.emoji, text=f"{a.level_snapshot['title']} · {setup_summary(a, ctx.t)}"))
     p = ctx.profile
     if p.checklist_mode and p.checklist_time:
-        when = "утром" if p.checklist_mode == schedule.MORNING else "вечером"
-        rows.append(PlanItem(
-            emoji="⏰", text=f"Чек-лист в Telegram · {when} в {schedule.format_time(p.checklist_time)}",
-        ))
+        key = "app.onboarding.plan_morning" if p.checklist_mode == schedule.MORNING else "app.onboarding.plan_evening"
+        rows.append(PlanItem(emoji="⏰", text=ctx.t(key, time=schedule.format_time(p.checklist_time))))
     return rows
 
 
@@ -461,48 +453,49 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
     current = PROFILE_STEPS.index(step) if step in PROFILE_STEPS else len(PROFILE_STEPS)
     total = len(PROFILE_STEPS) + 3
     hero = None
-    label = STEP_LABELS.get(step, STEP_LABELS["tasks"])
+    label = ctx.t(f"app.onboarding.step_{step if step in STEP_KEYS else 'tasks'}")
     if step == "timezone":
         cards = [timezone_card(ctx, first_step=True)]
-        hero = ("Где вы сейчас?", "Чтобы чек-лист приходил в ваше утро, а не в чужое.")
+        hero = (ctx.t("app.onboarding.timezone_head"), ctx.t("app.onboarding.timezone_text"))
     elif step == "mode":
         actions = [
-            ctx.button(label, f"mode:{code}", partial(save_mode, ctx, code)) for code, label in MODE_LABELS.items()
+            ctx.button(ctx.t(key), f"mode:{code}", partial(save_mode, ctx, code)) for code, key in MODE_LABELS.items()
         ]
         cards = [Card(title="Когда получать чек-лист", actions=actions, view=ModeView(
             value="evening" if p.checklist_mode == schedule.EVENING else "morning",
             morning=actions[0], evening=actions[1],
-            hint_morning=MODE_HINTS[schedule.MORNING], hint_evening=MODE_HINTS[schedule.EVENING],
+            hint_morning=ctx.t(MODE_HINTS[schedule.MORNING]), hint_evening=ctx.t(MODE_HINTS[schedule.EVENING]),
         ))]
-        hero = ("Когда удобнее отмечать день?", "Чек-лист придёт в выбранное время, отметки займут минуту.")
+        hero = (ctx.t("app.onboarding.mode_head"), ctx.t("app.onboarding.mode_text"))
     elif step == "time":
         mode = p.checklist_mode or schedule.MORNING
         cards = [time_card(ctx, mode)]
-        hero = ("Во сколько присылать чек-лист?", f"{MODE_LABELS[mode]}: выберите время между "
-                f"{schedule.time_range_text(mode).replace('–', ' и ')}.")
+        hero = (ctx.t("app.onboarding.time_head"), ctx.t(
+            "app.onboarding.time_text", mode=ctx.t(MODE_LABELS[mode]),
+            range=schedule.time_range_text(mode).replace("–", " и "),
+        ))
     elif step in GOALS:
         cards = [goal_card(ctx, step, skip=True)]
-        hero = (
-            ("Ради чего всё это?", "Цель на год будет на виду, когда захочется всё бросить.") if step == "goal_long"
-            else ("Что ближе всего?", "Цель на ближайшие недели: маленький шаг, который можно удержать.")
-        )
+        hero = (ctx.t(f"app.onboarding.{step}_head"), ctx.t(f"app.onboarding.{step}_text"))
     elif step in ("tasks", "done"):
         levels, active = await initial_assignments(ctx)
         missing = [level for level in levels if level.direction_code not in active]
         current += len(levels) - len(missing)
         if not missing:
-            start = ctx.button("Начать программу", "complete-onboarding", partial(finish_onboarding, ctx), primary=True)
+            start = ctx.button(
+                ctx.t("app.onboarding.start"), "complete-onboarding", partial(finish_onboarding, ctx), primary=True,
+            )
             plan = await onboarding_plan(ctx)
             cards = [Card(
                 title="Твой план", text="\n".join(f"{row.emoji} {row.text}" for row in plan), actions=[start],
                 view=FinishView(plan=plan, start=start),
             )]
             when = (
-                f" Чек-лист придёт в Telegram в {schedule.format_time(p.checklist_time)}."
+                " " + ctx.t("app.onboarding.done_time", time=schedule.format_time(p.checklist_time))
                 if p.checklist_time else ""
             )
-            label = STEP_LABELS["done"]
-            hero = ("Регистрация окончена!", "Штанга собрана — дальше только подходы." + when)
+            label = ctx.t("app.onboarding.step_done")
+            hero = (ctx.t("app.onboarding.done_head"), ctx.t("app.onboarding.done_text") + when)
         else:
             level = missing[0]
             direction = await ctx.session.get(Direction, level.direction_code)
@@ -519,8 +512,11 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
                                if x.direction_code == done_level.direction_code), None)
                 if done_a is not None:
                     cards.append(Card(
-                        title=f"{done_direction.emoji} {done_a.level_snapshot['title']}", text=setup_summary(done_a),
-                        view=await setup_view(ctx, done_a, done_direction, "done", summary=setup_summary(done_a)),
+                        title=f"{done_direction.emoji} {done_a.level_snapshot['title']}",
+                        text=setup_summary(done_a, ctx.t),
+                        view=await setup_view(
+                            ctx, done_a, done_direction, "done", summary=setup_summary(done_a, ctx.t),
+                        ),
                     ))
             if a is not None:
                 cards.extend(await setup_cards(ctx, a, direction))
@@ -528,7 +524,7 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
             else:
                 prep_step = False
                 start_setup_action = ctx.button(
-                    "Настроить задание", f"start:{level.id}:{level.updated_at.isoformat()}",
+                    ctx.t("app.tasks.setup_button"), f"start:{level.id}:{level.updated_at.isoformat()}",
                     partial(start_setup, ctx, level), primary=True,
                 )
                 infos = await level_infos(ctx.session)
@@ -550,14 +546,11 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
                     ),
                 ))
             if prep_step:
-                label = STEP_LABELS["prep"]
-            hero = (
-                ("Маленький шаг", "Перед стартом — один простой шаг. Не обязательно, но с ним первая неделя пойдёт легче.")
-                if prep_step else
-                ("Твои первые задания", "По одному на направление. Раскрой задание и настрой под себя.")
-            )
+                label = ctx.t("app.onboarding.step_prep")
+            name = "prep" if prep_step else "tasks"
+            hero = (ctx.t(f"app.onboarding.{name}_head"), ctx.t(f"app.onboarding.{name}_text"))
     else:
-        raise HabitError("Шаг настройки временно недоступен", 409)
+        raise HabitError(ctx.t("app.error.step_unavailable"), 409)
     title, hero_text = hero
     back = None
     if step in PROFILE_STEPS[1:]:

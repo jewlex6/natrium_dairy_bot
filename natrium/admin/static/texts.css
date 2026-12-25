@@ -1,0 +1,77 @@
+/* Тексты по экранам: продолжает editor.css (колонки, телефон, полоса сохранения). */
+.le [hidden] { display: none !important; }
+.tx-search { display: flex; gap: 8px; margin-top: 10px; max-width: 560px; }
+.le .tx-search input { flex: 1; min-width: 0; background: var(--p); }
+.le .tx-search button { flex: 0 0 auto; margin: 0; }
+
+/* ---- разделы ---- */
+.tx-sections { list-style: none; margin: 0; padding: 0; }
+.tx-sections a { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; padding: 5px 10px;
+  border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 13.5px; }
+.tx-sections a:hover { background: var(--tile); }
+.tx-sections a[aria-current] { background: var(--rs); color: var(--ri); }
+.tx-sections b { flex: 0 0 auto; min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--rs); color: var(--ri); font-size: 12px; text-align: center; }
+.tx-sections a[aria-current] b { background: var(--p); }
+
+/* ---- поля ---- */
+.tx-intro h2 { margin: 0; font: 620 18px/1.35 "Unbounded Variable", Unbounded, sans-serif; letter-spacing: -.02em; }
+.tx-intro p { margin: 4px 0 0; color: var(--mu); font-size: 14px; }
+.tx-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.le .tx-fields { gap: 0; padding-block: 4px; }
+.tx-field { padding: 11px 0 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.tx-field:last-child { border-bottom: 0; }
+.tx-field:target { margin-inline: -8px; padding-inline: 8px; border-radius: 12px; background: var(--rs); }
+.tx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 5px; }
+.le .tx-head label { margin: 0; font-weight: 750; font-size: 13.5px; overflow-wrap: anywhere; }
+.tx-tag { padding: 0 8px; border-radius: 99px; background: var(--tile); color: var(--mu); font-size: 11.5px; font-weight: 750; white-space: nowrap; }
+.tx-tag.is-changed { background: var(--rs); color: var(--ri); }
+.tx-tag.is-note { background: var(--warn-bg); color: var(--ink); white-space: normal; }
+.le .tx-head .tx-reset { margin: 0 0 0 auto; min-height: 28px; padding: 0 2px; font-size: 12.5px; font-weight: 750; }
+.le .tx-field :is(input[type="text"], textarea) { width: 100%; margin: 0; overflow-wrap: anywhere; }
+.tx-field textarea { field-sizing: content; min-height: 62px; }
+.tx-field textarea[rows="1"] { min-height: 40px; resize: none; }
+.tx-field [aria-invalid="true"] { border-color: var(--err); }
+.tx-field .field-error { margin: 4px 0 0; }
+.tx-plural { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.le .tx-plural label { display: grid; gap: 2px; margin: 0; }
+.tx-plural span { font-size: 12px; font-weight: 700; color: var(--mu); }
+.tx-ph { list-style: none; margin: 5px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--mu); }
+.le .tx-ph button { min-height: 26px; margin: 0; padding: 1px 8px; border-radius: 8px; background: var(--tile); color: var(--ink); font-size: 12px; }
+.tx-theirs { margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--warn-bg); font-size: 13px; }
+.tx-theirs span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tx-html-hint { margin: 0; overflow-wrap: anywhere; }
+
+/* ---- поиск ---- */
+.tx-results { list-style: none; margin: 0; padding: 0; }
+.tx-results li { border-bottom: 1px solid var(--line); }
+.tx-results a { display: block; padding: 9px 0; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.tx-results a:hover strong { color: var(--ri); text-decoration: underline; }
+.tx-results small { color: var(--mu); font-weight: 700; }
+.tx-results span { display: block; font-size: 13.5px; }
+.tx-results code { font-size: 11.5px; color: var(--mu); background: transparent; padding: 0; }
+
+/* ---- телефон и чат ---- */
+.tx .le-tabs { flex-wrap: wrap; border-radius: 18px; }
+.le.tx .le-preview [role="tab"] { flex: 1 1 auto; min-height: 30px; }
+.tx-chat-top { justify-content: space-between; }
+.tx-chat { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 12px; border-radius: 22px; background: var(--tile); }
+.tx-chat-name { margin: 0 0 6px; font-size: 12px; font-weight: 800; color: var(--mu); }
+.tx-bubble { padding: 9px 14px; border-radius: 4px 16px 16px 16px; background: var(--p); font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tx-bubble.is-button { border-radius: 10px; text-align: center; font-weight: 750; }
+.tx-bubble pre { margin: 4px 0; white-space: pre-wrap; }
+.tx-bubble blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--primary); }
+.tx-link { color: var(--ri); text-decoration: underline; }
+
+@media (min-width: 1200px) {
+  .le.catalog-page.tx-found { grid-template-columns: 226px minmax(0, 1fr); grid-template-areas: "head head" "rail center"; }
+}
+@media (min-width: 760px) and (max-width: 1199px) {
+  .le.catalog-page.tx-found { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "rail" "center"; grid-template-rows: auto; }
+}
+@media (max-width: 759px) {
+  .tx-plural { grid-template-columns: minmax(0, 1fr); }
+  .tx .le-close { margin-left: auto; }
+  .tx .le-preview.is-open .le-phone { flex: 1 0 70dvh; }
+  .le .tx-head .tx-reset { margin-left: 0; }
+  .le .tx-field :is(input[type="text"], textarea) { font-size: 16px; }
+}

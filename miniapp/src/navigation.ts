@@ -1,20 +1,21 @@
 import { readRoute, routeParams, type Route } from './api.ts'
+import type { TextKey } from './texts.ts'
 
-type NavLink = { page: string; label: string; icon: string; title?: string }
+type NavLink = { page: string; label: TextKey; icon: string; title?: TextKey }
 
 /** Нижняя панель. title — полное название раздела, когда на вкладке оно не помещается. */
 export const mainLinks: NavLink[] = [
-  { page: 'home', label: 'Главная', icon: 'home' },
-  { page: 'tasks', label: 'Задачи', icon: 'tasks' },
-  { page: 'diary', label: 'Дневник', icon: 'diary', title: 'Дневник питания' },
-  { page: 'path', label: 'Путь', icon: 'path' },
-  { page: 'stats', label: 'Статистика', icon: 'stats' },
+  { page: 'home', label: 'app.nav.home', icon: 'home' },
+  { page: 'tasks', label: 'app.nav.tasks', icon: 'tasks' },
+  { page: 'diary', label: 'app.nav.diary', icon: 'diary', title: 'app.nav.diary_full' },
+  { page: 'path', label: 'app.nav.path', icon: 'path' },
+  { page: 'stats', label: 'app.nav.stats', icon: 'stats' },
 ]
 
 export const moreLinks: NavLink[] = [
-  { page: 'achievements', label: 'Достижения', icon: 'achievements' },
-  { page: 'library', label: 'Библиотека', icon: 'library' },
-  { page: 'settings', label: 'Настройки', icon: 'settings' },
+  { page: 'achievements', label: 'app.nav.achievements', icon: 'achievements' },
+  { page: 'library', label: 'app.nav.library', icon: 'library' },
+  { page: 'settings', label: 'app.nav.settings', icon: 'settings' },
 ]
 
 export function sameRoute(a: Route, b: Route) {

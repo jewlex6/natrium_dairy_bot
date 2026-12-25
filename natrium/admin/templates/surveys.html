@@ -7,7 +7,7 @@
   <div class="students-hero-content">
     <h1>Опросы</h1>
     <p>Обратная связь учеников по этапам программы</p>
-    {% set completed = items | selectattr('row.status', 'equalto', 'completed') | list | length %}
+    {% set completed = items | selectattr('status', 'equalto', 'completed') | list | length %}
     <div class="students-hero-metrics">
       <div><strong>{{ items | length }}</strong><span>Опросов{% if stage %} · этап {{ stage }}{% endif %}</span></div>
       <div><strong>{{ completed }}</strong><span>Пройдено</span></div>
@@ -22,6 +22,10 @@
     </g>
   </svg>
 </header>
+<nav class="tabs" aria-label="Раздел опросов">
+  <a href="/surveys" class="on" aria-current="page">Ответы</a>
+  {% if "catalog.read" in permissions or "students.read" in permissions %}<a href="/surveys/questions">Вопросы</a>{% endif %}
+</nav>
 <section class="students-filter-panel" aria-label="Фильтр опросов">
   <nav class="tabs students-tabs" aria-label="Этап программы">
     <a href="/surveys"{% if not stage %} class="on" aria-current="page"{% endif %}>Все этапы</a>
@@ -33,7 +37,7 @@
 {% else %}
 <div class="students-list">
 <ul class="students-items" role="list" aria-label="Список опросов">
-  {% for it in items %}{% set r = it.row %}
+  {% for r in items %}
   {% set name = r.first_name or ("@" ~ r.username if r.username else "#" ~ r.user_id) %}
   <li>
     <details class="student-item">
@@ -41,7 +45,7 @@
         {{ m.student_avatar(name) }}
         <span class="students-person-details">
           <strong>{{ name }}</strong>{% if r.username and r.first_name %} <span class="muted">@{{ r.username }}</span>{% endif %}
-          <span class="muted">{{ r.stage }} · {{ stage_titles.get(r.stage, "") }}{% if r.status != 'completed' %} · ответов {{ it.answered }} из {{ question_total }}{% endif %}</span>
+          <span class="muted">{{ r.stage }} · {{ stage_titles.get(r.stage, "") }}{% if r.status != 'completed' %} · ответов {{ r.answered }} из {{ r.total }}{% endif %}</span>
         </span>
         <span class="badge {{ 'active' if r.status == 'completed' else 'none' }}">{{ 'пройден' if r.status == 'completed' else 'не завершён' }}</span>
         <span class="student-toggle" aria-hidden="true">
@@ -55,7 +59,7 @@
           <div><dt>Когда</dt><dd>{{ (r.completed_at or r.created_at) | dt }}</dd></div>
         </dl>
         <div class="students-survey-answers">
-        {% for question, a in it.answers %}<div class="students-survey-answer"><span class="muted">{{ question }}</span>{% if a is none %}<span class="muted">не ответил(а)</span>{% else %}<strong>{{ a }}</strong>{% endif %}</div>{% endfor %}
+        {% for question, a in r['items'] %}<div class="students-survey-answer"><span class="muted">{{ question }}</span>{% if a is none %}<span class="muted">нет ответа</span>{% else %}<strong>{{ a }}</strong>{% endif %}</div>{% endfor %}
         </div>
         <div class="student-actions"><a class="student-profile-link" href="/users/{{ r.user_id }}">Открыть профиль</a></div>
       </div>

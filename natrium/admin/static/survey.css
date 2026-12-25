@@ -1,0 +1,73 @@
+/* Конструктор опроса: продолжает editor.css (колонки, телефон, полоса сохранения). */
+.le [hidden] { display: none !important; }
+.sv-sections { margin: 10px 0 0; }
+.sv-static { grid-area: center; min-width: 0; }
+.sv-static ol { padding-left: 0; list-style-position: inside; display: flex; flex-direction: column; gap: 12px; }
+.sv-static li ul { margin: 0; }
+.sv-when { grid-area: when; }
+.sv-check { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; font-weight: 700; cursor: pointer; }
+.le .sv-check input { flex: 0 0 auto; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--primary); }
+.sv-check:has(input:disabled) { color: var(--mu); cursor: default; }
+.sv-when .sv-check + .sv-check { margin-top: -12px; }
+.sv-when p { margin: 0; }
+.sv-off { padding: 8px 12px; border-radius: 12px; background: var(--warn-bg); font-size: 13px; font-weight: 650; }
+
+/* ---- список вопросов ---- */
+.sv-rail-box { background: var(--p); border-radius: 18px; padding: 14px 12px 12px; }
+.sv-rail-box h2 { margin: 0 6px 8px; font: 620 15px/1.35 "Unbounded Variable", Unbounded, sans-serif; letter-spacing: -.02em; }
+.sv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sv-list li { display: flex; align-items: center; gap: 4px; border-radius: 14px; border-block: 2px solid transparent; }
+.sv-list li:has([aria-current]) { background: var(--rs); }
+.sv-list li.is-dragged { opacity: .5; }
+.sv-list li.is-before { border-top-color: var(--primary); }
+.sv-list li.is-after { border-bottom-color: var(--primary); }
+.sv-grip { padding-left: 4px; color: var(--mu); cursor: grab; user-select: none; }
+.le .sv-pick { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; min-height: 48px; padding: 8px 4px;
+  margin: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink); text-align: left; font-weight: 500; }
+.sv-pick .le-node { font-size: 11px; }
+.sv-pick-body { display: grid; min-width: 0; line-height: 1.35; }
+.sv-pick-text { font-size: 13.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.sv-pick-meta { font-size: 12px; color: var(--mu); }
+.sv-pick-error { font-size: 12px; font-weight: 700; color: var(--err); }
+.sv-order { display: flex; gap: 4px; flex: 0 0 auto; }
+.le .sv-order button { width: 36px; min-width: 0; min-height: 36px; margin: 0; padding: 0; }
+.sv-list .sv-order { flex-direction: column; padding: 4px 4px 4px 0; }
+.sv-list .sv-order button { height: 28px; min-height: 28px; width: 32px; }
+.le .sv-add { width: 100%; border: 0; }
+
+/* ---- вопрос ---- */
+.sv-question .field, .sv-question p { margin: 0; }
+.sv-question textarea { overflow-wrap: anywhere; }
+.sv-options { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sv-options legend { padding: 0; margin-bottom: 6px; font-weight: 750; font-size: 14px; }
+.sv-options ol { list-style: none; margin: 0; padding: 0; width: 100%; }
+.sv-options li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sv-options li input[type="text"] { grid-column: 1; width: 100%; margin: 0; }
+.sv-options li .sv-order { grid-column: 2; grid-row: 1; }
+.sv-options li .field-error { grid-column: 1 / -1; }
+.sv-options li .sv-coach { grid-column: 1 / -1; min-height: 32px; font-size: 13px; font-weight: 600; }
+.le .sv-delete { align-self: flex-start; min-height: 40px; color: var(--err); font-weight: 750; }
+
+/* ---- чат под телефоном ---- */
+.sv-chat { flex: 0 1 auto; max-height: 28dvh; min-height: 0; overflow-y: auto; font-size: 13px; }
+.sv-chat-label { font-weight: 800; color: var(--mu); }
+.sv-bubble { margin-top: 4px; padding: 9px 14px; border-radius: 4px 16px 16px 16px; background: var(--p); white-space: pre-line; overflow-wrap: anywhere; }
+.sv-keys { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.sv-keys li { padding: 5px 10px; border-radius: 9px; background: var(--tile); text-align: center; font-weight: 700; overflow-wrap: anywhere; }
+
+.le.catalog-page.sv { grid-template-areas: "head" "when" "rail" "center"; }
+@media (min-width: 760px) {
+  .le.catalog-page.sv { grid-template-areas: "head head" "when preview" "rail preview" "center preview";
+    grid-template-rows: auto auto auto 1fr; }
+  .sv .le-preview { overflow-y: auto; }
+  .sv .le-phone { min-height: 360px; }
+}
+@media (min-width: 1200px) {
+  .le.catalog-page.sv { grid-template-areas: "head head preview" "when when preview" "rail center preview";
+    grid-template-rows: auto auto 1fr; }
+}
+@media (max-width: 759px) {
+  .sv .le-preview.is-open .le-phone { flex: 0 0 auto; height: 70dvh; }
+  .sv .sv-chat { flex: 0 0 auto; max-height: none; overflow: visible; }
+}

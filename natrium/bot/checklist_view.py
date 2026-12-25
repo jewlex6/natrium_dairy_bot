@@ -9,7 +9,9 @@ from natrium.services.schedule import EVENING
 from natrium.services.texts import format_report_date, render
 from natrium.services.workouts import WORKOUT_LABELS
 
-VIEW_TEXT_KEYS = ["checklist.title.morning", "checklist.title.evening", "checklist.closed"]
+VIEW_TEXT_KEYS = [
+    "checklist.title.morning", "checklist.title.evening", "checklist.closed", "challenges.count", "challenges.btn.open",
+]
 CB_LINE = "cl:"  # cl:<line_id>:<d|n|p|f|e|w>
 CB_OPEN = "cl:open:"  # cl:open:<checklist_id>
 
@@ -58,15 +60,15 @@ def checklist_title(snap: ChecklistSnapshot, texts: dict[str, str]) -> str:
 
 def render_checklist_text(snap: ChecklistSnapshot, texts: dict[str, str]) -> str:
     parts = [checklist_title(snap, texts), "\n".join(render_line(line) for line in snap.lines)]
-    if snap.challenge:
-        status = "✅ выполнен" if snap.challenge.completed else "+50 очков"
-        parts.append(f"🎯 Мини-челлендж недели · {status}\n{html.escape(snap.challenge.text)}")
+    if snap.challenges:
+        done = sum(c.completed for c in snap.challenges)
+        parts.append(render(texts["challenges.count"], done=done, total=len(snap.challenges)))
     if snap.closed:
         parts.append(texts["checklist.closed"])
     return "\n\n".join(p for p in parts if p)
 
 
-def checklist_keyboard(snap: ChecklistSnapshot) -> InlineKeyboardMarkup | None:
+def checklist_keyboard(snap: ChecklistSnapshot, texts: dict[str, str]) -> InlineKeyboardMarkup | None:
     """Ряды на каждую неотвеченную строку (у плановой недельной два); закрытый чек-лист — без клавиатуры."""
     if snap.closed:
         return None
@@ -81,8 +83,9 @@ def checklist_keyboard(snap: ChecklistSnapshot) -> InlineKeyboardMarkup | None:
         if line.answer is None
         for row in LINE_BUTTONS[line.kind]
     ]
-    if snap.challenge and not snap.challenge.completed:
-        rows.append([InlineKeyboardButton(text="🎯 Мини-челлендж выполнен · +50", callback_data=f"mc:{snap.program_week}")])
+    if snap.challenges:
+        rows.append([InlineKeyboardButton(
+            text=html.unescape(texts["challenges.btn.open"]), callback_data=f"mc:{snap.program_week}")])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 

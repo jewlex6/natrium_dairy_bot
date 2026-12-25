@@ -2,7 +2,7 @@
 
 from natrium.models.access import AccessPeriod
 from natrium.models.admin import AdminAiCall, AdminAuditEvent, AdminLoginLimit, AdminSession, AdminUser
-from natrium.models.catalog import ContentItem, ContentProgress, DeletedContentItem, Direction, Level, MiniChallenge
+from natrium.models.catalog import ContentItem, ContentProgress, DeletedContentItem, Direction, Level, LevelChallenge
 from natrium.models.demo import DemoState
 from natrium.models.diary import (
     DiaryAnalysisOperation, DiaryAnalysisUsage, DiaryDraft, DiaryEntry, DiaryEntryItem, DiaryGoals,
@@ -14,7 +14,6 @@ from natrium.models.program import (
     Assignment,
     BotOutbox,
     ChallengeCompletion,
-    ChallengeSelection,
     Checklist,
     ChecklistLine,
     DirectionWeek,
@@ -31,6 +30,9 @@ from natrium.models.rewards import (
     StreakDay,
     Survey,
     SurveyAnswer,
+    SurveyOption,
+    SurveyQuestion,
+    SurveySettings,
     UserAchievement,
     UserRewards,
 )
@@ -49,7 +51,6 @@ __all__ = [
     "BotOutbox",
     "BotText",
     "ChallengeCompletion",
-    "ChallengeSelection",
     "Checklist",
     "ChecklistLine",
     "ContentDelivery",
@@ -76,7 +77,7 @@ __all__ = [
     "DirectionWeek",
     "HabitCheck",
     "Level",
-    "MiniChallenge",
+    "LevelChallenge",
     "PointsLedger",
     "PraisePhrase",
     "ProgramWeek",
@@ -84,6 +85,9 @@ __all__ = [
     "StreakDay",
     "Survey",
     "SurveyAnswer",
+    "SurveyOption",
+    "SurveyQuestion",
+    "SurveySettings",
     "TelegramUser",
     "Trainer",
     "TrainerNotification",

@@ -1,3 +1,4 @@
+import re
 from asyncio import gather
 
 import httpx
@@ -11,7 +12,6 @@ from natrium.services.admins import create_admin
 from natrium.services.delete_data import request_deletion, resolve_deletion
 from natrium.services.users import TelegramIdentity, register_user
 from tests.test_admin import CSRF_RE, PASSWORD
-from tests.test_admin_web import STAMP_RE
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ async def test_permissions_for_existing_session(stage17, session_factory, role, 
     await set_role(session_factory, role)
     for permission, path in [
         ("students", "/users"), ("students", f"/users/{students[0]}"), ("students", "/surveys"),
-        ("catalog", "/catalog/levels"), ("catalog", "/catalog/texts/test.audit"),
+        ("catalog", "/catalog/levels"), ("catalog", "/catalog/texts?section=other"),
     ]:
         assert (await client.get(path)).status_code == (200 if permission in allowed else 403), path
     for student in students:
@@ -130,11 +130,16 @@ async def test_access_audit_rolls_back_and_deletion_keeps_only_technical_data(st
     assert "dup=1" in (await client.post(f"/users/{student}/access", data=form)).headers["location"]
     assert "error=" in (await client.post(f"/users/{another}/access", data=form)).headers["location"]
 
-    text_form = await client.get("/catalog/texts/test.audit")
-    edit = {"csrf_token": csrf, "updated_at": STAMP_RE.search(text_form.text).group(1), "body": "Вымышленный новый текст"}
-    assert (await client.post("/catalog/texts/test.audit", data=edit)).status_code == 303
-    assert "same=1" in (await client.post("/catalog/texts/test.audit", data=edit)).headers["location"]
-    assert (await client.post("/catalog/texts/test.audit", data={**edit, "body": "Конфликт"})).status_code == 409
+    page = await client.get("/catalog/texts?section=other")
+    before = re.search(r'name="orig:test.audit" value="([^"]*)"', page.text).group(1)
+    edit = {
+        "csrf_token": csrf, "stamp:test.audit": re.search(r'name="stamp:test.audit" value="([^"]+)"', page.text).group(1),
+        "orig:test.audit": before, "body:test.audit": "Вымышленный новый текст",
+    }
+    url = "/catalog/texts?section=other"
+    assert (await client.post(url, data=edit)).status_code == 303
+    assert "saved=0" in (await client.post(url, data=edit)).headers["location"]
+    assert (await client.post(url, data={**edit, "body:test.audit": "Конфликт"})).status_code == 409
 
     async with session_factory() as session:
         audit = (await session.scalars(select(AdminAuditEvent).order_by(AdminAuditEvent.id))).all()
@@ -171,25 +176,26 @@ async def test_catalog_audit_respects_stage18_link_validation(stage17, session_f
     _, client, actor_id, _ = stage17
     async with session_factory.begin() as session:
         item = ContentItem(
-            key="synthetic-post", title="Вымышленный материал", topic="nutrition", role="deep",
+            key="synthetic-post", title="Вымышленный материал", topic="onboarding", role="onboarding",
             source_type="telegram_post", status="preparing",
         )
         session.add(item)
         await session.flush()
         item_id = item.id
     assert (await sign_in(client)).status_code == 303
-    path = f"/catalog/content/{item_id}"
-    page = await client.get(path)
+    path = f"/catalog/content/shelf/hidden/{item_id}"
+    page = await client.get("/catalog/content?shelf=hidden")
     form = {
-        "csrf_token": CSRF_RE.search(page.text).group(1), "updated_at": STAMP_RE.search(page.text).group(1),
-        "title": "Новый заголовок", "status": "ready", "position": "1",
+        "csrf_token": re.search(r'data-csrf="([^"]+)"', page.text).group(1),
+        "updated_at": re.search(rf'data-material="{item_id}"[^>]*?data-stamp="([^"]+)"', page.text).group(1),
+        "title": "Новый заголовок", "status": "ready",
     }
     assert (await client.post(path, data={**form, "url": "https://t.me/synthetic_channel/0"})).status_code == 422
     async with session_factory() as session:
         assert await session.scalar(select(func.count()).select_from(AdminAuditEvent)) == 0
     accepted = {**form, "url": "https://t.me/synthetic_channel/17"}
-    assert (await client.post(path, data=accepted)).status_code == 303
-    assert "same=1" in (await client.post(path, data=accepted)).headers["location"]
+    assert (await client.post(path, data=accepted)).json()["changed"]
+    assert not (await client.post(path, data=accepted)).json()["changed"]
     async with session_factory() as session:
         saved = await session.get(ContentItem, item_id)
         event = (await session.scalars(select(AdminAuditEvent))).one()

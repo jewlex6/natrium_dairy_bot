@@ -1,191 +1,264 @@
 {% extends "base.html" %}
 {% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
+{% from "_phone.html" import panel %}
+{% from "_save_bar.html" import save_bar %}
 {% block title %}{{ "Новый уровень" if creating else level.title }} · Уровень · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/materials.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+
+{% macro invalid(name) %}{% if errors.get(name) %} invalid{% endif %}{% endmacro %}
+{% macro field_error(name) %}{% if errors.get(name) %}<span class="field-error" role="alert">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+
+{# label — подпись поля и его имя в подсказках; where — где это видит ученик. #}
+{% macro text(name, label, where, rows=0, required=false, hint=none, numeric=false) %}
+<label class="field{{ invalid(name) }}" data-label="{{ label }}">
+  <span class="label">{{ label }}{% if required %} *{% endif %} <small class="le-where">{{ where }}</small></span>
+  {% if rows %}<textarea name="{{ name }}" rows="{{ rows }}"{% if errors.get(name) %} aria-invalid="true"{% endif %}>{{ values.get(name, '') }}</textarea>
+  {% else %}<input name="{{ name }}" type="text" value="{{ values.get(name, '') }}"{% if numeric %} inputmode="numeric"{% endif %}{% if errors.get(name) %} aria-invalid="true"{% endif %}>{% endif %}
+  {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+  {{ field_error(name) }}
+</label>
+{% endmacro %}
+
+{% macro choice(name, label, options) %}
+<label class="field{{ invalid(name) }}" data-label="{{ label }}">
+  <span class="label">{{ label }}</span>
+  <select name="{{ name }}"{% if errors.get(name) %} aria-invalid="true"{% endif %}>
+    {% for value, title in options %}<option value="{{ value }}"{% if values.get(name) == value %} selected{% endif %}>{{ title }}</option>{% endfor %}
+  </select>
+  {{ field_error(name) }}
+</label>
+{% endmacro %}
+
+{% set cadences = [("daily", "Ежедневно"), ("weekly", "Раз или несколько раз в неделю")] %}
+{% set scopes = [("day", "За день"), ("night", "За прошлую ночь")] %}
+{% set can_write = "catalog.write" in permissions %}
+{% set level_url = "/catalog/levels/" ~ ("new" if creating else level.id) ~ "?direction=" ~ direction.code %}
+
 {% block content %}
-<div class="catalog-page catalog-editor catalog-level-editor">
-{{ c.hero("Новый уровень" if creating else level.title, subtitle=direction.emoji ~ " " ~ direction.title ~ " · Уровень " ~ level.position, back_url="/catalog/levels?direction=" ~ direction.code, back_label="Уровни", compact=true) }}
-{% if not creating and not level.is_active %}<p class="alert">Снят с программы. Новые назначения не выдаются.</p>{% endif %}
-{{ m.notices(notice, error) }}
-<nav class="catalog-jumps" aria-label="Разделы редактора">
-  <a href="#level-task">Задание</a>
-  <a href="#level-support">Поддержка</a>
-  <a href="#level-frequency">Частоты</a>
-  {% if supports_alternative %}<a href="#level-alternative">Альтернатива</a>{% endif %}
-  <a href="#level-details">Свойства</a>
-  <a class="catalog-jump-save" href="#catalog-save">К сохранению ↓</a>
-</nav>
-<form method="post" action="/catalog/levels/{{ 'new' if creating else level.id }}" class="card edit stack" data-catalog-editor{% if errors or error %} data-catalog-unsaved{% endif %}>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="direction" value="{{ direction.code }}">
-  {% if creating %}<input type="hidden" name="request_key" value="{{ request_key }}">{% else %}<input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">{% endif %}
-  {{ c.editor_status() }}
-  {% if creating %}<p class="hint">Уровень появится в конце списка. После сохранения его можно перетащить за номер.</p>{% else %}<p class="hint">В обычных открытых назначениях тексты обновятся. Частоты, варианты и тексты заданий с выбором или фиксированным составом применятся к новым назначениям.</p>{% endif %}
-  <section class="catalog-section" id="level-task">
-    <h2>Основное задание</h2>
-    <p class="hint catalog-required-note">* Обязательные поля</p>
-    {% set param_keys = (level.required_params or []) | map(attribute="key") | list %}
-    {% set placeholders = [] %}
-    {% if "wake_window_start" in param_keys and not creating %}{% set placeholders = placeholders + ["{wake_window}"] %}{% endif %}
-    {% if "bedtime" in param_keys and not creating %}{% set placeholders = placeholders + ["{bedtime}"] %}{% endif %}
-    {{ m.field("title", "Название *", values, errors, hint="Короткое название уровня") }}
-    {{ m.field("task_text", "Задание *", values, errors, "textarea", 4, "Что именно предстоит делать ученику") }}
-    {{ m.field("checklist_template", "Строка чек-листа *", values, errors, "textarea", 2, "Короткая строка для отметки выполнения. " ~ ("Допустимые подстановки: " ~ placeholders | join(", ") if placeholders else "Например: «Добавил овощи к обеду».")) }}
-    {{ m.field("why_text", "Зачем *", values, errors, "textarea", 4, "Почему задание полезно") }}
-  </section>
-  <section class="catalog-section" id="level-support">
-    <h2>Поддержка ученика</h2>
-    {{ m.field("plan_b_text", "План Б *", values, errors, "textarea", 3, "Упрощённый вариант задания на сложный день") }}
-    {{ m.field("materials_text", "Материалы", values, errors, "textarea", 3, "Можно оставить пустым") }}
-    {{ m.field("prep_step_text", "Подготовительный шаг", values, errors, "textarea", 3, "Можно оставить пустым") }}
-  </section>
-  <section class="catalog-section" id="level-frequency">
-    <h2>Нагрузка</h2>
-    {% if can_edit_schedule %}
-    <fieldset>
-      <legend>Расписание</legend>
-      <label class="field{% if errors.get('cadence') %} invalid{% endif %}">
-        <span class="label">Ритм</span>
-        <select name="cadence">
-          <option value="daily"{% if values.get("cadence") == "daily" %} selected{% endif %}>Ежедневно</option>
-          <option value="weekly"{% if values.get("cadence") == "weekly" %} selected{% endif %}>Раз или несколько раз в неделю</option>
-        </select>
-        {% if errors.get("cadence") %}<span class="field-error" role="alert">{{ errors.cadence }}</span>{% endif %}
-      </label>
-      <label class="field{% if errors.get('report_scope') %} invalid{% endif %}">
-        <span class="label">За какой период отмечаться</span>
-        <select name="report_scope">
-          <option value="day"{% if values.get("report_scope") == "day" %} selected{% endif %}>День</option>
-          <option value="night"{% if values.get("report_scope") == "night" %} selected{% endif %}>Прошлая ночь (для ежедневных задач)</option>
-        </select>
-        <span class="hint">Для недельного ритма выберите «День».</span>
-        {% if errors.get("report_scope") %}<span class="field-error" role="alert">{{ errors.report_scope }}</span>{% endif %}
-      </label>
-    </fieldset>
-    {% endif %}
-    <div class="catalog-load" data-catalog-load hidden>
-      <svg viewBox="0 0 280 76" aria-hidden="true" focusable="false">
-        <rect x="12" y="34" width="256" height="8" rx="4" class="catalog-bar"/>
-        {% for n in range(7) %}
-        <rect x="{{ 102 - n * 12 }}" y="{{ 13 + n }}" width="10" height="{{ 50 - n * 2 }}" rx="4" class="catalog-plate" data-plate="{{ n + 1 }}"/>
-        <rect x="{{ 168 + n * 12 }}" y="{{ 13 + n }}" width="10" height="{{ 50 - n * 2 }}" rx="4" class="catalog-plate" data-plate="{{ n + 1 }}"/>
+<div class="catalog-page catalog-editor le" data-level-editor data-write="{{ 1 if can_write else 0 }}"
+     data-preview-url="/catalog/levels/{{ 'new' if creating else level.id }}/preview">
+  <header class="le-head">
+    <a class="le-back" href="/catalog/levels?direction={{ direction.code }}">← Уровни</a>
+    <h1>{{ "Новый уровень" if creating else level.title }}</h1>
+    <p>{{ direction.emoji }} {{ direction.title }} · Уровень {{ level.position }}{% if creating %} · появится в конце пути{% endif %}</p>
+    {% if not level.is_active %}<p class="alert">Снят с программы: ученикам его не выдают.</p>{% endif %}
+    {{ m.notices(notice, error) }}
+    {% if not can_write %}<p class="hint">Только просмотр: у этой учётной записи нет права менять каталог.</p>{% endif %}
+  </header>
+
+  <aside class="le-rail" aria-label="Путь уровней">
+    <details data-rail open>
+      <summary>Уровни · {{ direction.title }}</summary>
+      <nav class="le-directions" aria-label="Направление">
+        {% for d in directions %}
+        <a href="{% if d.first %}/catalog/levels/{{ d.first }}?direction={{ d.row.code }}{% else %}/catalog/levels?direction={{ d.row.code }}{% endif %}"{% if d.row.code == direction.code %} aria-current="true"{% endif %}><span aria-hidden="true">{{ d.row.emoji }}</span> {{ d.row.title }}</a>
         {% endfor %}
-      </svg>
-      <p data-catalog-load-label aria-live="polite"></p>
-    </div>
-    <label class="field">
-      <span class="label">Сложность (для новых назначений)</span>
-      <select name="difficulty">
-        {% for number, title in difficulties.items() %}
-        <option value="{{ number }}" data-difficulty-title="{{ title }}"{% if values.get("difficulty") == number | string %} selected{% endif %}>{{ number }} · {{ title }}</option>
+      </nav>
+      <ol class="le-path">
+        {% for r in rail %}
+        <li>
+          <a href="/catalog/levels/{{ r.level.id }}?direction={{ direction.code }}"{% if r.level.id == level.id %} aria-current="page"{% endif %}>
+            <span class="le-node">{{ r.level.position }}</span>
+            <span class="le-node-body">
+              <strong>{{ r.level.title }}</strong>
+              <span>{{ difficulties.get(r.level.difficulty) }} · {% if rail_students.get(r.level.id) %}{{ rail_students[r.level.id] }} уч.{% else %}нет учеников{% endif %}</span>
+              {% set preparing = r.preparing_items %}
+              <span class="le-preparing"{% if r.level.id == level.id %} data-rail-preparing{% endif %}{% if not preparing %} hidden{% endif %}>{{ preparing }} {{ "материал готовится" if preparing % 10 == 1 and preparing % 100 != 11 else "материала готовятся" if preparing % 10 in (2, 3, 4) and preparing % 100 not in (12, 13, 14) else "материалов готовятся" }}</span>
+            </span>
+          </a>
+        </li>
         {% endfor %}
-      </select>
-      {% if errors.get("difficulty") %}<span class="field-error" role="alert">{{ errors.difficulty }}</span>{% endif %}
-    </label>
-    <fieldset>
-      <legend>Частоты (для новых назначений)</legend>
-      {{ m.field("target_per_week", "Цель в неделю", values, errors, "number", hint="от 1 до 7") }}
-      {{ m.field("min_start_per_week", "Минимум для старта", values, errors, "number", hint="пусто или от 1 до цели") }}
-      {{ m.field("plan_b_target_per_week", "Цель Плана Б", values, errors, "number", hint="Пусто или от 1 до основной цели" if can_edit_schedule else "Пусто или от 1 до 7") }}
-      {{ m.field("target_choices", "Варианты цели", values, errors, hint="Для недельного ритма. Пусто или список через запятую, например «1, 2». Наименьшее число равно цели.") }}
-    </fieldset>
-  </section>
-  {% if supports_alternative %}
-  <fieldset id="level-alternative">
-    <legend>Альтернативное задание</legend>
-    <label class="field">
-      <span class="label">Выбор при настройке уровня</span>
-      <select name="alt_enabled">
-        <option value="0"{% if values.get("alt_enabled") != "1" %} selected{% endif %}>Только основное задание</option>
-        <option value="1"{% if values.get("alt_enabled") == "1" %} selected{% endif %}>Основное или альтернативное задание</option>
-      </select>
-      {% if errors.get("alt_enabled") %}<span class="field-error" role="alert">{{ errors.alt_enabled }}</span>{% endif %}
-    </label>
-    <div class="catalog-alt-fields" data-catalog-alt-fields>
-    <p class="hint catalog-required-note">* Обязательные поля при включённой альтернативе</p>
-    {{ m.field("alt_title", "Название *", values, errors) }}
-    {{ m.field("alt_task_text", "Задание *", values, errors, "textarea", 4) }}
-    {{ m.field("alt_checklist_template", "Строка чек-листа *", values, errors, "textarea", 2, "Обычный текст без подстановок") }}
-    {{ m.field("alt_why_text", "Зачем *", values, errors, "textarea", 3) }}
-    {{ m.field("alt_plan_b_text", "План Б *", values, errors, "textarea", 3) }}
-    <label class="field">
-      <span class="label">Ритм</span>
-      <select name="alt_cadence">
-        <option value="daily"{% if values.get("alt_cadence") == "daily" %} selected{% endif %}>Ежедневно</option>
-        <option value="weekly"{% if values.get("alt_cadence") == "weekly" %} selected{% endif %}>Раз или несколько раз в неделю</option>
-      </select>
-      {% if errors.get("alt_cadence") %}<span class="field-error" role="alert">{{ errors.alt_cadence }}</span>{% endif %}
-    </label>
-    <label class="field">
-      <span class="label">За какой период отмечаться</span>
-      <select name="alt_report_scope">
-        <option value="day"{% if values.get("alt_report_scope") == "day" %} selected{% endif %}>День</option>
-        <option value="night"{% if values.get("alt_report_scope") == "night" %} selected{% endif %}>Прошлая ночь (для ежедневных задач)</option>
-      </select>
-      {% if errors.get("alt_report_scope") %}<span class="field-error" role="alert">{{ errors.alt_report_scope }}</span>{% endif %}
-    </label>
-    {{ m.field("alt_target_per_week", "Цель в неделю", values, errors, "number", hint="От 1 до 7") }}
-    {{ m.field("alt_min_start_per_week", "Минимум для старта", values, errors, "number", hint="Пусто, если начинать сразу с цели") }}
-    {{ m.field("alt_target_choices", "Варианты цели", values, errors, hint="Для недельного ритма. Например, «1, 2». Первое число равно цели") }}
-    {{ m.field("alt_plan_b_target_per_week", "Цель Плана Б", values, errors, "number", hint="Пусто или от 1 до цели альтернативы") }}
-    </div>
-  </fieldset>
-  {% endif %}
-  {{ c.save_panel("Добавить уровень" if creating else "Сохранить") }}
-</form>
-<section class="card block" id="level-details">
-  <h2>Свойства уровня</h2>
-  <dl class="kv">
-    <div><dt>Сложность</dt><dd data-difficulty-preview>{{ c.difficulty_tag(values.get("difficulty") | int, difficulties) }}</dd></div>
-    {% if not can_edit_schedule %}<div><dt>Ритм</dt><dd>{{ "Ежедневно" if level.cadence == "daily" else "Еженедельно" }}</dd></div>
-    <div><dt>Режим дней</dt><dd>{{ {"any": "Любые дни", "workdays": "Рабочие дни", "pick_days": "Дни на выбор"}.get(level.day_mode, level.day_mode) }}</dd></div>
-    <div><dt>Охват отчёта</dt><dd>{{ "Прошлая ночь" if level.report_scope == "night" else "День" }}</dd></div>{% endif %}
-    {% if not creating %}
-    <div><dt>Параметры</dt><dd>
-      {% if level.required_params %}
-      Бот берёт данные из профиля и запрашивает недостающие обязательные значения.
-      <ul class="catalog-rule-list">
-        {% for param in level.required_params %}
-        <li>{{ param.label or param.key }} ({{ "обязательно" if param.required else "необязательно" }})</li>
-        {% endfor %}
-      </ul>
-      {% else %}Дополнительные данные не нужны{% endif %}
-    </dd></div>
-    <div><dt>Правила</dt><dd>
-      {% set rules = level.rules or {} %}
-      {% set tracks = {"wake": "Время подъёма", "walk": "Прогулки", "strength": "Силовые тренировки", "other": "Дополнительные тренировки", "sleep.duration_7h": "Длительность сна", "evening_screens": "Экраны перед сном", "sleep.consistent_bedtime": "Время отбоя", "nutrition.vegetables": "Овощи", "nutrition.protein": "Белок"} %}
-      {% set track = rules.get("track", level.key) %}
-      <p>Привычка: {{ tracks.get(track, level.title if track == level.key else track) }}. Следующее задание по той же привычке заменяет предыдущую версию.</p>
-      {% if rules.get("replaces_tracks") %}<p>Заменяет привычки: {% for t in rules.replaces_tracks %}{{ tracks.get(t, t) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
-      {% set labels = {
-        "wake_window_minutes": "Окно подъёма, мин", "plan_b_wake_window_minutes": "Окно подъёма по плану Б, мин",
-        "sleep_hours": "Сон, ч", "plan_b_sleep_hours": "Сон по плану Б, ч", "bedtime_offset_minutes": "Расчёт отбоя до подъёма, мин",
-        "screen_free_minutes": "Без экранов, мин", "plan_b_screen_free_minutes": "Без экранов по плану Б, мин",
-        "daylight_minutes": "Дневной свет, мин", "within_minutes_after_wake": "После подъёма в течение, мин", "plan_b_daylight_minutes": "Дневной свет по плану Б, мин",
-        "bedtime_tolerance_minutes": "Допуск времени отбоя, мин", "plan_b_bedtime_tolerance_minutes": "Допуск отбоя по плану Б, мин",
-        "walk_minutes": "Прогулка, мин", "steps_alternative": "Или шагов", "plan_b_walk_minutes": "Прогулка по плану Б, мин", "plan_b_steps_alternative": "Или шагов по плану Б",
-        "can_split_min_minutes": "Минимальная длительность части прогулки, мин", "weekly_hint": "Подсказка по дням", "trend_note": "Подсказка о тренировках в Тренде", "medical_warning": "Предупреждение", "diary_prompt": "Вопрос для дневника",
-        "trend_strength_counts": "Учитывать силовые тренировки в Тренде", "trend_other_counts": "Учитывать дополнительные тренировки в Тренде", "workout_kind": "Тип тренировки"
-      } %}
-      {% if rules.keys() | select("in", labels) | list or rules.get("composition") %}
-      <ul class="catalog-rule-list">
-      {% for key, value in rules.items() if key in labels %}
-        <li>{{ labels[key] }}: {% if value is boolean %}{{ "да" if value else "нет" }}{% elif key == "workout_kind" %}{{ tracks.get(value, value) }}{% else %}{{ value }}{% endif %}</li>
-      {% endfor %}
-      {% if rules.get("composition") %}<li>Состав: {% for part in rules.composition %}{{ part.label }} × {{ part.count }}{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endif %}
-      </ul>
+        {% if creating %}
+        <li><a href="{{ level_url }}" aria-current="page"><span class="le-node">{{ level.position }}</span><span class="le-node-body"><strong>Новый уровень</strong><span>ещё не сохранён</span></span></a></li>
+        {% endif %}
+      </ol>
+      {% if can_write %}<a class="le-add" href="/catalog/levels/new?direction={{ direction.code }}">+ Добавить уровень</a>{% endif %}
+    </details>
+  </aside>
+
+  <div class="le-center">
+    <form method="post" action="/catalog/levels/{{ 'new' if creating else level.id }}" data-level-form data-catalog-editor{% if errors or error %} data-catalog-unsaved{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="direction" value="{{ direction.code }}">
+      {% if creating %}<input type="hidden" name="request_key" value="{{ request_key }}">{% else %}<input type="hidden" name="updated_at" value="{{ stamp_override or stamp }}">{% endif %}
+      <fieldset class="le-sections"{% if not can_write %} disabled{% endif %}>
+
+        <section class="le-section" id="level-task">
+          <h2>Задание</h2>
+          {{ text("title", "Название", "Все экраны ученика", required=true) }}
+          {{ text("task_text", "Задание", "Экран задания · «Мои задания»", rows=4, required=true) }}
+          {% set param_keys = (level.required_params or []) | map(attribute="key") | list %}
+          {% set placeholders = [] %}
+          {% if "wake_window_start" in param_keys %}{% set placeholders = placeholders + ["{wake_window}"] %}{% endif %}
+          {% if "bedtime" in param_keys %}{% set placeholders = placeholders + ["{bedtime}"] %}{% endif %}
+          {{ text("checklist_template", "Строка чек-листа", "Чек-лист в чате", rows=2, required=true,
+                  hint="Подстановки: " ~ placeholders | join(", ") if placeholders else "Например: «Добавил овощи к обеду».") }}
+          {{ text("why_text", "Зачем", "Экран задания", rows=4, required=true) }}
+          <div class="field{{ invalid('difficulty') }}" data-label="Сложность">
+            <label><span class="label">Сложность <small class="le-where">Шапка задания · «Путь»</small></span>
+              <select name="difficulty">
+                {% for number, title in difficulties.items() %}<option value="{{ number }}" data-difficulty-title="{{ title }}"{% if values.get("difficulty") == number | string %} selected{% endif %}>{{ number }} · {{ title }}</option>{% endfor %}
+              </select></label>
+            {{ field_error("difficulty") }}
+          </div>
+        </section>
+
+        <section class="le-section" id="level-support">
+          <h2>Поддержка</h2>
+          {{ text("plan_b_text", "План Б", "Экран задания на Плане Б · чек-лист", rows=3, required=true) }}
+          {{ text("prep_step_text", "Подготовительный шаг", "Экран задания, карточка «Подготовка»", rows=2, hint="Можно оставить пустым") }}
+        </section>
+
+        <section class="le-section" id="level-materials">
+          <h2>Материалы {% if not creating %}<small data-material-counts>{{ materials_ready }} готово{% if materials_preparing %} · {{ materials_preparing }} готовится{% endif %}</small>{% endif %}</h2>
+          {% if creating %}
+          <p class="le-empty">Материалы добавляются после первого сохранения уровня.</p>
+          {% else %}
+          <p class="le-where">Экран задания, под «Зачем». Сохраняются отдельно от уровня.
+            <a href="/catalog/content?shelf=level-{{ level.id }}">Открыть в «Материалах»</a></p>
+          <p class="mt-status" role="status" data-material-status></p>
+          <div data-materials>{{ materials_html | safe }}</div>
+          {% endif %}
+          <details class="le-note"{% if errors.get("materials_text") %} open{% endif %}>
+            <summary>Заметка для команды</summary>
+            {{ text("materials_text", "Заметка для команды", "Ученики её не видят", rows=3) }}
+          </details>
+        </section>
+
+        <section class="le-section" id="level-frequency">
+          <h2>Нагрузка</h2>
+          <p class="le-where">Чек-лист в чате · «Мои задания»</p>
+          {% if can_edit_schedule %}
+          <div class="le-row">
+            {{ choice("cadence", "Ритм", cadences) }}
+            {{ choice("report_scope", "Период отчёта", scopes) }}
+          </div>
+          <p class="hint">Для недельного ритма выбери отчёт «За день».</p>
+          {% else %}
+          <p class="le-facts">{{ "Ежедневно" if level.cadence == "daily" else "Еженедельно" }} · отчёт {{ "за прошлую ночь" if level.report_scope == "night" else "за день" }}</p>
+          {% endif %}
+          <div class="le-row le-numbers">
+            {{ text("target_per_week", "Цель", "в неделю, 1–7", numeric=true) }}
+            {{ text("min_start_per_week", "Минимум", "для старта", numeric=true) }}
+            {{ text("plan_b_target_per_week", "Цель Плана Б", "в неделю", numeric=true) }}
+            {{ text("target_choices", "Варианты цели", "например «1, 2»") }}
+          </div>
+          <p class="hint">Пустое поле — нет ограничения. Варианты цели задаются для недельного ритма, наименьший равен цели.</p>
+        </section>
+
+        {% if challenges %}
+        <section class="le-section" id="level-challenges">
+          <h2>Мини-челленджи</h2>
+          <dl class="kv">
+            {% for week, place in challenges %}
+            <div><dt>{{ week }}-я неделя</dt><dd>{% if place.text is none %}пропуск{% else %}<span class="le-challenge">{{ place.text }}</span><br><small class="le-where">Очки: {{ place.points }}</small>{% endif %}</dd></div>
+            {% endfor %}
+          </dl>
+          <p class="le-where"><a href="/catalog/challenges?direction={{ direction.code }}#level-{{ level.id }}">Изменить в «Челленджах»</a></p>
+        </section>
+        {% endif %}
+
+        {% if supports_alternative %}
+        <section class="le-section" id="level-alternative">
+          <details{% if values.get("alt_enabled") == "1" or errors.get("alt_enabled") %} open{% endif %}>
+            <summary><h2>Альтернатива <small>{{ "включена" if values.get("alt_enabled") == "1" else "выключена" }}</small></h2></summary>
+            <div class="le-stack">
+              <p class="le-where">Выбор задания при настройке уровня</p>
+              {{ choice("alt_enabled", "Что предлагать ученику", [("0", "Только основное задание"), ("1", "Основное или альтернативное")]) }}
+              <div class="le-stack" data-catalog-alt-fields>
+                {{ text("alt_title", "Название альтернативы", "Все экраны ученика", required=true) }}
+                {{ text("alt_task_text", "Задание альтернативы", "Экран задания", rows=4, required=true) }}
+                {{ text("alt_checklist_template", "Строка чек-листа альтернативы", "Чек-лист в чате", rows=2, required=true, hint="Обычный текст без подстановок") }}
+                {{ text("alt_why_text", "Зачем (альтернатива)", "Экран задания", rows=3, required=true) }}
+                {{ text("alt_plan_b_text", "План Б альтернативы", "Экран задания на Плане Б", rows=3, required=true) }}
+                <div class="le-row">
+                  {{ choice("alt_cadence", "Ритм альтернативы", cadences) }}
+                  {{ choice("alt_report_scope", "Период отчёта альтернативы", scopes) }}
+                </div>
+                <div class="le-row le-numbers">
+                  {{ text("alt_target_per_week", "Цель альтернативы", "в неделю", numeric=true) }}
+                  {{ text("alt_min_start_per_week", "Минимум альтернативы", "для старта", numeric=true) }}
+                  {{ text("alt_plan_b_target_per_week", "Цель Плана Б альтернативы", "в неделю", numeric=true) }}
+                  {{ text("alt_target_choices", "Варианты альтернативы", "например «1, 2»") }}
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
+        {% endif %}
+      </fieldset>
+
+      {% if can_write %}{{ save_bar(level_url, "Добавить уровень" if creating else "Сохранить", always=creating) }}{% endif %}
+    </form>
+    {% if not can_write %}<button type="button" class="secondary le-look" data-preview-open data-js-only hidden>Посмотреть</button>{% endif %}
+
+    <details class="le-service" id="level-details">
+      <summary>Служебное</summary>
+      <dl class="kv">
+        {% if not can_edit_schedule %}<div><dt>Режим дней</dt><dd>{{ {"any": "Любые дни", "workdays": "Рабочие дни", "pick_days": "Дни на выбор"}.get(level.day_mode, level.day_mode) }}</dd></div>{% endif %}
+        {% if not creating %}
+        <div><dt>Параметры</dt><dd>
+          {% if level.required_params %}
+          Бот берёт данные из профиля и запрашивает недостающие обязательные значения.
+          <ul class="le-rules">{% for param in level.required_params %}<li>{{ param.label or param.key }} ({{ "обязательно" if param.required else "необязательно" }})</li>{% endfor %}</ul>
+          {% else %}Дополнительные данные не нужны{% endif %}
+        </dd></div>
+        <div><dt>Правила</dt><dd>
+          {% set rules = level.rules or {} %}
+          {% set tracks = {"wake": "Время подъёма", "walk": "Прогулки", "strength": "Силовые тренировки", "other": "Дополнительные тренировки", "sleep.duration_7h": "Длительность сна", "evening_screens": "Экраны перед сном", "sleep.consistent_bedtime": "Время отбоя", "nutrition.vegetables": "Овощи", "nutrition.protein": "Белок"} %}
+          {% set track = rules.get("track", level.key) %}
+          <p>Привычка: {{ tracks.get(track, level.title if track == level.key else track) }}. Следующее задание по той же привычке заменяет предыдущую версию.</p>
+          {% if rules.get("replaces_tracks") %}<p>Заменяет привычки: {% for t in rules.replaces_tracks %}{{ tracks.get(t, t) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+          {% set labels = {
+            "wake_window_minutes": "Окно подъёма, мин", "plan_b_wake_window_minutes": "Окно подъёма по плану Б, мин",
+            "sleep_hours": "Сон, ч", "plan_b_sleep_hours": "Сон по плану Б, ч", "bedtime_offset_minutes": "Расчёт отбоя до подъёма, мин",
+            "screen_free_minutes": "Без экранов, мин", "plan_b_screen_free_minutes": "Без экранов по плану Б, мин",
+            "daylight_minutes": "Дневной свет, мин", "within_minutes_after_wake": "После подъёма в течение, мин", "plan_b_daylight_minutes": "Дневной свет по плану Б, мин",
+            "bedtime_tolerance_minutes": "Допуск времени отбоя, мин", "plan_b_bedtime_tolerance_minutes": "Допуск отбоя по плану Б, мин",
+            "walk_minutes": "Прогулка, мин", "steps_alternative": "Или шагов", "plan_b_walk_minutes": "Прогулка по плану Б, мин", "plan_b_steps_alternative": "Или шагов по плану Б",
+            "can_split_min_minutes": "Минимальная длительность части прогулки, мин", "weekly_hint": "Подсказка по дням", "trend_note": "Подсказка о тренировках в Тренде", "medical_warning": "Предупреждение", "diary_prompt": "Вопрос для дневника",
+            "trend_strength_counts": "Учитывать силовые тренировки в Тренде", "trend_other_counts": "Учитывать дополнительные тренировки в Тренде", "workout_kind": "Тип тренировки"
+          } %}
+          {% if rules.keys() | select("in", labels) | list or rules.get("composition") %}
+          <ul class="le-rules">
+          {% for key, value in rules.items() if key in labels %}
+            <li>{{ labels[key] }}: {% if value is boolean %}{{ "да" if value else "нет" }}{% elif key == "workout_kind" %}{{ tracks.get(value, value) }}{% else %}{{ value }}{% endif %}</li>
+          {% endfor %}
+          {% if rules.get("composition") %}<li>Состав: {% for part in rules.composition %}{{ part.label }} × {{ part.count }}{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endif %}
+          </ul>
+          {% endif %}
+        </dd></div>
+        {% endif %}
+      </dl>
+      {% if not creating %}
+      <details class="catalog-technical">
+        <summary>Технические данные</summary>
+        <p>Ключ: <code>{{ level.key }}</code></p>
+        <p>Параметры: <code>{{ level.required_params | tojson }}</code></p>
+        <p>Правила: <code>{{ level.rules | tojson }}</code></p>
+      </details>
       {% endif %}
-    </dd></div>
+    </details>
+  </div>
+
+  {% call(slot) panel(preview_available, [("task", "Задание"), ("tasks", "Мои задания"), ("path", "Путь")]) %}
+    {% if slot == "switches" %}
+    <div role="group" aria-label="Состояние задания">
+      <button type="button" data-state="main" aria-pressed="true">Основное</button>
+      <button type="button" data-state="plan_b" aria-pressed="false">План Б</button>
+      <button type="button" data-state="alternative" aria-pressed="false" hidden>Альтернатива</button>
+    </div>
+    {% elif slot == "notes" %}
+    <p class="le-preview-note is-info" data-preview-when hidden>Новую нагрузку текущие ученики увидят со следующей недели.</p>
+    {% else %}
+    <p class="le-chat"><span>В чате:</span> <span data-preview-line></span></p>
     {% endif %}
-  </dl>
-  {% if not creating %}
-  <details class="catalog-technical">
-    <summary>Технические данные</summary>
-    <p>Ключ: <code>{{ level.key }}</code></p>
-    <p>Параметры: <code>{{ level.required_params | tojson }}</code></p>
-    <p>Правила: <code>{{ level.rules | tojson }}</code></p>
-  </details>
-  {% endif %}
-</section>
+  {% endcall %}
 </div>
+<script type="application/json" id="level-editor-data">{{ editor_data | tojson }}</script>
+<script src="/static/phone.js" defer></script>
+<script src="/static/materials.js" defer></script>
+<script src="/static/editor.js" defer></script>
 {% endblock %}

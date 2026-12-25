@@ -21,7 +21,7 @@ async def build_message(
     if snap is None:
         return None
     texts = await load_texts(session, VIEW_TEXT_KEYS)
-    return render_checklist_text(snap, texts), checklist_keyboard(snap)
+    return render_checklist_text(snap, texts), checklist_keyboard(snap, texts)
 
 
 async def redraw_checklist(bot: Bot, session: AsyncSession, checklist_id: int, now: datetime) -> None:

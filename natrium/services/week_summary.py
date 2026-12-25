@@ -1,6 +1,6 @@
 """Данные итога недели и итога этапа (хранятся в program_weeks.summary, потребитель — сообщение и этап 04).
 
-Функции выводят данные из direction_weeks, назначений, чек-листов и сохранённого выбора челленджа. Структура словаря — публичный контракт для этапа 04 (картинка итогов этапа, очки, серия).
+Функции выводят данные из direction_weeks, назначений, чек-листов и челленджей уровней. Структура словаря — публичный контракт для этапа 04 (картинка итогов этапа, очки, серия).
 """
 
 from typing import Any
@@ -19,7 +19,7 @@ from natrium.models import (
     UserProfile,
 )
 from natrium.services.progression_rules import stage_of, stage_title, stage_bounds, STAGE_END_WEEKS
-from natrium.services.challenges import challenge_for_week
+from natrium.services.challenges import challenges_for_week
 from natrium.services.workouts import WorkoutProgress, typed_workouts, workout_counts, workout_terms
 
 async def week_totals(session: AsyncSession, user_id: int, week: int) -> tuple[int, int, Any, Any]:
@@ -70,7 +70,7 @@ async def _change(
 
 
 async def build_week_summary_data(session: AsyncSession, user_id: int, week: int) -> dict[str, Any]:
-    """Данные итога закрытой недели: направления, дни, привычки к проверке, мини-челлендж закрываемой недели."""
+    """Данные итога закрытой недели: направления, дни, привычки к проверке, мини-челленджи закрываемой недели."""
     days, completed, first, last = await week_totals(session, user_id, week)
     rows = (await session.execute(
         select(DirectionWeek, Direction, Assignment)
@@ -123,15 +123,15 @@ async def build_week_summary_data(session: AsyncSession, user_id: int, week: int
             .order_by(Assignment.id)
         )).all()
     ]
-    challenge = await challenge_for_week(session, user_id, week)
     data: dict[str, Any] = {
         "week": week, "stage": stage_of(week), "days": days, "completed_days": completed,
         "first_report_date": first.isoformat() if first else None,
         "last_report_date": last.isoformat() if last else None,
         "directions": directions, "habit_checks": habits, "pending_setup": pending,
-        "challenge": (
-            {"week": week, "position": challenge.position, "text": challenge.text, "completed": challenge.completed} if challenge else None
-        ),
+        "challenges": [
+            {"week": week, "direction": c.direction, "text": c.text, "points": c.points, "completed": c.completed}
+            for c in await challenges_for_week(session, user_id, week) if c.text
+        ],
     }
     if week in STAGE_END_WEEKS:
         stage_data = await build_stage_summary_data(session, user_id, stage_of(week))

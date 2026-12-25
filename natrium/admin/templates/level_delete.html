@@ -1,19 +1,20 @@
 {% extends "base.html" %}
-{% import "_catalog_macros.html" as c %}
 {% block title %}Удаление уровня · Натриум{% endblock %}
 {% block content %}
 <div class="catalog-page catalog-editor">
-{{ c.hero("Удаление уровня", subtitle=direction.emoji ~ " " ~ direction.title, compact=true) }}
+<header>
+  <h1>Удаление уровня</h1>
+  <p class="muted">{{ direction.emoji }} {{ direction.title }}</p>
+</header>
 <section class="card block">
   <h2>Удалить уровень {{ level.position }} «{{ level.title }}»?</h2>
-  <p>Он исчезнет из программы для новых назначений. Текущие задания и история сохранятся. Восстановить уровень можно в разделе «Вне программы».</p>
+  <p>Он исчезнет из программы и больше не будет выдаваться. Текущие задания и история сохранятся. Восстановить уровень можно в разделе «Вне программы».</p>
   <form method="post" action="/catalog/levels/{{ level.id }}/delete" class="catalog-delete-actions">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="direction" value="{{ direction.code }}">
     <input type="hidden" name="updated_at" value="{{ stamp }}">
-    <input type="hidden" name="readiness" value="{{ readiness }}">
     <input type="hidden" name="confirmed" value="1">
-    <a autofocus href="/catalog/levels?direction={{ direction.code }}&amp;readiness={{ readiness }}">Отмена</a>
+    <a autofocus href="/catalog/levels?direction={{ direction.code }}">Отмена</a>
     <button type="submit">Удалить</button>
   </form>
 </section>

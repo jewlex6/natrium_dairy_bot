@@ -24,7 +24,13 @@ function devFixtures(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [devFixtures()],
-  build: { modulePreload: false },
+  build: {
+    modulePreload: false,
+    // preview.html — экран для редактора уровня в админке; Mini App открывает только index.html.
+    rolldownOptions: {
+      input: [resolve(import.meta.dirname, 'index.html'), resolve(import.meta.dirname, 'preview.html')],
+    },
+  },
   server: {
     proxy: { '/api/habits': 'http://127.0.0.1:5175', '/api/diary': 'http://127.0.0.1:5175' },
   },

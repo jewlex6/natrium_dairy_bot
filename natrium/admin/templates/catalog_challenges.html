@@ -1,23 +1,149 @@
 {% extends "base.html" %}
 {% import "_catalog_macros.html" as c %}
-{% block title %}Челленджи · Натриум{% endblock %}
+{% import "_macros.html" as m %}
+{% from "_phone.html" import panel %}
+{% from "_save_bar.html" import save_bar %}
+{% block title %}{{ direction.title }} · Челленджи · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/texts.css"><link rel="stylesheet" href="/static/challenges.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+
+{% macro students_count(n) -%}
+{{ n }} {{ "ученик" if n % 10 == 1 and n % 100 != 11 else "ученика" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "учеников" }}
+{%- endmacro %}
+
+{% macro points_word(n) -%}
+{{ n }} {{ "очко" if n % 10 == 1 and n % 100 != 11 else "очка" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else "очков" }}
+{%- endmacro %}
+
+{% macro dots(places) -%}
+<span class="chl-dots" role="img" data-dots aria-label="{% for p in places %}{{ p.week }}-я неделя: {{ 'челлендж' if p.on else 'пропуск' }}{% if not loop.last %}, {% endif %}{% endfor %}">
+  {%- for p in places %}<i{% if p.on %} class="is-on"{% endif %}></i>{% endfor -%}
+</span>
+{%- endmacro %}
+
+{% macro place(level, p) %}
+{% set invalid = p.errors.text or p.errors.points %}
+<div class="chl-place{% if not p.on %} is-gap{% endif %}" role="group" aria-label="Уровень {{ level.position }}, {{ p.week }}-я неделя"
+     data-place="{{ p.key }}" data-level="{{ level.id }}" data-week="{{ p.week }}" data-position="{{ level.position }}"
+     {% if p.factory %}data-default-text="{{ p.factory.text }}" data-default-points="{{ p.factory.points }}"{% endif %}
+     {% if not can_write %}tabindex="0"{% endif %}>
+  <div class="tx-head">
+    <h3>{{ p.week }}-я неделя</h3>
+    {% if can_write and p.factory %}
+    <span class="tx-tag is-changed" data-modified{% if not p.modified %} hidden{% endif %}>изменено</span>
+    <button type="button" class="link tx-reset" data-default-button data-js-only hidden>Вернуть заводской</button>
+    {% endif %}
+  </div>
+  {% if can_write %}
+  <div class="chl-filled" data-filled{% if not p.on %} hidden{% endif %}>
+    <label class="le-sr" for="t-{{ p.key }}">Уровень {{ level.position }}, {{ p.week }}-я неделя: текст</label>
+    <textarea id="t-{{ p.key }}" name="text:{{ p.key }}" rows="2" maxlength="{{ text_limit }}" placeholder="Что сделать на этой неделе" data-text{% if p.errors.text %} aria-invalid="true" aria-describedby="et-{{ p.key }}"{% endif %}>
+{{ p.text }}</textarea>
+    {% if p.errors.text %}<p class="field-error" id="et-{{ p.key }}">{{ p.errors.text }}</p>{% endif %}
+    <div class="chl-line">
+      <label>Очки <input type="text" inputmode="numeric" maxlength="6" name="points:{{ p.key }}" value="{{ p.points }}" data-points{% if p.errors.points %} aria-invalid="true" aria-describedby="ep-{{ p.key }}"{% endif %}></label>
+      <button type="button" class="link chl-remove" data-remove data-js-only hidden>Убрать</button>
+    </div>
+    {% if p.errors.points %}<p class="field-error" id="ep-{{ p.key }}">{{ p.errors.points }}</p>{% endif %}
+  </div>
+  <div class="chl-gap" data-gap{% if p.on %} hidden{% endif %}>
+    <p>Пропуск: ученик увидит «На этой неделе нет челленджа»</p>
+    <button type="button" class="secondary chl-add" data-add data-js-only hidden>+ Добавить челлендж</button>
+  </div>
+  {% if p.theirs is not none %}
+  <p class="tx-theirs"><strong>Сейчас сохранено (изменено в другом окне):</strong>
+    {% if p.theirs.text is none %}пропуск{% else %}<span>{{ p.theirs.text }}</span> · {{ points_word(p.theirs.points) }}{% endif %}</p>
+  {% endif %}
+  <input type="hidden" name="on:{{ p.key }}" value="{{ 1 if p.on else 0 }}" data-on>
+  <input type="hidden" name="orig_on:{{ p.key }}" value="{{ 1 if p.orig.on else 0 }}" data-orig-on>
+  <input type="hidden" name="orig_text:{{ p.key }}" value="{{ p.orig.text }}" data-orig-text>
+  <input type="hidden" name="orig_points:{{ p.key }}" value="{{ p.orig.points }}" data-orig-points>
+  {% elif p.on %}
+  <p class="chl-read">{{ p.text }}</p>
+  <p class="chl-read-points">{{ points_word(p.points | int) }}</p>
+  {% else %}
+  <div class="chl-gap"><p>Пропуск: ученик увидит «На этой неделе нет челленджа»</p></div>
+  {% endif %}
+</div>
+{% endmacro %}
+
 {% block content %}
-<div class="catalog-page" data-catalog-list>
-{{ c.hero("Мини-челленджи", count=rows | length) }}
-{% if not rows %}
-<p class="empty">Челленджей пока нет.</p>
-{% else %}
-{{ c.search("Быстрый поиск") }}
-<div class="scroll">
-<table class="plain stackable">
-  <thead><tr><th>Неделя</th><th>Текст</th></tr></thead>
-  <tbody>
-  {% for ch in rows %}
-    <tr><td data-label="Неделя">{{ ch.position }}</td><td data-label="Текст"><a href="/catalog/challenges/{{ ch.id }}">{{ ch.text }}</a></td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="catalog-page catalog-editor le tx chl" data-challenges data-csrf="{{ csrf_token }}"
+     data-preview-url="/catalog/challenges/preview?direction={{ direction.code }}" data-default-points="{{ default_points }}">
+  <header class="le-head">
+    <h1>Челленджи</h1>
+    <p>Кто задержался на уровне дольше двух недель, получает эти два челленджа по очереди. Выполненные уже не меняются, остальное сразу видно в приложении и боте.</p>
+    <nav class="le-directions chl-tabs" aria-label="Направления">
+      {% for d in directions %}
+      {% set gaps = empty.get(d.code, 0) %}
+      <a href="/catalog/challenges?direction={{ d.code }}"{% if d.code == direction.code %} aria-current="page"{% endif %}><span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}
+        {% if gaps %}<b title="Пустых мест: {{ gaps }}"><span class="le-sr">пустых мест: </span>{{ gaps }}</b>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    {{ m.notices(notice, error) }}
+    {% if not can_write %}<p class="hint">Только просмотр: у этой учётной записи нет права менять каталог.</p>{% endif %}
+    <noscript><p class="hint">Убрать или добавить челлендж и увидеть экран ученика можно только с включённым JavaScript.</p></noscript>
+  </header>
+
+  <aside class="le-rail" aria-label="Уровни направления">
+    <details data-rail open>
+      <summary>Уровни · {{ direction.title }}</summary>
+      <ol class="le-path">
+        {% for card in cards %}{% set level = card.level %}
+        <li>
+          <a href="#level-{{ level.id }}" data-rail-level="{{ level.id }}">
+            <span class="le-node">{{ level.position }}</span>
+            <span class="le-node-body">
+              <strong>{{ level.title }}</strong>
+              {{ dots(card.places) }}
+              {% if not level.is_active %}<span class="le-preparing">вне программы</span>{% endif %}
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
+  </aside>
+
+  <div class="le-center">
+    {% if can_write %}<form method="post" action="{{ url }}" class="tx-form" data-challenges-form data-catalog-editor{% if unsaved %} data-catalog-unsaved{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
+      {% for card in cards %}{% set level = card.level %}
+      <section class="le-section chl-level" id="level-{{ level.id }}" aria-labelledby="h-{{ level.id }}">
+        <div class="chl-level-head">
+          <span class="chl-num" aria-hidden="true">{{ level.position }}</span>
+          <div>
+            <h2 id="h-{{ level.id }}"><span class="le-sr">Уровень {{ level.position }}. </span>{{ level.title }}</h2>
+            <div class="chl-meta">
+              {{ c.difficulty_tag(level.difficulty, difficulties) }}
+              <span>{% if card.students %}сейчас {{ students_count(card.students) }}{% else %}нет учеников{% endif %}</span>
+              {% if level.is_active %}<a href="/catalog/levels/{{ level.id }}?direction={{ direction.code }}">Открыть уровень</a>
+              {% else %}<span class="chl-removed">вне программы: челленджи получают только те, кто ещё на нём</span>{% endif %}
+            </div>
+          </div>
+        </div>
+        <div class="chl-places">
+          {% for p in card.places %}{{ place(level, p) }}{% endfor %}
+        </div>
+      </section>
+      {% else %}
+      <p class="le-empty">В этом направлении пока нет уровней.</p>
+      {% endfor %}
+      {% if can_write %}{{ save_bar(url, "Сохранить") }}
+    </form>{% else %}<button type="button" class="secondary le-look" data-preview-open data-js-only hidden>Посмотреть</button>{% endif %}
+  </div>
+
+  {% call(slot) panel(preview_available, [("app", "Приложение"), ("chat", "Чат")], empty="Загружаем экран ученика…") %}
+    {% if slot == "notes" %}
+    <p class="hint chl-where" data-where></p>
+    <div class="tx-chat" data-chat-box hidden>
+      <p class="tx-chat-name">Сообщение бота «Мини-челленджи»</p>
+      <div class="tx-bubble" data-chat></div>
+      <ul class="chl-keys" data-chat-buttons aria-label="Кнопки под сообщением"></ul>
+    </div>
+    {% endif %}
+  {% endcall %}
 </div>
-{% endif %}
-</div>
+<script src="/static/phone.js" defer></script>
+<script src="/static/challenges.js" defer></script>
 {% endblock %}

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { View } from '../api'
 import { viewOf } from '../contract'
-import { plural } from '../format'
+import { plural, t } from '../texts'
 import { useEnv } from './context'
 import { ActionButton, WeekBell } from './parts'
 
@@ -41,8 +41,11 @@ const genitiveCounts = ['нуля', 'одной', 'двух', 'трёх', 'че�
 
 /** Почему заморозку нельзя купить: запас полон или не хватает очков. */
 function FreezeBlocked({ view }: { view: Of<'freeze_purchase'> }) {
-  return <p className="freeze-note">{view.freezes >= view.capacity ? 'Запас уже полный'
-    : `Цена — ${view.price} очков. Не хватает ${view.missing_points} ${plural(view.missing_points, ['очка', 'очков', 'очков'])}.`}</p>
+  return <p className="freeze-note">{view.freezes >= view.capacity ? t('app.stats.freeze_full')
+    : t('app.stats.freeze_missing', {
+      price: view.price, missing: view.missing_points,
+      unit: plural('app.stats.freeze_missing_unit', view.missing_points),
+    })}</p>
 }
 
 function FreezeSum({ label, from, to }: { label: string; from: number; to: number }) {
@@ -58,15 +61,17 @@ function FreezeConfirm({ view, onClose }: { view: Of<'freeze_purchase'>; onClose
   const { purchase, pending, disabled } = useFreezePurchase(view, onClose)
   return (
     <>
-      <FreezeSum label="Заморозки" from={view.freezes} to={view.freezes + 1} />
-      <FreezeSum label="Очки" from={view.available_points} to={view.available_points - view.price} />
+      <FreezeSum label={t('app.stats.freezes')} from={view.freezes} to={view.freezes + 1} />
+      <FreezeSum label={t('app.stats.freeze_points')} from={view.available_points} to={view.available_points - view.price} />
       <p className="freeze-cap">
-        Больше {genitiveCounts[view.capacity] ?? view.capacity} заморозок хранить нельзя.<br />Статус не изменится.
+        {t('app.stats.freeze_cap', { max: genitiveCounts[view.capacity] ?? view.capacity }).split('\n')
+          .map((line, i) => <Fragment key={i}>{i > 0 && <br />}{line}</Fragment>)}
       </p>
       <button type="button" className="freeze-buy" disabled={disabled} onClick={purchase}>
-        {pending ? 'Покупаем…' : `Купить за ${view.price} ${plural(view.price, ['очко', 'очка', 'очков'])}`}
+        {pending ? t('app.stats.freeze_buying')
+          : t('app.stats.freeze_buy', { price: view.price, unit: plural('app.stats.freeze_buy_unit', view.price) })}
       </button>
-      <button type="button" className="freeze-cancel" disabled={disabled} onClick={onClose}>Отмена</button>
+      <button type="button" className="freeze-cancel" disabled={disabled} onClick={onClose}>{t('app.stats.freeze_cancel')}</button>
     </>
   )
 }
@@ -86,13 +91,13 @@ function FreezeDialog({ view, onClose }: { view: Of<'freeze_purchase'>; onClose:
       <div>
         <div className="freeze-top">
           <span className="freeze-ic"><Snowflake /></span>
-          <h2 id="freeze-dialog-title">{view.buy ? 'Купить заморозку?' : 'Заморозка серии'}</h2>
-          <p>Сохранит серию, если пропустишь чек-лист</p>
+          <h2 id="freeze-dialog-title">{t(view.buy ? 'app.stats.freeze_ask' : 'app.stats.freeze_name')}</h2>
+          <p>{t('app.stats.freeze_hint')}</p>
         </div>
         <div className="freeze-body">
           {view.buy ? <FreezeConfirm view={view} onClose={close} /> : <>
             <FreezeBlocked view={view} />
-            <button type="button" className="freeze-cancel" onClick={close}>Понятно</button>
+            <button type="button" className="freeze-cancel" onClick={close}>{t('app.stats.freeze_ok')}</button>
           </>}
         </div>
       </div>
@@ -105,12 +110,12 @@ function FreezeTile({ freezes, offer }: { freezes: number; offer?: Of<'freeze_pu
   const env = useEnv()
   const [open, setOpen] = useState(false)
   // Нет предложения (старый сервер или битые данные) — остаётся обычный показатель.
-  if (!offer) return <div className="m"><small>Заморозки</small><b>❄️ {freezes}</b></div>
+  if (!offer) return <div className="m"><small>{t('app.stats.freezes')}</small><b>❄️ {freezes}</b></div>
   return (
     <>
       <button type="button" className="m freeze-tile" aria-haspopup="dialog" disabled={env.disabled} onClick={() => setOpen(true)}>
         <span>
-          <small>Заморозки</small>
+          <small>{t('app.stats.freezes')}</small>
           <b aria-hidden="true">❄️ {freezes}<i className="of">/{offer.capacity}</i></b>
           <span className="visually-hidden">{freezes} из {offer.capacity}</span>
         </span>
@@ -130,7 +135,7 @@ export function PointsView({ view }: { view: Of<'points'> }) {
   const offer = viewOf({ view: view.freeze })
   return (
     <section className="card">
-      <h2>Заработано очков</h2>
+      <h2>{t('app.stats.points_title')}</h2>
       <div className="big-n"><b>{view.points}</b><span>· {view.status}</span></div>
       {view.ladder.length > 0 && (
         <div className="ladder" style={{ gridTemplateColumns: `repeat(${view.ladder.length}, minmax(0, 1fr))` }}>
@@ -141,8 +146,8 @@ export function PointsView({ view }: { view: Of<'points'> }) {
       )}
       {view.next_hint && <p className="hint">{view.next_hint}</p>}
       <div className="ms">
-        <div className="m"><small>Серия</small><b>🔥 {view.streak}</b></div>
-        <div className="m"><small>Лучшая</small><b>{view.best}</b></div>
+        <div className="m"><small>{t('app.stats.streak')}</small><b>🔥 {view.streak}</b></div>
+        <div className="m"><small>{t('app.stats.best')}</small><b>{view.best}</b></div>
         <FreezeTile freezes={view.freezes} offer={offer?.type === 'freeze_purchase' ? offer : undefined} />
       </div>
       <div className="acts"><ActionButton action={view.calendar} className="b" /></div>
@@ -159,7 +164,7 @@ export function PlatesView({ view }: { view: Of<'plates'> }) {
         {view.rows.map((row, i) => (
           <div className="stk" key={i}>
             <i className="stk-ic" aria-hidden="true">{row.emoji}</i>
-            <span>{row.title}<small>{row.done} из {row.total}</small></span>
+            <span>{row.title}<small>{t('app.stats.plates_row', { done: row.done, total: row.total })}</small></span>
             <WeekBell done={row.done} total={row.total} />
           </div>
         ))}
@@ -217,7 +222,7 @@ export function MedalView({ view }: { view: Of<'medal'> }) {
         <text x="48" y="84" textAnchor="middle" fontSize="28">{open ? view.icon : '🔒'}</text>
       </svg>
       <b>{view.title}</b>
-      <small>{open ? `Открыто ${view.unlocked}` : view.condition}</small>
+      <small>{open ? t('app.ach.opened_on', { date: view.unlocked ?? '' }) : view.condition}</small>
     </div>
   )
 }

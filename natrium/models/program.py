@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -274,7 +275,6 @@ class ProgramWeek(Base):
     last_report_date: Mapped[date] = mapped_column(Date, nullable=False)
     days: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     completed_days: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    challenge_position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -370,17 +370,25 @@ class HabitCheck(Base):
 
 
 class ChallengeCompletion(Base):
-    """Выполненный мини-челлендж недели (один на пользователя и программную неделю)."""
+    """Выполненный мини-челлендж: один на ученика, неделю и направление. Текст и очки — на момент отметки."""
 
     __tablename__ = "challenge_completions"
-    __table_args__ = (UniqueConstraint("user_id", "program_week", name="uq_challenge_completions_user_week"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "program_week", "direction_code",
+                         name="uq_challenge_completions_user_week_direction"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("telegram_users.id", ondelete="CASCADE"), nullable=False
     )
     program_week: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    challenge_position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    direction_code: Mapped[str] = mapped_column(
+        String(16), ForeignKey("directions.code", ondelete="RESTRICT"), nullable=False
+    )
+    level_id: Mapped[int | None] = mapped_column(ForeignKey("levels.id", ondelete="SET NULL"))
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    points: Mapped[int] = mapped_column(Integer, nullable=False)
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
@@ -413,16 +421,3 @@ class BotOutbox(Base):
     message_id: Mapped[int | None] = mapped_column(BigInteger)
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-
-class ChallengeSelection(Base):
-    """Weekly mini-challenge selection, fixed once completed or imported as legacy."""
-    __tablename__ = "challenge_selections"
-
-    user_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("telegram_users.id", ondelete="CASCADE"), primary_key=True
-    )
-    program_week: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
-    challenge_position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    legacy: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
-    text: Mapped[str] = mapped_column(Text, nullable=False)

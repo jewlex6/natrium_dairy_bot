@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% from "_phone.html" import panel %}
+{% from "_save_bar.html" import save_bar %}
+{% block title %}Опросы · Вопросы · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/survey.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+
+{% set can_write = "catalog.write" in permissions %}
+
+{% block content %}
+<div class="catalog-page catalog-editor le sv" data-survey-editor data-write="{{ 1 if can_write else 0 }}">
+  <header class="le-head">
+    <h1>Опросы</h1>
+    <p>Что спрашиваем у ученика после этапа</p>
+    <nav class="tabs sv-sections" aria-label="Раздел опросов">
+      {% if "students.read" in permissions %}<a href="/surveys">Ответы</a>{% endif %}
+      <a href="/surveys/questions" class="on" aria-current="page">Вопросы</a>
+    </nav>
+    {{ m.notices(notice, error) }}
+    {% if not can_write %}<p class="hint">Только просмотр: у этой учётной записи нет права менять каталог.</p>{% endif %}
+    {% if can_write %}<noscript><p class="alert">Чтобы менять вопросы, включи JavaScript. Без него они доступны только для чтения.</p></noscript>{% endif %}
+  </header>
+
+  {# Без JS: то же самое для чтения. survey.js прячет этот блок и показывает редактор. #}
+  <div class="sv-static" data-static>
+    <p>{% if not form.enabled %}Опрос выключен.{% elif form.show_in_app %}Отправляется в чат после каждого этапа и показывается в Mini App.{% else %}Отправляется в чат после каждого этапа.{% endif %}</p>
+    <ol>
+      {% for q in form.questions %}
+      <li class="le-section"><strong>{{ q.text }}</strong>
+        <ul>{% for o in q.options %}<li>{{ o.label }}{% if o.offers_trainer %} <small class="le-where">предлагает тренера</small>{% endif %}</li>{% endfor %}</ul>
+      </li>
+      {% else %}
+      <li class="le-section">Вопросов пока нет.</li>
+      {% endfor %}
+    </ol>
+  </div>
+
+  <section class="le-section sv-when" aria-labelledby="sv-when-title" data-js-only hidden>
+    <h2 id="sv-when-title">Когда показывать</h2>
+    <label class="sv-check"><input type="checkbox" role="switch" data-setting="enabled"{% if not can_write %} disabled{% endif %}>
+      <span>Отправлять в чат после каждого этапа</span></label>
+    <label class="sv-check"><input type="checkbox" role="switch" data-setting="show_in_app"{% if not can_write %} disabled{% endif %}>
+      <span>Показывать и в Mini App, на главной</span></label>
+    <p class="sv-off" data-off role="status" hidden>Опрос выключен: после этапа он никому не отправляется и не появляется в Mini App. Уже отправленные в чат сообщения продолжают работать.</p>
+    {% if "catalog.read" in permissions %}<p class="le-where"><a href="{{ texts_url }}">Тексты вокруг вопросов</a> — заголовок над вопросом и благодарность в конце.</p>{% endif %}
+  </section>
+
+  <aside class="le-rail sv-rail" aria-label="Вопросы по порядку" data-js-only hidden>
+    <div class="sv-rail-box">
+      <h2>Вопросы</h2>
+      <ol class="sv-list" data-list></ol>
+      {% if can_write %}<button type="button" class="le-add sv-add" data-add-question>+ Добавить вопрос</button>{% endif %}
+      <p class="field-error" data-error="questions" role="alert" hidden></p>
+    </div>
+  </aside>
+
+  <div class="le-center" data-js-only hidden>
+    <form method="post" action="/surveys/questions" data-survey-form data-catalog-editor{% if unsaved %} data-catalog-unsaved{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="updated_at" value="{{ stamp }}">
+      <input type="hidden" name="state" value="">
+      <section class="le-section sv-question" aria-labelledby="sv-question-title" data-question hidden>
+        <h2 id="sv-question-title" data-question-title></h2>
+        <label class="field">
+          <span class="label">Вопрос <small class="le-where">Чат и главная Mini App</small></span>
+          <textarea rows="2" data-text{% if not can_write %} disabled{% endif %}></textarea>
+          <span class="field-error" data-error="text" role="alert" hidden></span>
+        </label>
+        <fieldset class="sv-options">
+          <legend>Варианты ответа <small class="le-where">кнопки под вопросом</small></legend>
+          <ol data-options></ol>
+          <p class="field-error" data-error="options" role="alert" hidden></p>
+          {% if can_write %}<button type="button" class="secondary" data-add-option>+ Добавить вариант</button>{% endif %}
+        </fieldset>
+        <p class="hint">«Предложить тренера»: после опроса ученик увидит строку про поддержку тренера.</p>
+        {% if can_write %}<button type="button" class="link sv-delete" data-delete-question>Удалить вопрос</button>{% endif %}
+      </section>
+      <p class="le-section le-empty" data-empty hidden>Вопросов пока нет.{% if can_write %} Добавь первый, чтобы опрос можно было отправлять.{% endif %}</p>
+      {% if can_write %}{{ save_bar("/surveys/questions", "Сохранить") }}{% endif %}
+    </form>
+    <p class="le-sr" aria-live="polite" data-announce></p>
+    {% if not can_write %}<button type="button" class="secondary le-look" data-preview-open data-js-only hidden>Посмотреть</button>{% endif %}
+  </div>
+
+  {% call(slot) panel(preview_available, [("question", "Вопрос"), ("done", "Итог")], empty="Добавь вопрос, чтобы увидеть экран.") %}
+    {% if slot == "notes" %}
+    <p class="le-preview-note is-info" data-preview-off hidden>Опрос выключен. Так он выглядел бы, если включить.</p>
+    {% elif slot == "below" %}
+    <div class="sv-chat" data-chat hidden>
+      <span class="sv-chat-label">В чате:</span>
+      <div class="sv-bubble" data-chat-text></div>
+      <ul class="sv-keys" data-chat-buttons aria-label="Кнопки под сообщением"></ul>
+    </div>
+    {% endif %}
+  {% endcall %}
+</div>
+<script type="application/json" id="survey-editor-data">{{ data | tojson }}</script>
+<script src="/static/phone.js" defer></script>
+<script src="/static/survey.js" defer></script>
+{% endblock %}

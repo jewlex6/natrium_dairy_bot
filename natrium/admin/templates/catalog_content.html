@@ -1,74 +1,62 @@
 {% extends "base.html" %}
-{% import "_catalog_macros.html" as c %}
-{% import "_macros.html" as m %}
-{% block title %}Материалы · Натриум{% endblock %}
+{% from "_phone.html" import panel %}
+{% block title %}{{ label }} · Материалы · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/texts.css"><link rel="stylesheet" href="/static/materials.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+
 {% block content %}
-<div class="catalog-page catalog-levels" data-catalog-list>
-{{ c.hero("Материалы", count=found.total) }}
-{{ m.notices(notice, none) }}
-{% if "catalog.write" in permissions %}
-<a class="catalog-action catalog-add" href="/catalog/content/new">+ Добавить материал</a>
-{% endif %}
-<form method="get" action="/catalog/content" class="filters">
-  <label>Тема
-    <select name="topic"><option value="">все</option>
-      {% for t in topics %}<option value="{{ t }}"{% if t == topic %} selected{% endif %}>{{ topic_title[t] }}</option>{% endfor %}</select>
-  </label>
-  <label>Статус
-    <select name="status"><option value="">все</option>
-      {% for t in statuses %}<option value="{{ t }}"{% if t == status %} selected{% endif %}>{{ status_title[t] }}</option>{% endfor %}</select>
-  </label>
-  <label>Роль
-    <select name="role"><option value="">все</option>
-      {% for t in roles %}<option value="{{ t }}"{% if t == role %} selected{% endif %}>{{ role_title[t] }}</option>{% endfor %}</select>
-  </label>
-  <label>Уровень
-    <select name="level"><option value="">все</option>
-      {% for r in levels %}<option value="{{ r.level.id }}"{% if level == r.level.id | string %} selected{% endif %}>{{ r.direction_title }} · {{ r.level.position }}. {{ r.level.title }}</option>{% endfor %}</select>
-  </label>
-  <button type="submit">Показать</button>
-</form>
-{% if not found.rows %}
-<p class="empty">Материалов по такому фильтру нет.</p>
-{% else %}
-{{ c.search("Поиск на странице") }}
-{% set can_write = "catalog.write" in permissions %}
-<div class="catalog-level-list" data-catalog-results>
-  {% for r in found.rows %}{% set i = r.item %}
-  {% set where = topic_title.get(r.direction_code, r.direction_code) ~ " · " ~ r.level_position ~ ". " ~ r.level_title if r.level_title else "" %}
-  <div class="catalog-level-row{% if can_write %} catalog-level-row-actions{% endif %}" data-catalog-entry data-search-text="{{ i.title }} {{ where or 'Без уровня' }}">
-  <details id="content-{{ i.id }}" class="catalog-level">
-    <summary><span class="catalog-content-heading"><strong>{{ i.title }}</strong><span class="muted">{% if where %}{{ where }}{% if not r.level_active %} (вне программы){% endif %}{% else %}Без уровня{% endif %}</span></span><span class="catalog-chevron" aria-hidden="true"></span></summary>
-    <div class="catalog-level-body">
-      <div class="catalog-level-toolbar">
-        <div class="catalog-level-facts">
-          <span>{{ topic_title.get(i.topic, i.topic) }}</span>
-          <span>{{ role_title.get(i.role, i.role) }}</span>
-          <span>{{ source_title.get(i.source_type, i.source_type) }}</span>
-          <span class="badge {{ 'active' if i.status == 'ready' else 'warn' }}">{{ status_title[i.status] }}</span>
-        </div>
-        <a class="catalog-action" href="/catalog/content/{{ i.id }}">{{ "Редактировать" if can_write else "Открыть" }}</a>
-      </div>
-      {% if i.body and i.body | trim %}<p class="catalog-content-text">{{ i.body | trim | truncate(300, true, '…', 0) }}</p>{% endif %}
-      {% set url = item_url(i) %}
-      {% if url %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% endif %}
-      {% if not url and not (i.body and i.body | trim) %}<p class="muted catalog-content-text">Ссылка и текст пока не добавлены.</p>{% endif %}
-    </div>
-  </details>
-  {% if can_write %}
-  <form class="catalog-level-delete" method="post" action="/catalog/content/{{ i.id }}/delete"
-        data-confirm="Удалить материал «{{ i.title }}»? Он пропадёт у учеников вместе с отметками об изучении. Вернуть его будет нельзя."
-        data-confirm-submit="Удалить" data-confirm-field="confirmed">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="updated_at" value="{{ stamps[i.id] }}">
-    {% for name, value in filters.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-    <button type="submit" title="Удалить материал" aria-label="Удалить материал «{{ i.title }}»">{{ c.trash_icon() }}</button>
-  </form>
-  {% endif %}
+<div class="catalog-page catalog-editor le tx mt{% if results is not none %} tx-found{% endif %}" data-materials-page
+     data-write="{{ 1 if can_write else 0 }}" data-view="{{ shelf.id }}" data-csrf="{{ csrf_token }}">
+  <header class="le-head">
+    <h1>Материалы</h1>
+    <p>Что ученик смотрит и читает: по полкам, в его порядке</p>
+    <form method="get" action="/catalog/content" class="tx-search" role="search">
+      <input type="hidden" name="shelf" value="{{ shelf.id }}">
+      <label class="le-sr" for="mt-q">Поиск по всем полкам</label>
+      <input id="mt-q" type="search" name="q" value="{{ q }}" placeholder="Найти по названию, тексту или ссылке">
+      <button type="submit" class="secondary">Найти</button>
+    </form>
+    {% if not can_write %}<p class="hint">Только просмотр: у этой учётной записи нет права менять каталог.</p>{% endif %}
+  </header>
+
+  <aside class="le-rail" aria-label="Полки">
+    <details data-rail open>{{ rail_html | safe }}</details>
+  </aside>
+
+  <div class="le-center">
+    {% if results is not none %}
+    <section class="le-section" aria-labelledby="mt-results">
+      <h2 id="mt-results">Найдено <small>{{ results | length }}</small></h2>
+      {% if not results %}<p class="le-empty">Ничего не нашлось. Попробуй часть названия или ссылки.</p>{% endif %}
+      <ul class="tx-results">
+        {% for r in results %}
+        <li><a href="/catalog/content?shelf={{ r.shelf }}&amp;item={{ r.item.id }}#m-{{ r.item.id }}">
+          <small>{{ r.label }} →</small> <strong>{{ r.item.title }}</strong>
+          {% if r.item.body or r.item.url %}<span>{{ (r.item.body or r.item.url) | truncate(110) }}</span>{% endif %}
+        </a></li>
+        {% endfor %}
+      </ul>
+      <p><a href="/catalog/content?shelf={{ shelf.id }}">← Вернуться на полку «{{ label }}»</a></p>
+    </section>
+    {% else %}
+    <p class="mt-status" role="status" data-material-status></p>
+    <div class="mt-view" data-materials>{{ shelf_html | safe }}</div>
+    <button type="button" class="secondary le-look mt-look" data-preview-open data-js-only hidden>Посмотреть</button>
+    {% endif %}
   </div>
-  {% endfor %}
+
+  {% if results is none %}
+  {% call(slot) panel(preview_available, [("task", "Задание"), ("library", "Библиотека"), ("chat", "Чат")], empty="Загружаем экран ученика…") %}
+    {% if slot == "notes" %}
+    <div class="tx-chat" data-chat-box hidden>
+      <p class="tx-chat-name" data-chat-name></p>
+      <div data-chat></div>
+      <p class="hint">Карточка задания, как её пришлёт бот.</p>
+    </div>
+    {% endif %}
+  {% endcall %}
+  {% endif %}
 </div>
-{{ m.pager("/catalog/content", query, found.page, found.pages) }}
-{% endif %}
-</div>
+<script src="/static/phone.js" defer></script>
+<script src="/static/materials.js" defer></script>
 {% endblock %}

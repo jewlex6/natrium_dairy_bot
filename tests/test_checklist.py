@@ -74,7 +74,7 @@ async def test_saturday_meal_prep_planned_only_on_plan_day(world):
     last_msg = checklist_msgs[5]  # чек-лист за субботу
     assert [c.split(":")[2] for c in _callbacks(last_msg) if c.startswith("cl:")] == ["d", "f", "p"]
     rows = last_msg.reply_markup.inline_keyboard
-    assert [[b.text for b in row] for row in rows] == [["🥦 ✅ Сделано", "🥦 ➖ Не получилось"], ["🥦 ↪️ Перенести на завтра"], ["🎯 Мини-челлендж выполнен · +50"]]
+    assert [[b.text for b in row] for row in rows] == [["🥦 ✅ Сделано", "🥦 ➖ Не получилось"], ["🥦 ↪️ Перенести на завтра"], ["🎯 Мини-челленджи"]]
 
 
 async def test_early_done_removes_line_until_next_program_week(world):
@@ -365,7 +365,7 @@ async def test_message_shape(world):
     assert "😴 Сон · Сегодня утром: подъём в окне 7:00–9:00 · 0 из 6 на неделе" in msg.text
     assert "🚶 Активность · Прогулка 20 минут" in msg.text
     assert [b.text for row in msg.reply_markup.inline_keyboard for b in row] == [
-        "🥦 ✅ Сделано", "🥦 ➖ Не сегодня", "😴 ✅ Сделано", "😴 ➖ Не сегодня", "🚶 ✅ Сделано", "🚶 ➖ Не сегодня", "🎯 Мини-челлендж выполнен · +50"]
+        "🥦 ✅ Сделано", "🥦 ➖ Не сегодня", "😴 ✅ Сделано", "😴 ➖ Не сегодня", "🚶 ✅ Сделано", "🚶 ➖ Не сегодня", "🎯 Мини-челленджи"]
     assert len(msg.reply_markup.inline_keyboard) == 4
     assert msg.chat_id == 777 and cl.message_id is not None
     sleep_line = lines[1]

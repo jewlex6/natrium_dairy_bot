@@ -36,6 +36,9 @@ CONTENT_SOURCES = ("guide", "telegram_post", "podcast", "card", "video", "templa
 CONTENT_STATUSES = ("ready", "preparing")
 
 
+_POINTS_DEFAULT = text("50")  # поле LevelChallenge.text затеняет sqlalchemy.text внутри класса
+
+
 def _in(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
 
@@ -175,14 +178,19 @@ class ContentProgress(Base):
     studied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-class MiniChallenge(TimestampMixin, Base):
-    """Позиция в каталоге персональных мини-челленджей."""
+class LevelChallenge(TimestampMixin, Base):
+    """Мини-челлендж уровня: место 1-й или 2-й недели на нём. text IS NULL (или нет строки) — пропуск."""
 
-    __tablename__ = "mini_challenges"
-    __table_args__ = (CheckConstraint("position >= 1", name="position_positive"),)
+    __tablename__ = "level_challenges"
+    __table_args__ = (
+        UniqueConstraint("level_id", "week", name="uq_level_challenges_level_week"),
+        CheckConstraint("week IN (1, 2)", name="week"),
+        CheckConstraint("points BETWEEN 1 AND 1000", name="points_range"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    key: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
-    position: Mapped[int] = mapped_column(SmallInteger, unique=True, nullable=False)
-    text: Mapped[str] = mapped_column(Text, nullable=False)
+    level_id: Mapped[int] = mapped_column(ForeignKey("levels.id", ondelete="CASCADE"), nullable=False)
+    week: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    text: Mapped[str | None] = mapped_column(Text)
+    points: Mapped[int] = mapped_column(Integer, nullable=False, server_default=_POINTS_DEFAULT)
     seed_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

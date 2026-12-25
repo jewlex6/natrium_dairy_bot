@@ -26,7 +26,7 @@ from natrium.models import (
 )
 from natrium.services.assignments import render_line_text, week_target, weekdays_phrase
 from natrium.services.events import record_event
-from natrium.services.challenges import ChallengeInfo, challenge_for_week
+from natrium.services.challenges import ChallengeInfo, challenges_for_week
 from natrium.services.rewards import award, get_rewards, perfect_day_reached, settle_streak
 from natrium.services.rewards_rules import POINTS
 from natrium.services.schedule import Plan, local_today, night_ending_on, plan_next
@@ -68,7 +68,7 @@ class ChecklistSnapshot:
     program_week: int
     closed: bool  # закрыт или дедлайн уже наступил: кнопок нет
     lines: list[LineSnapshot] = field(default_factory=list)
-    challenge: ChallengeInfo | None = None
+    challenges: list[ChallengeInfo] = field(default_factory=list)  # только направления, где челлендж есть
 
 
 async def week_done_counts(session: AsyncSession, user_id: int, program_week: int) -> dict[int, int]:
@@ -133,7 +133,7 @@ async def load_snapshot(session: AsyncSession, checklist_id: int, *, now: dateti
     return ChecklistSnapshot(
         checklist_id=cl.id, report_date=cl.report_date, mode=cl.mode, program_week=cl.program_week,
         closed=cl.closed_at is not None or now >= cl.deadline_at, lines=lines,
-        challenge=await challenge_for_week(session, cl.user_id, cl.program_week),
+        challenges=[c for c in await challenges_for_week(session, cl.user_id, cl.program_week) if c.text],
     )
 
 
@@ -304,17 +304,17 @@ async def issue_checklist(
     lines = await _compose_lines(
         session, user_id, report_date=plan.report_date, program_week=week, mode=profile.checklist_mode or ""
     )
-    challenge = await challenge_for_week(session, user_id, week)
+    challenges = await challenges_for_week(session, user_id, week)
     has_required = any(row["required"] for row in lines)
     first_day = (index - 1) % 7 == 0
-    send_challenge = bool(challenge and not challenge.completed and first_day)
+    send_challenge = first_day and any(c.text and not c.completed for c in challenges)
     stmt = (
         insert(Checklist)
         .values(
             user_id=user_id, report_date=plan.report_date, mode=profile.checklist_mode, timezone=profile.timezone,
             scheduled_for=now if early else plan.slot, deadline_at=plan.deadline, program_day_index=index, program_week=week,
             week_day=(index - 1) % 7 + 1,
-            # При поддержании отправляем челлендж только в первый день недели.
+            # Чек-лист без строк отправляем ради челленджей только в первый день недели.
             delivery_state="pending" if lines or send_challenge else "sent",
             chat_id=telegram_id,
             created_at=now,

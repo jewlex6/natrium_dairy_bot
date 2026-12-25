@@ -222,4 +222,50 @@ class SurveyAnswer(Base):
     )
     question_key: Mapped[str] = mapped_column(String(32), nullable=False)
     answer: Mapped[str] = mapped_column(String(32), nullable=False)
+    # что ученик видел в момент ответа: правки опроса не меняют историю
+    question_text: Mapped[str | None] = mapped_column(Text)
+    answer_text: Mapped[str | None] = mapped_column(Text)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SurveyQuestion(Base):
+    """Вопрос опроса. Удаление — is_active=false: на key ссылаются ответы и кнопки в чатах."""
+
+    __tablename__ = "survey_questions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=_TRUE)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class SurveyOption(Base):
+    __tablename__ = "survey_options"
+    __table_args__ = (UniqueConstraint("question_id", "key", name="uq_survey_options_question_key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("survey_questions.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(128), nullable=False)
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=_TRUE)
+    offers_trainer: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+
+
+class SurveySettings(Base):
+    """Одна строка: настройки опроса; updated_at — версия всей формы конструктора."""
+
+    __tablename__ = "survey_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=_TRUE)
+    show_in_app: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

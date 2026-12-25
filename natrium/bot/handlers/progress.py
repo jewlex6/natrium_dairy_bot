@@ -4,31 +4,40 @@ Callback-и (формат — services/progression_messages):
   po:<offer_id>:<option>   ответ на предложение (f:<n> | keep | stay | plan_b | main | tips | return)
   pc:<assignment_id>       старый переход к настройке задания (обрабатывается в navigation)
   hc:<check_id>:y|s|n      проверка закреплённой привычки
-  mc:<week>                мини-челлендж недели выполнен
+  mc:<week>                открыть мини-челленджи недели новым сообщением
+  mc:<week>:<direction>    отметить мини-челлендж
 
 Порядок везде один: сервис → commit → только потом Telegram. Чужие и устаревшие кнопки не дают ошибок.
 """
 
 from aiogram import Bot, F, Router
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from natrium.bot import keyboards as kb
+from natrium.bot.challenge_view import build_challenges_message
 from natrium.bot.checklist_message import redraw_checklist
+from natrium.bot.handlers.navigation import entry_screen
 from natrium.bot.miniapp import with_task_links
 from natrium.bot.outbox_sender import flush_user_outbox, send_outbox_message
-from natrium.bot.telegram_io import edit_markup, edit_text, send_text
+from natrium.bot.telegram_io import edit_text, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import BotOutbox, Checklist, TelegramUser
-from natrium.services.progression import answer_habit_check, answer_offer, complete_challenge
+from natrium.services.progression import (
+    answer_habit_check, answer_offer, complete_challenge, latest_week,
+)
 from natrium.services.progression_messages import CB_CHALLENGE
+from natrium.services.access import get_access_status
 from natrium.services.rewards import choose_praise
 from natrium.services.texts import text
+from natrium.services.users import get_profile
 
 OFFER_CB = r"^po:\d+:[a-z_:0-9]+$"
 HABIT_CB = r"^hc:\d+:[ysn]$"
-CHALLENGE_CB = r"^mc:\d+$"
+CHALLENGE_OPEN_CB = r"^mc:\d+$"
+CHALLENGE_MARK_CB = r"^mc:\d+:[a-z]+$"
 
 
 async def on_offer(
@@ -88,27 +97,57 @@ async def on_habit(
     await callback.answer(await text(session, "progress.cb_already") if result.status == "already" else None)
 
 
+async def cmd_challenges(
+    message: Message, bot: Bot, session: AsyncSession, db_user: TelegramUser, clock: Clock, settings: Settings,
+) -> None:
+    profile = await get_profile(session, db_user.id)
+    status = await get_access_status(session, db_user.id, now=clock.now())
+    if not status.is_active or profile is None or profile.onboarding_completed_at is None:
+        body, markup = await entry_screen("home", session, db_user.id, profile, status, settings)
+    elif week := await latest_week(session, db_user.id):
+        body, markup = await build_challenges_message(session, db_user.id, week)
+    else:
+        body, markup = await text(session, "challenges.not_started"), None
+    await session.commit()
+    await send_text(bot, message.chat.id, body, markup)
+
+
+async def _markable(session: AsyncSession, user_id: int, week: int) -> bool:
+    current = await latest_week(session, user_id)
+    return week >= 1 and week in (current, current - 1)
+
+
+async def on_challenges_open(callback: CallbackQuery, bot: Bot, session: AsyncSession, db_user: TelegramUser) -> None:
+    week = int((callback.data or "").removeprefix(CB_CHALLENGE))
+    if callback.message is None or not await _markable(session, db_user.id, week):
+        await callback.answer(await text(session, "progress.cb_challenge_unavailable"))
+        return
+    body, markup = await build_challenges_message(session, db_user.id, week)
+    await session.commit()
+    await send_text(bot, callback.message.chat.id, body, markup)
+    await callback.answer()
+
+
 async def on_challenge(
     callback: CallbackQuery, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
     db_user: TelegramUser, clock: Clock, settings: Settings,
 ) -> None:
-    week = int((callback.data or "").removeprefix(CB_CHALLENGE))
+    raw_week, direction = (callback.data or "").removeprefix(CB_CHALLENGE).split(":")
+    week = int(raw_week)
     now = clock.now()
-    result = await complete_challenge(session, db_user.id, week, now)
+    result = await complete_challenge(session, db_user.id, week, direction, now)
     await session.commit()
     message = callback.message
-    if result.status in ("ok", "already") and message is not None:
-        checklist_id = await session.scalar(select(Checklist.id).where(
-            Checklist.user_id == db_user.id, Checklist.message_id == message.message_id,
-            Checklist.chat_id == message.chat.id))
-        if checklist_id is not None:
-            await redraw_checklist(bot, session, checklist_id, now)
-        elif isinstance(message, Message) and message.reply_markup:
-            rows = [[InlineKeyboardButton(text=await text(session, "progress.btn.challenge_done"),
-                        callback_data=btn.callback_data) if btn.callback_data == f"{CB_CHALLENGE}{week}" else btn
-                     for btn in row] for row in message.reply_markup.inline_keyboard]
-            await edit_markup(bot, message.chat.id, message.message_id, InlineKeyboardMarkup(inline_keyboard=rows))
+    # Перерисовываем и после отказа: челлендж могли убрать, пока сообщение висело в чате.
+    if message is not None and await _markable(session, db_user.id, week):
+        await edit_text(bot, message.chat.id, message.message_id,
+                        *await build_challenges_message(session, db_user.id, week))
     if result.status == "ok":
+        for checklist_id in (await session.scalars(select(Checklist.id).where(
+            Checklist.user_id == db_user.id, Checklist.program_week == week, Checklist.closed_at.is_(None),
+            Checklist.message_id.is_not(None),
+        ))).all():
+            await redraw_checklist(bot, session, checklist_id, now)
         await flush_user_outbox(bot, session_factory, clock, db_user.id, settings=settings, habits_only=True)
     key = {"ok": "progress.cb_challenge_done", "already": "progress.cb_challenge_already"}.get(
         result.status, "progress.cb_challenge_unavailable")
@@ -119,5 +158,7 @@ def make_router() -> Router:
     router = Router(name="progress")
     router.callback_query.register(on_offer, F.data.regexp(OFFER_CB))
     router.callback_query.register(on_habit, F.data.regexp(HABIT_CB))
-    router.callback_query.register(on_challenge, F.data.regexp(CHALLENGE_CB))
+    router.callback_query.register(on_challenges_open, F.data.regexp(CHALLENGE_OPEN_CB))
+    router.callback_query.register(on_challenge, F.data.regexp(CHALLENGE_MARK_CB))
+    router.message.register(cmd_challenges, F.text == kb.BTN_CHALLENGES)
     return router

@@ -18,7 +18,7 @@ from natrium.services.users import TelegramIdentity, register_user
 
 NAVIGATION_BUTTONS = {
     kb.BTN_CHECKLIST, kb.BTN_TASKS, kb.BTN_PATH, kb.BTN_STATS, kb.BTN_ACHIEVEMENTS,
-    kb.BTN_LIBRARY, kb.BTN_SETTINGS, kb.BTN_HOW, kb.BTN_DIARY,
+    kb.BTN_LIBRARY, kb.BTN_SETTINGS, kb.BTN_HOW, kb.BTN_DIARY, kb.BTN_CHALLENGES,
 }
 
 

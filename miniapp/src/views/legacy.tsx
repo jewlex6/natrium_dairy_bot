@@ -4,6 +4,7 @@ import { httpsLink } from '../api'
 import { initialFieldValue } from '../fields'
 import { Icon } from '../icons'
 import { useActivate, useEnv } from './context'
+import { t } from '../texts'
 
 /** Значки календаря с сервера (natrium/services/stats.py, CAL_*) и их модификаторы. */
 const daySymbols: Record<string, string> = {
@@ -46,7 +47,7 @@ function CardField({ field, disabled, hideLabel, onAction }: {
         <label className={hideLabel ? 'visually-hidden' : undefined} htmlFor={id}>{field.label}</label>
         {options ? (
           <select id={id} className="inp" value={value} disabled={disabled} onChange={event => setValue(event.target.value)}>
-            <option value="" disabled>{field.placeholder || 'Выберите вариант'}</option>
+            <option value="" disabled>{field.placeholder || t('app.common.choose_option')}</option>
             {options.filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}
           </select>
         ) : (

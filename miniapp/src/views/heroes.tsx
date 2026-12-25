@@ -1,6 +1,6 @@
-import type { ReactNode, Ref } from 'react'
+import { Fragment, type ReactNode, type Ref } from 'react'
 import type { Hero, Screen } from '../api'
-import { plural } from '../format'
+import { parts, plural, t } from '../texts'
 import { ActionButton, Barbell, DifficultyTag, LevelTag, Ring, WeekBell } from './parts'
 
 function Flame() {
@@ -33,7 +33,7 @@ function Bookshelf({ studied, total }: { studied: number; total: number }) {
   return (
     <div className="bshelf" role="img" aria-label={shown ? `Изучено ${studied} из ${total}` : 'Книги скоро появятся'}>
       <Web />
-      {shown === 0 && <em>Книги скоро появятся</em>}
+      {shown === 0 && <em>{t('app.library.shelf_empty')}</em>}
       {Array.from({ length: shown }, (_, i) => (
         <i key={i} className={`${i < studied ? `on c${i % 4}` : 'off'} ${bookSizes[i % bookSizes.length]}`.trim()} />
       ))}
@@ -49,7 +49,7 @@ function Progress({ label, value, total }: { label: string; value: number; total
   return (
     <>
       <div className="stp"><span>{label}</span><b>{value} / {total}</b></div>
-      <div className="bar" role="progressbar" aria-label="Прогресс" aria-valuemin={0} aria-valuemax={total} aria-valuenow={safe}>
+      <div className="bar" role="progressbar" aria-label={t('app.path.progress')} aria-valuemin={0} aria-valuemax={total} aria-valuenow={safe}>
         <i style={{ width: `${(safe / total) * 100}%` }} />
       </div>
     </>
@@ -75,7 +75,7 @@ export function HeroBlock({ hero, screen, headingRef }: {
         <Ring />
         {heading(screen?.title ?? '')}
         {screen?.subtitle && <p>{screen.subtitle}</p>}
-        {show && <Progress label="Прогресс" value={progress.current} total={progress.total} />}
+        {show && <Progress label={t('app.path.progress')} value={progress.current} total={progress.total} />}
       </section>
     )
   }
@@ -86,11 +86,11 @@ export function HeroBlock({ hero, screen, headingRef }: {
         <section className="hero" aria-labelledby="screen-title">
           <Ring />
           {heading(screen?.title ?? '', 'visually-hidden')}
-          <p>Неделя {hero.week} · Этап {hero.stage}</p>
+          <p>{t('app.home.week_stage', { week: hero.week, stage: hero.stage })}</p>
           <div className="streak">
             <Flame />
-            <div><b>{hero.streak}</b><small>{plural(hero.streak, ['день подряд', 'дня подряд', 'дней подряд'])}</small><span className="status">{hero.status}</span></div>
-            <div className="pts"><b>{hero.points}</b><small>{plural(hero.points, ['очко', 'очка', 'очков'])}</small></div>
+            <div><b>{hero.streak}</b><small>{plural('app.home.streak_days', hero.streak)}</small><span className="status">{hero.status}</span></div>
+            <div className="pts"><b>{hero.points}</b><small>{plural('app.home.points', hero.points)}</small></div>
           </div>
           <div className="week" aria-label="Эта неделя">
             {hero.days.map((day, index) => (
@@ -111,7 +111,7 @@ export function HeroBlock({ hero, screen, headingRef }: {
           </div>
           {hero.week_total !== undefined && hero.week_total > 0 && (
             <div className="wkp">
-              <span>Эта неделя<b>{hero.week_done ?? 0} / {hero.week_total}</b></span>
+              <span>{t('app.tasks.this_week')}<b>{hero.week_done ?? 0} / {hero.week_total}</b></span>
               <WeekBell done={hero.week_done ?? 0} total={hero.week_total} dark />
             </div>
           )}
@@ -123,7 +123,7 @@ export function HeroBlock({ hero, screen, headingRef }: {
           <Ring />
           {heading(`${hero.emoji} ${hero.title}`)}
           <p>{hero.text}</p>
-          {hero.total > 0 && <Progress label="Пройдено" value={hero.done} total={hero.total} />}
+          {hero.total > 0 && <Progress label={t('app.path.progress_done')} value={hero.done} total={hero.total} />}
         </section>
       )
     case 'shelf':
@@ -133,7 +133,10 @@ export function HeroBlock({ hero, screen, headingRef }: {
           {heading(`${hero.emoji} ${hero.title}`)}
           <p>{hero.text}</p>
           <Bookshelf studied={hero.studied} total={hero.total} />
-          <div className="shelf-m"><span>Твоя полка</span><span><b>{hero.studied}</b> / {hero.total} изучено</span></div>
+          <div className="shelf-m">
+            <span>{t('app.library.shelf_mine')}</span>
+            <span>{parts('app.library.shelf_count', { count: <Fragment key="count"><b>{hero.studied}</b> / {hero.total}</Fragment> })}</span>
+          </div>
           {hero.hint && <div className="goalm"><span aria-hidden="true">🏅</span><div>{hero.hint}</div></div>}
         </section>
       )
@@ -142,11 +145,11 @@ export function HeroBlock({ hero, screen, headingRef }: {
       return (
         <section className="hero" aria-labelledby="screen-title">
           <Ring />
-          {hero.back && <ActionButton action={hero.back} className="hero-back"><span aria-hidden="true">‹</span> Назад</ActionButton>}
+          {hero.back && <ActionButton action={hero.back} className="hero-back"><span aria-hidden="true">‹</span> {t('app.common.back')}</ActionButton>}
           {heading(hero.title)}
           {hero.text && <p>{hero.text}</p>}
           <Barbell step={hero.step} steps={hero.steps} className={done ? 'up' : undefined} />
-          <div className="stp"><span>{done ? 'Всё готово' : `Шаг ${hero.step}${hero.label ? ` · ${hero.label}` : ''}`}</span><b>{hero.step} / {hero.steps}</b></div>
+          <div className="stp"><span>{done ? t('app.onboarding.all_ready') : `${t('app.onboarding.step', { n: hero.step })}${hero.label ? ` · ${hero.label}` : ''}`}</span><b>{hero.step} / {hero.steps}</b></div>
         </section>
       )
     }
@@ -156,7 +159,7 @@ export function HeroBlock({ hero, screen, headingRef }: {
           <Ring />
           {heading(hero.title)}
           {hero.text && <p>{hero.text}</p>}
-          {progress && <Progress label="Прогресс" value={progress.current} total={progress.total} />}
+          {progress && <Progress label={t('app.path.progress')} value={progress.current} total={progress.total} />}
         </section>
       )
   }

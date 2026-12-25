@@ -50,48 +50,6 @@ async def audit_count(sf, action="catalog.level.reorder"):
         return await s.scalar(select(func.count()).select_from(AdminAuditEvent).where(AdminAuditEvent.action == action))
 
 
-class DetailsCardParser(HTMLParser):
-    def __init__(self, level_id):
-        super().__init__(convert_charrefs=False)
-        self.level_id = str(level_id)
-        self.depth = 0
-        self.parts = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if not self.depth and tag == "details" and attrs.get("id") == f"level-{self.level_id}":
-            self.depth = 1
-        elif self.depth and tag == "details":
-            self.depth += 1
-        if self.depth:
-            self.parts.append(self.get_starttag_text())
-
-    def handle_startendtag(self, tag, attrs):
-        if self.depth:
-            self.parts.append(self.get_starttag_text())
-
-    def handle_endtag(self, tag):
-        if self.depth:
-            self.parts.append(f"</{tag}>")
-            if tag == "details":
-                self.depth -= 1
-
-    def handle_data(self, data):
-        if self.depth:
-            self.parts.append(data)
-
-    def handle_entityref(self, name):
-        if self.depth:
-            self.parts.append(f"&{name};")
-
-    def handle_charref(self, name):
-        if self.depth:
-            self.parts.append(f"&#{name};")
-
-    def card(self):
-        return "".join(self.parts)
-
-
 class DifficultyParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -126,33 +84,6 @@ class DifficultyParser(HTMLParser):
 
     def handle_data(self, data):
         if self.current is not None and self.current["in_title"]:
-            self.current["text"].append(data)
-
-
-class MaterialListParser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.current = None
-        self.rows = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "li":
-            self.current = {"id": None, "text": [], "badges": []}
-        elif self.current is not None and tag == "a":
-            match = re.fullmatch(r"/catalog/content/(\d+)", attrs.get("href", ""))
-            if match:
-                self.current["id"] = int(match.group(1))
-        elif self.current is not None and tag == "span" and "badge" in (attrs.get("class") or "").split():
-            self.current["badges"].append(set((attrs.get("class") or "").split()))
-
-    def handle_endtag(self, tag):
-        if tag == "li" and self.current is not None:
-            self.rows.append(self.current)
-            self.current = None
-
-    def handle_data(self, data):
-        if self.current is not None:
             self.current["text"].append(data)
 
 
@@ -274,59 +205,33 @@ async def test_archived_position_is_preserved_when_active_levels_reorder(world, 
     assert (await admin_client.post(f"/catalog/levels/{archived.id}/reorder", data=body)).status_code == 404
 
 
-async def test_material_overview_order_metadata_escaping_empty_and_controls(world, admin_client, session_factory):
+async def test_rows_count_unready_materials_difficulty_and_controls(world, admin_client, session_factory):
     await login(admin_client)
     rows = await direction_levels(session_factory)
-    level = rows[0]
+    level, empty_level = rows[0], rows[1]
     async with session_factory() as s:
-        items = list((await s.scalars(select(ContentItem).where(ContentItem.level_id == level.id).order_by(ContentItem.position, ContentItem.id))).all())
+        items = list((await s.scalars(select(ContentItem).where(ContentItem.level_id == level.id)
+                                      .order_by(ContentItem.position, ContentItem.id))).all())
         assert len(items) >= 2
-        items[0].title = '<script>bad</script> & "title"'
-        items[0].body = "Unique material preview & <tag>"
-        items[0].status, items[1].status = "preparing", "ready"
+        for item in items:
+            item.status, item.body = "ready", "Есть текст"
+        items[0].status = "preparing"
+        items[1].body, items[1].url = "", None
         for number, row in enumerate(rows[:5], start=1):
             (await s.get(Level, row.id)).difficulty = number
-        empty_level = rows[1]
         for item in (await s.scalars(select(ContentItem).where(ContentItem.level_id == empty_level.id))).all():
             item.level_id = None
         await s.commit()
 
     page = (await admin_client.get("/catalog/levels?direction=nutrition")).text
     assert 'data-level-reorder' in page and 'data-level-id=' in page
-    card_parser = DetailsCardParser(level.id)
-    card_parser.feed(page)
-    card = card_parser.card()
-    assert card and "<summary>" in card and "<details" in card
-    assert 'open' not in card.split(">", 1)[0]  # native <details>/<summary> disclosure needs no script
 
-    material_parser = MaterialListParser()
-    material_parser.feed(card)
-    material_rows = material_parser.rows
-    assert [r["id"] for r in material_rows] == [item.id for item in items]
-    first_text = "".join(material_rows[0]["text"])
-    assert '<script>bad</script> & "title"' in first_text
-    assert "Unique material preview & <tag>" in first_text
-    assert not re.search(r"<script(?:\s|>)", card, re.IGNORECASE)
+    def marker(level_id: int) -> str:
+        link = page.split(f'href="/catalog/content?shelf=level-{level_id}">', 1)[1]
+        return link.split("</a>", 1)[0]
 
-    source_title = {
-        "guide": "Руководство", "telegram_post": "Пост в Telegram", "podcast": "Подкаст",
-        "card": "Карточка", "video": "Видео", "template": "Шаблон", "research": "Исследование",
-    }
-    role_title = {"why": "Зачем", "how": "Как", "deep": "Глубже", "library": "Библиотека", "onboarding": "Знакомство"}
-    status_title = {"ready": "Готов", "preparing": "Готовится"}
-    for item, rendered in zip(items, material_rows):
-        text = "".join(rendered["text"])
-        assert source_title[item.source_type] in text
-        assert role_title[item.role] in text
-        expected_badge = "active" if item.status == "ready" else "warn"
-        assert rendered["badges"] == [{"badge", expected_badge}]
-        assert status_title[item.status] in text
-
-    empty_parser = DetailsCardParser(empty_level.id)
-    empty_parser.feed(page)
-    empty_card = empty_parser.card()
-    assert "Карточки материалов пока не добавлены." in empty_card
-    assert 'catalog-material-list' not in empty_card
+    assert re.fullmatch(rf"{len(items)} материал(а|ов)?, не готово: 2", marker(level.id))
+    assert marker(empty_level.id) == "материалов нет"
 
     difficulty = DifficultyParser()
     difficulty.feed(page)
@@ -342,8 +247,7 @@ async def test_material_overview_order_metadata_escaping_empty_and_controls(worl
         assert f"catalog-difficulty-{number}" in badge["class"]
         assert DIFFICULTY_TITLES[number] in "".join(badge["text"])
 
-    # no handles in readiness or archive views
-    assert 'data-level-reorder' not in (await admin_client.get("/catalog/levels?direction=nutrition&readiness=ready")).text
+    # no handles in the archive view
     assert 'data-level-reorder' not in (await admin_client.get("/catalog/levels?direction=nutrition&removed=1")).text
 
     # Support can load /users but has no catalog.write permission.

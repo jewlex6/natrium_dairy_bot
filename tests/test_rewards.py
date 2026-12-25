@@ -302,15 +302,15 @@ async def test_challenge_fifty_once_and_explorer_after_four(world):
         checklist = await open_day(world, uid, (week - 1) * 7)
         message = next(m for m in world.rec.screen() if m.id == checklist.message_id)
         assert f"mc:{week}" in [button.callback_data for row in message.reply_markup.inline_keyboard for button in row]
-        await world.press(f"mc:{week}", message_id=checklist.message_id)
-        await world.press(f"mc:{week}", message_id=checklist.message_id)  # двойное нажатие
+        await world.press(f"mc:{week}:nutrition", message_id=checklist.message_id + 1000)
+        await world.press(f"mc:{week}:nutrition", message_id=checklist.message_id + 1000)  # двойное нажатие
         rows = await ledger(world, uid, "challenge")
         assert len(rows) == week and all(p.points == 50 for p in rows)
         if week < 4:
             assert "explorer" not in await achievements(world, uid)
     assert "explorer" in await achievements(world, uid)
     assert count_sent(world, "Новое достижение: Исследователь") == 1
-    assert [p.event_key for p in await ledger(world, uid, "challenge")] == [f"pts:challenge:{uid}:{w}" for w in (1, 2, 3, 4)]
+    assert [p.event_key for p in await ledger(world, uid, "challenge")] == [f"pts:challenge:{uid}:{w}:nutrition" for w in (1, 2, 3, 4)]
     assert "Челлендж отмечен! 🎯" in toasts(world)
 
 

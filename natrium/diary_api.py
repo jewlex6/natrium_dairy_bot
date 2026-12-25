@@ -15,7 +15,8 @@ from typing import Annotated
 from urllib.parse import parse_qsl
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -25,6 +26,7 @@ from starlette.staticfiles import StaticFiles
 
 from natrium.bot.checklist_message import redraw_checklist
 from natrium.bot.client import make_bot
+from natrium.bot.telegram_io import edit_text
 from natrium.clock import SystemClock
 from natrium.config import Settings, get_settings
 from natrium.db import make_engine, make_session_factory
@@ -33,9 +35,11 @@ from natrium.runtime_guard import ServiceNotReady, assert_service_ready
 from natrium.runtime_logging import protect_runtime_logs
 from natrium.services.access import get_access_status
 from natrium.services import food_journal
+from natrium.services.app_texts import Labels, load_labels
 from natrium.services.assignments import AssignmentError
 from natrium.services.habit_actions import HabitAction, HabitContext, HabitError, Screen, STALE
 from natrium.services.habit_screens import habit_screen
+from natrium.services.survey import chat_update
 from natrium.services.users import get_profile, lock_telegram_user
 
 INIT_DATA_MAX_AGE = 3600
@@ -43,6 +47,8 @@ INIT_DATA_MAX_AGE = 3600
 INIT_DATA_FUTURE_SKEW = 120
 JSON_BODY_LIMIT = 4096
 PHOTO_LIMIT = 10 * 1024 * 1024
+# Подписи для экранов, которые клиент рисует до первого ответа (нет сети, сессия истекла, доступ на паузе).
+TEXTS_SLOT = '<script type="application/json" id="natrium-texts">{}</script>'
 DIST = Path("/app/diary_dist")
 log = logging.getLogger(__name__)
 
@@ -193,7 +199,9 @@ async def habit_context(
     now = await check_locked_diary(request, ctx)
     token = ctx.settings.bot_token
     assert token is not None
-    return HabitContext(ctx.session, profile, now, token.get_secret_value(), ctx.session_key, page, target)
+    return HabitContext(
+        ctx.session, profile, now, token.get_secret_value(), ctx.session_key, page, target, settings=ctx.settings,
+    )
 
 
 async def redraw_updated_checklists(request: Request, settings: Settings, checklist_ids: list[int]) -> None:
@@ -204,6 +212,18 @@ async def redraw_updated_checklists(request: Request, settings: Settings, checkl
                 await redraw_checklist(bot, session, checklist_id, request.app.state.clock.now())
     except (SQLAlchemyError, ValueError):
         log.warning("Не удалось обновить сообщения чек-листов после настройки")
+
+
+async def redraw_surveys(request: Request, settings: Settings, survey_ids: list[int]) -> None:
+    # Ответ дан в Mini App: сообщение опроса в чате переходит к тому же вопросу или итогу.
+    try:
+        async with make_bot(settings, timeout=5).context() as bot, request.app.state.sessions() as session:
+            for survey_id in survey_ids:
+                update = await chat_update(session, survey_id, request.app.state.clock.now(), settings)
+                if update is not None:
+                    await edit_text(bot, *update)
+    except (SQLAlchemyError, ValueError):
+        log.warning("Не удалось обновить сообщение опроса после ответа в Mini App")
 
 
 class _LimitedBuffer(BytesIO):
@@ -228,6 +248,20 @@ async def download_photo(settings: Settings, file_id: str) -> bytes:
         raise HTTPException(502, "Фото временно недоступно") from None
 
 
+async def current_labels(request: Request) -> Labels:
+    """Подписи из базы; если она недоступна — заводские: ошибка и страница нужны и тогда."""
+    try:
+        async with request.app.state.sessions() as session:
+            return await load_labels(session)
+    except Exception:  # noqa: BLE001 — любая неполадка базы не должна прятать исходный ответ
+        log.warning("Не удалось прочитать подписи Mini App")
+        return Labels()
+
+
+async def error_response(request: Request, detail: str, status: int) -> JSONResponse:
+    return JSONResponse({"detail": (await current_labels(request)).translate(detail)}, status_code=status)
+
+
 def create_app(dist: Path = DIST) -> FastAPI:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -243,13 +277,18 @@ def create_app(dist: Path = DIST) -> FastAPI:
         return JSONResponse({"detail": "Приложение временно недоступно"}, status_code=503)
 
     @app.exception_handler(HabitError)
-    async def habit_error(_request: Request, error: HabitError):
-        return JSONResponse({"detail": str(error)}, status_code=error.status)
+    async def habit_error(request: Request, error: HabitError):
+        return await error_response(request, str(error), error.status)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, error: HTTPException):
+        error.detail = (await current_labels(request)).translate(error.detail)
+        return await http_exception_handler(request, error)
 
     @app.exception_handler(AssignmentError)
-    async def assignment_error(_request: Request, error: AssignmentError):
+    async def assignment_error(request: Request, error: AssignmentError):
         if error.code in {"not_found", "wrong_step", "not_setup", "direction_busy"}:
-            return JSONResponse({"detail": STALE}, status_code=409)
+            return await error_response(request, STALE, 409)
         return JSONResponse({"detail": str(error)}, status_code=422)
 
     @app.get("/healthz", include_in_schema=False)
@@ -285,6 +324,8 @@ def create_app(dist: Path = DIST) -> FastAPI:
         await ctx.session.commit()
         if current.redraw_ids:
             background.add_task(redraw_updated_checklists, request, ctx.settings, current.redraw_ids)
+        if current.redraw_surveys:
+            background.add_task(redraw_surveys, request, ctx.settings, current.redraw_surveys)
         return screen
 
     @app.get("/api/diary/photo/{message_id}/{index}")
@@ -304,11 +345,19 @@ def create_app(dist: Path = DIST) -> FastAPI:
         return Response(content, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-    async def index():
+    async def index(request: Request):
         file = dist / "index.html"
         if not file.is_file() or file.is_symlink():
             raise HTTPException(503, "Сборка Mini App недоступна")
-        return FileResponse(file, headers={"Cache-Control": "no-cache"})
+        headers = {"Cache-Control": "no-cache"}
+        texts = (await current_labels(request)).client()
+        if texts:
+            # «<» экранируется, чтобы текст из базы не мог закрыть тег script.
+            data = json.dumps(texts, ensure_ascii=False).replace("<", "\\u003c")
+            page = file.read_text(encoding="utf-8")
+            if TEXTS_SLOT in page:
+                return HTMLResponse(page.replace(TEXTS_SLOT, TEXTS_SLOT.replace("{}", data), 1), headers=headers)
+        return FileResponse(file, headers=headers)
 
     assets = dist / "assets"
     if assets.is_dir() and not assets.is_symlink():

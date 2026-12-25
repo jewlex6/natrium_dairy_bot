@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createHabitsApi, HabitsError, httpsLink, type Route, type Screen } from './api'
 import { createBackgroundPosts } from './background'
 import { createPhotoStore } from './photos'
 import { actionAt, actionPath, fixtureName, heroOf } from './contract'
 import { ScreenContent } from './ScreenContent'
-import { currentRoute, historyDepth, mainLinks, moreLinks, routeUrl, sameRoute, screenRoute, shelfTopic, writeHistory } from './navigation'
+import { Dock, MoreMenu } from './AppNav'
+import { currentRoute, historyDepth, mainLinks, moreLinks, sameRoute, screenRoute, shelfTopic, writeHistory } from './navigation'
 import { applyTheme, bindBackButton } from './telegram'
 import { Icon } from './icons'
-import { StaticHero } from './views/heroes'
-import { StateScreen, stateKind } from './views/state'
-import { LoadingBarbell } from './views/parts'
+import { LoadingState, StateScreen, stateKind } from './views/state'
+import { embeddedTexts, setTexts, t } from './texts'
 import '@fontsource-variable/manrope/index.css'
 import '@fontsource-variable/unbounded/index.css'
 import logoUrl from './assets/logo.svg'
@@ -55,6 +55,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
       const shown = viewRef.current
       if (!shown) return
       if (request.current) staleAfter.current = true
+      setTexts(screen.texts)
       viewRef.current = { route: shown.route, screen }
       setView(viewRef.current)
     },
@@ -82,6 +83,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
         focusNext.current = true
         window.scrollTo(0, 0)
       }
+      setTexts(result.texts)
       setRoute(resolved)
       setView({ route: resolved, screen: result })
       return true
@@ -89,7 +91,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
       if (request.current !== job || deferredPop.current) return false
       const uncertain = Boolean(command && error instanceof HabitsError && (error.status === 0 || error.status >= 500))
       setFailure({
-        text: error instanceof HabitsError ? error.message : 'Не удалось обновить экран.',
+        text: error instanceof HabitsError ? error.message : t('app.state.refresh_failed'),
         status: error instanceof HabitsError ? error.status : undefined,
         checkResult: uncertain,
       })
@@ -247,33 +249,16 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
     window.open(safe, '_blank', 'noopener,noreferrer')
   }, [])
 
-  function navigationLink(link: (typeof mainLinks)[number]) {
-    const active = route.page === link.page
-    const next = { page: link.page }
-    const follow = (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      event.preventDefault()
-      navigate(next)
-    }
-    return (
-      <a key={link.page} href={routeUrl(next, new URL(window.location.href)).href} onClick={follow}
-        className={active ? 'on' : undefined} aria-label={link.title}
-        aria-current={active ? 'page' : undefined} aria-disabled={pending === 'post' || undefined}>
-        <Icon name={link.icon} className="nav-icon" />
-        <span>{link.label}</span>
-      </a>
-    )
-  }
+  const linkProps = { current: route.page, busy: pending === 'post', onNavigate: navigate }
 
   const sectionLink = [...mainLinks, ...moreLinks].find(link => link.page === route.page)
-  const section = sectionLink?.title ?? sectionLink?.label
-  const stateTitle = !authorized ? 'Откройте в Telegram' : failure ? (section ?? 'Привычки') : 'Заряжаем штангу…'
+  const sectionKey = sectionLink?.title ?? sectionLink?.label
   const errorBlock = failure && (
     <div className="err">
-      <p role="alert">{failure.text}{failure.checkResult && ' Обновите экран, чтобы проверить результат действия.'}</p>
+      <p role="alert">{failure.text}{failure.checkResult && ` ${t('app.state.check_result')}`}</p>
       <div className="acts">
-        <button type="button" className="b" onClick={() => void run(currentRoute())}>Обновить экран</button>
-        {telegram?.close && <button type="button" className="b" onClick={() => telegram.close?.()}>Закрыть</button>}
+        <button type="button" className="b" onClick={() => void run(currentRoute())}>{t('app.common.refresh')}</button>
+        {telegram?.close && <button type="button" className="b" onClick={() => telegram.close?.()}>{t('app.common.close')}</button>}
       </div>
     </div>
   )
@@ -289,26 +274,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
               disabled={Boolean(pending)} onClick={() => void run(currentRoute())}>
               <Icon name="refresh" className="refresh-icon" />
             </button>
-            {showNavigation && (
-              <div className="menu-wrap" onBlur={event => {
-                if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
-              }}>
-                <button type="button" className="pill" aria-expanded={menuOpen} aria-controls="more-navigation"
-                  onClick={() => setMenuOpen(!menuOpen)}
-                  onKeyDown={event => { if (event.key === 'Escape') setMenuOpen(false) }}>
-                  Ещё <Icon name="chevron" className="chevron" />
-                </button>
-                <nav id="more-navigation" className="menu" aria-label="Другие разделы" hidden={!menuOpen}
-                  onKeyDown={event => {
-                    if (event.key !== 'Escape') return
-                    setMenuOpen(false)
-                    const trigger = event.currentTarget.previousElementSibling
-                    if (trigger instanceof HTMLElement) trigger.focus()
-                  }}>
-                  {moreLinks.map(navigationLink)}
-                </nav>
-              </div>
-            )}
+            {showNavigation && <MoreMenu {...linkProps} open={menuOpen} setOpen={setMenuOpen} />}
           </>
         )}
       </header>
@@ -316,7 +282,7 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
 
       <main id="main">
         {showBack && <button className="back" type="button" onClick={back} disabled={pending === 'post'}>
-          <Icon name="back" /> Назад
+          <Icon name="back" /> {t('app.common.back')}
         </button>}
         <div className="live visually-hidden" role="status">{pending === 'post' ? 'Сохраняем…' : pending ? 'Обновляем…' : ''}</div>
 
@@ -333,32 +299,18 @@ function App({ api, fixture }: { api: HabitsApi; fixture?: string }) {
             onClose={telegram?.close ? close : undefined} />
         )}
 
-        {!mountedScreen && !failure && authorized && (
-          <StaticHero title={stateTitle} headingRef={heading} loading={loading}
-            text={loading ? 'Загружаем ваши задания и прогресс' : undefined}>
-            {loading && <LoadingBarbell />}
-          </StaticHero>
-        )}
-
-
-        {loading && (
-          <div className="content" aria-hidden="true">
-            <div className="skel"><i style={{ width: '46%' }} /><i style={{ width: '88%' }} /><i style={{ width: '70%' }} /></div>
-            <div className="skel"><i style={{ width: '38%' }} /><i style={{ width: '92%' }} /><i style={{ width: '64%' }} /><i style={{ width: '80%' }} /></div>
-            <div className="skel"><i style={{ width: '52%' }} /><i style={{ width: '76%' }} /></div>
-          </div>
-        )}
+        {loading && <LoadingState headingRef={heading} />}
 
       </main>
 
-      {showNavigation && <nav className="dock" aria-label="Основные разделы">
-        {mainLinks.map(navigationLink)}
-      </nav>}
+      {showNavigation && <Dock {...linkProps} />}
     </div>
   )
 }
 
 async function boot() {
+  // До первого ответа: экраны ошибок показывают подписи, вложенные в страницу.
+  setTexts(embeddedTexts(document))
   const fixture = fixtureName(window.location.search, import.meta.env.DEV)
   const api = import.meta.env.DEV && fixture
     ? (await import('./dev')).createFixtureApi(fixture)

@@ -6,7 +6,9 @@ import { HeroBlock } from './views/heroes'
 import { LegacyCard } from './views/legacy'
 import { DiaryDayView, DiaryEmptyView, DiaryEntryView, DiaryFoot, DiaryLockedView } from './views/diary'
 import type { PhotoStore } from './photos'
-import { ChallengeView, ChecklistView, NextChecklistView, SectionsView } from './views/home'
+import { t } from './texts'
+import { ChallengesView, ChecklistView, NextChecklistView, SectionsView } from './views/home'
+import { SurveyView } from './views/survey'
 import { LadderView, RopeCurrent, RopeView, TransitionView } from './views/path'
 import { DonutsView, ExplainView, MedalView, PlatesView, PointsView } from './views/stats'
 import { FilterView, LevelsRowView, PagerView, TopicView } from './views/library'
@@ -20,7 +22,7 @@ function CardView({ card, view }: { card: Card; view: View }) {
     case 'freeze_purchase': return null // приходит внутри `points`: блок «Заморозки» в статистике
     case 'next_checklist': return <NextChecklistView view={view} />
     case 'sections': return <SectionsView view={view} />
-    case 'challenge': return <ChallengeView view={view} />
+    case 'challenges': return <ChallengesView view={view} />
     case 'task': return <TaskView view={view} />
     case 'task_what': return <TaskWhatView view={view} />
     case 'why': return <WhyView view={view} />
@@ -47,6 +49,7 @@ function CardView({ card, view }: { card: Card; view: View }) {
     case 'setup': return <SetupView view={view} card={card} />
     case 'coupons': return <CouponsView view={view} card={card} />
     case 'finish': return <FinishView view={view} />
+    case 'survey': return <SurveyView view={view} />
     case 'diary_day': return <DiaryDayView view={view} />
     case 'diary_entry': return <DiaryEntryView view={view} />
     case 'diary_empty': return <DiaryEmptyView view={view} />
@@ -86,7 +89,7 @@ export function ScreenContent({ screen, disabled, headingRef, studied, photos, o
         : <HeroBlock hero={hero} screen={screen} headingRef={headingRef} />}
       <div className="content">
         {screen.notice && <p className="notice" role="status">{screen.notice}</p>}
-        {screen.cards.length === 0 && !screen.notice && <p className="card empty">В этом разделе пока ничего нет.</p>}
+        {screen.cards.length === 0 && !screen.notice && <p className="card empty">{t('app.common.empty_section')}</p>}
         {groups.map((group, index) => {
           if (group.type === 'rope') {
             const ropes = group.cards.map(card => viewOf(card)).filter((v): v is Extract<View, { type: 'rope' }> => v?.type === 'rope')
@@ -107,7 +110,7 @@ export function ScreenContent({ screen, disabled, headingRef, studied, photos, o
           if (group.type === 'goal') {
             return (
               <section key={index} className="setg">
-                <div className="k"><i aria-hidden="true">🏁</i>Цели</div>
+                <div className="k"><i aria-hidden="true">🏁</i>{t('app.settings.goals_title')}</div>
                 {group.cards.map((card, i) => {
                   const view = viewOf(card)
                   return view?.type === 'goal' ? <GoalView key={i} view={view} card={card} bare /> : null
@@ -116,7 +119,9 @@ export function ScreenContent({ screen, disabled, headingRef, studied, photos, o
             )
           }
           // Заголовок в ключе: при смене уровня раскрытый материал не переезжает на соседнюю карточку.
-          return <CardItem key={`${index}:${group.cards[0].title ?? ''}`} card={group.cards[0]} />
+          // Челленджи — без места в списке: после отметки раскрытые строки остаются раскрытыми.
+          const key = viewOf(group.cards[0])?.type === 'challenges' ? 'challenges' : `${index}:${group.cards[0].title ?? ''}`
+          return <CardItem key={key} card={group.cards[0]} />
         })}
         {screen.cards.some(card => viewOf(card)?.type === 'diary_entry') && <DiaryFoot />}
       </div>

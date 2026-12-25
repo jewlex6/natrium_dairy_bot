@@ -4,6 +4,7 @@ import { dialArc, goalYear, normalizeTimeInput, parseTime, polar, snapToWindow, 
 import { Icon } from '../icons'
 import { ActionButton, Check, ClockFace, DifficultyTag, LevelTag } from './parts'
 import { useActivate, useEnv, actionBlocked } from './context'
+import { t } from '../texts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
@@ -64,13 +65,13 @@ export function ModeView({ view, card }: { view: Of<'mode'>; card: Card }) {
   const onboarding = env.page === 'onboarding'
   const [picked, setPicked] = useState<'morning' | 'evening'>(view.value === 'evening' ? 'evening' : 'morning')
   const options = [
-    { key: 'morning', action: view.morning, label: 'Утром', hint: view.hint_morning, cls: 'sun', art: <Sun /> },
-    { key: 'evening', action: view.evening, label: 'Вечером', hint: view.hint_evening, cls: 'moon', art: <Moon /> },
+    { key: 'morning', action: view.morning, label: t('app.settings.morning'), hint: view.hint_morning, cls: 'sun', art: <Sun /> },
+    { key: 'evening', action: view.evening, label: t('app.settings.evening'), hint: view.hint_evening, cls: 'moon', art: <Moon /> },
   ] as const
   const current = onboarding ? picked : view.value
   const chosen = options.find(option => option.key === current) ?? options[0]
   return (
-    <FormShell card={card} icon="🕗" title="Когда отмечать день" bareActions>
+    <FormShell card={card} icon="🕗" title={t('app.settings.mode_title')} bareActions>
       <div className={`dn${env.page === 'settings' ? ' sm' : ''}`} role="radiogroup" aria-label="Когда получать чек-лист">
         {options.map(option => {
           const on = current === option.key
@@ -88,7 +89,7 @@ export function ModeView({ view, card }: { view: Of<'mode'>; card: Card }) {
       {env.page !== 'settings' && card.text && <p className="hint">{card.text}</p>}
       {onboarding && (
         <div className="acts">
-          <button type="button" className="b bp" disabled={actionBlocked(chosen.action, env.disabled)} onClick={() => activate(chosen.action)}>Далее</button>
+          <button type="button" className="b bp" disabled={actionBlocked(chosen.action, env.disabled)} onClick={() => activate(chosen.action)}>{t('app.settings.next')}</button>
         </div>
       )}
     </FormShell>
@@ -261,7 +262,7 @@ export function TimeView({ view, card }: { view: Of<'time'>; card: Card }) {
     if (!env.disabled) env.onAction(view.field.action, value)
   }
   return (
-    <FormShell card={card} icon="⏰" title="Время чек-листа" extra={<em>{view.from}–{view.to}</em>}>
+    <FormShell card={card} icon="⏰" title={t('app.settings.time_title')} extra={<em>{view.from}–{view.to}</em>}>
       <Dial minutes={minutes} from={from} to={to} />
       <form onSubmit={submit} className="time-form">
         <div className="tm">
@@ -282,7 +283,7 @@ export function TimeView({ view, card }: { view: Of<'time'>; card: Card }) {
             </div>
           )}
         </div>
-        <p className="hint center" id={hintId}>Нажмите на время, чтобы выбрать точное. Доступно с {view.from} до {view.to}.</p>
+        <p className="hint center" id={hintId}>{t('app.settings.time_hint', { first: view.from, last: view.to })}</p>
         <div className="acts">
           <button type="submit" className="b bp" disabled={env.disabled}>{view.field.submit}</button>
         </div>
@@ -338,13 +339,14 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
   }
 
   // Верхняя карточка показывает выбранный пояс; на следующий шаг ведёт только подтверждение (✓ или «Сохранить»).
-  const source = selected === detected ? 'Определили по телефону' : selected === view.value ? 'По умолчанию' : 'Выбранный пояс'
+  const source = t(selected === detected ? 'app.settings.zone_detected'
+    : selected === view.value ? 'app.settings.zone_default' : 'app.settings.zone_chosen')
   const detectedCard = !saved && (
     <section className="auto" aria-live="polite">
       <span className="pin" aria-hidden="true"><Icon name="pin" /></span>
       {selected
-        ? <div><small>{source}</small><b>{zoneLabel(selected)}</b><span>Сейчас у вас {zoneTime(selected)}</span></div>
-        : <div><small>По телефону</small><b>Не удалось определить</b><span>Выберите пояс вручную</span></div>}
+        ? <div><small>{source}</small><b>{zoneLabel(selected)}</b><span>{t('app.settings.zone_now', { time: zoneTime(selected) ?? '' })}</span></div>
+        : <div><small>{t('app.settings.zone_phone')}</small><b>{t('app.settings.zone_unknown')}</b><span>{t('app.settings.zone_manual')}</span></div>}
       {selected
         ? <button type="button" className="ck" aria-label={`Подтвердить часовой пояс ${zoneLabel(selected)}`} disabled={env.disabled}
           onClick={() => submit()}><Check /></button>
@@ -355,30 +357,30 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
   return (
     <>
       {detectedCard}
-      <FormShell card={card} icon="🌍" title="Часовой пояс" bareActions>
+      <FormShell card={card} icon="🌍" title={t('app.settings.zone_title')} bareActions>
         {saved && (
           <div className="auto flat">
             <span className="pin" aria-hidden="true"><Icon name="pin" /></span>
-            <div><small>Сейчас</small><b>{savedLabel}</b>{savedNow && <span>Сейчас у вас {savedNow}</span>}</div>
-            <button type="button" className="chg" aria-expanded={manual} onClick={() => setManual(!manual)}>Изменить</button>
+            <div><small>{t('app.settings.zone_current')}</small><b>{savedLabel}</b>{savedNow && <span>{t('app.settings.zone_now', { time: savedNow })}</span>}</div>
+            <button type="button" className="chg" aria-expanded={manual} onClick={() => setManual(!manual)}>{t('app.settings.zone_change')}</button>
           </div>
         )}
         {manual && (
           <>
-            <div className="lbl">{saved ? 'Выберите пояс' : 'Не то? Выберите вручную'}</div>
+            <div className="lbl">{t(saved ? 'app.settings.zone_choose' : 'app.settings.zone_other')}</div>
             <div className="tz">
               {list.map(zone => (
                 <button type="button" key={zone} className={zone === selected ? 'on' : undefined} aria-pressed={zone === selected}
                   onClick={() => setSelected(zone)}>
                   <ClockFace minutes={minutesIn(zone)} />
-                  <span><span className="tz-city">{zoneName(zone)}</span><small>{zoneOffset(zone)}{onboarding && zone === view.value ? ' · по умолчанию' : ''}</small></span>
+                  <span><span className="tz-city">{zoneName(zone)}</span><small>{zoneOffset(zone)}{onboarding && zone === view.value ? ` ${t('app.settings.zone_default_mark')}` : ''}</small></span>
                   <b>{zoneTime(zone)}</b>
                 </button>
               ))}
             </div>
             <label className="f visually-hidden-label">
               <span className="visually-hidden">{view.field.label}</span>
-              <input className="inp" list="zones" placeholder="Город или пояс" value={query} autoComplete="off"
+              <input className="inp" list="zones" placeholder={t('app.settings.zone_search')} value={query} autoComplete="off"
                 autoCapitalize="off" spellCheck={false} onChange={event => search(event.target.value)} />
               <datalist id="zones">{zones.map(zone => <option key={zone} value={zone} />)}</datalist>
             </label>
@@ -396,18 +398,18 @@ export function RemindersView({ view, card }: { view: Of<'reminders'>; card: Car
   const env = useEnv()
   const activate = useActivate()
   return (
-    <FormShell card={card} icon="🔔" title="Напоминания" bareActions>
+    <FormShell card={card} icon="🔔" title={t('app.settings.reminders_title')} bareActions>
       <div className="rem">
         <span className="bell" aria-hidden="true"><Icon name="bell" /></span>
-        <div><b>{view.enabled ? 'Включены' : 'Выключены'}</b><small>{view.text}</small></div>
-        <button type="button" className={`sw${view.enabled ? '' : ' off'}`} role="switch" aria-checked={view.enabled} aria-label="Напоминания"
+        <div><b>{t(view.enabled ? 'app.settings.reminders_on_short' : 'app.settings.reminders_off_short')}</b><small>{view.text}</small></div>
+        <button type="button" className={`sw${view.enabled ? '' : ' off'}`} role="switch" aria-checked={view.enabled} aria-label={t('app.settings.reminders_title')}
           disabled={actionBlocked(view.toggle, env.disabled)} onClick={() => activate(view.toggle)} />
       </div>
     </FormShell>
   )
 }
 
-const goalChips = ['🏃 Пробежать 10 км', '😴 Высыпаться', '⚡ Больше энергии', '💪 Подтянуться 10 раз']
+const goalChips = ['app.settings.chip_run', 'app.settings.chip_sleep', 'app.settings.chip_energy', 'app.settings.chip_pullups'] as const
 
 export function GoalView({ view, card, bare }: { view: Of<'goal'>; card: Card; bare?: boolean }) {
   const env = useEnv()
@@ -415,7 +417,7 @@ export function GoalView({ view, card, bare }: { view: Of<'goal'>; card: Card; b
   const saved = view.value?.trim() || ''
   const [text, setText] = useState(view.field.value ?? saved)
   const [editing, setEditing] = useState(!saved)
-  const emptyLabel = settings && !editing ? 'Добавить цель' : '…'
+  const emptyLabel = settings && !editing ? t('app.settings.goal_add') : '…'
   const shown = (editing ? text : saved) || emptyLabel
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -427,7 +429,7 @@ export function GoalView({ view, card, bare }: { view: Of<'goal'>; card: Card; b
       setEditing(false)
     }
   }
-  const editLabel = saved ? 'Изменить цель' : 'Добавить цель'
+  const editLabel = t(saved ? 'app.settings.goal_edit' : 'app.settings.goal_add')
   const editButton = (settings || saved) && !editing && (
     <button type="button" className="ed" aria-label={settings ? `${editLabel} — ${view.label}` : editLabel}
       disabled={settings && env.disabled}
@@ -457,12 +459,12 @@ export function GoalView({ view, card, bare }: { view: Of<'goal'>; card: Card; b
     ) : (
       <button type="button" className="note" onClick={() => setEditing(true)} disabled={editing}>
         {noteContent}
-        {saved && !editing && <span>Нажми, чтобы изменить</span>}
+        {saved && !editing && <span>{t('app.settings.goal_tap')}</span>}
       </button>
     )
   const Wrap = bare ? Fragment : FormShell
   // Открытая форма рисует `view.skip` сама; у свёрнутой с сохранённой целью остаётся кнопка карточки.
-  const wrapProps = bare ? {} : { card, icon: '🏁', title: 'Цели', bareActions: editing && view.skip !== undefined }
+  const wrapProps = bare ? {} : { card, icon: '🏁', title: t('app.settings.goals_title'), bareActions: editing && view.skip !== undefined }
   return (
     <Wrap {...(wrapProps as { card: Card; icon: string; title: string; bareActions: boolean })}>
       {preview}
@@ -474,7 +476,9 @@ export function GoalView({ view, card, bare }: { view: Of<'goal'>; card: Card; b
           </label>
           {view.style === 'bib' && !saved && (
             <div className="chips">
-              {goalChips.map(chip => <button type="button" key={chip} className="chip" onClick={() => setText(chip.replace(/^\S+\s/, ''))}>{chip}</button>)}
+              {goalChips.map(key => (
+                <button type="button" key={key} className="chip" onClick={() => setText(t(key).replace(/^\S+\s/, ''))}>{t(key)}</button>
+              ))}
             </div>
           )}
           <div className="acts">
@@ -504,8 +508,8 @@ export function SetupView({ view, card }: { view: Of<'setup'>; card: Card }) {
       {open && <SetupBody card={card} view={view} />}
       {view.state === 'done' && (
         view.open
-          ? <button type="button" className="b bp" disabled={actionBlocked(view.open, env.disabled)} onClick={() => activate(view.open!)}><Check />Задание настроено</button>
-          : <div className="b bp static"><Check />Задание настроено</div>
+          ? <button type="button" className="b bp" disabled={actionBlocked(view.open, env.disabled)} onClick={() => activate(view.open!)}><Check />{t('app.setup.ready')}</button>
+          : <div className="b bp static"><Check />{t('app.setup.ready')}</div>
       )}
       {view.state === 'closed' && view.open && (
         <ActionButton action={view.open} className="b wide" />
@@ -523,15 +527,15 @@ function SetupChoices({ view, actions }: { view: Of<'setup'>; actions: Action[] 
   const press = (item: Action) => () => activate(item)
   const frequency = view.step === 'frequency'
   const choices = actions.filter(item => (frequency ? /^\d+$/.test(item.label) : weekdayLabels.includes(item.label)))
-  const allDays = !frequency ? actions.find(item => item.label === 'Все дни') : undefined
+  const allDays = !frequency ? actions.find(item => item.all_days) : undefined
   const rest = actions.filter(item => !choices.includes(item) && item !== allDays && !item.primary)
   const primary = actions.filter(item => item.primary)
   return (
     <>
       <div className="grp">
-        <div className="lbl">{frequency ? (view.note ?? 'Сколько раз в неделю') : 'В какие дни'}
-          {frequency && view.target !== undefined && <em>цель уровня — {view.target}</em>}
-          {!frequency && view.note && <em>{view.note.replace(/^Выберите /, '').replace(/\sдн\.$/, '')}</em>}
+        <div className="lbl">{frequency ? (view.note ?? t('app.setup.times_label')) : t('app.setup.days_label')}
+          {frequency && view.target !== undefined && <em>{t('app.setup.level_target', { target: view.target })}</em>}
+          {!frequency && view.hint && <em>{view.hint}</em>}
         </div>
         {frequency
           ? (
@@ -594,7 +598,7 @@ function SetupBody({ card, view }: { card: Card; view: Of<'setup'> }) {
           <label className="f">{field.label}
             {options.length
               ? <select className="inp" value={value} disabled={env.disabled} onChange={event => setValue(event.target.value)}>
-                <option value="" disabled>{field.placeholder || 'Выберите вариант'}</option>
+                <option value="" disabled>{field.placeholder || t('app.common.choose_option')}</option>
                 {options.map(option => <option key={option} value={option}>{option}</option>)}
               </select>
               : <input className="inp" type={field.type === 'timezone' ? 'text' : field.type} value={value} placeholder={field.placeholder}
@@ -613,9 +617,9 @@ function SetupBody({ card, view }: { card: Card; view: Of<'setup'> }) {
 export function FinishView({ view }: { view: Of<'finish'> }) {
   return (
     <>
-      <section className="wod" aria-label="Твой план">
+      <section className="wod" aria-label={t('app.onboarding.plan_head')}>
         <span className="chalk" aria-hidden="true">GO</span>
-        <div className="hd"><b>Твой план</b><small>НЕДЕЛЯ 1</small></div>
+        <div className="hd"><b>{t('app.onboarding.plan_head')}</b><small>{t('app.onboarding.plan_week')}</small></div>
         {view.plan.map((row, i) => (
           <div className="row" key={i}><span className="e" aria-hidden="true">{row.emoji}</span><div>{row.text}</div></div>
         ))}

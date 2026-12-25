@@ -77,6 +77,14 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ADMIN_PORT:-8010}:8000"
+    volumes:
+      # Та же сборка, что у diary: из неё админка берёт экран предпросмотра (preview.html).
+      - type: bind
+        source: ${NATRIUM_DIARY_DIST:-./miniapp/dist}
+        target: /app/diary_dist
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       migrate:
         condition: service_completed_successfully

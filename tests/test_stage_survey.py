@@ -8,8 +8,9 @@ import io
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage, SendPhoto
 from PIL import Image
+from sqlalchemy import update
 from natrium.bot.app import build_dispatcher
-from natrium.models import Survey, SurveyAnswer
+from natrium.models import Survey, SurveyAnswer, SurveySettings
 from natrium.services.progression_outbox import enqueue_message
 from natrium.services.rewards_rules import EFFECT_PARTY
 from natrium.services.stage_image import render_stage_image
@@ -124,7 +125,7 @@ async def test_four_answers_saved_repeat_does_not_duplicate_and_renewal_message_
     await world.press(old_cb, message_id=first.id)
     assert "вопрос 2 из 4" in edits(world, first.id)[-1].text
     await world.press(old_cb, message_id=first.id)  # повтор: уже отвечено, ответ не дублируется
-    assert toasts(world)[-1] == "Уже отвечено."
+    assert toasts(world)[-1] == "Уже отвечено." and "вопрос 2 из 4" in edits(world, first.id)[-1].text
     assert len(await db_all(world, SurveyAnswer)) == 1
     await answer_current(world, "🥦 Питание")
     assert "вопрос 3 из 4" in edits(world, first.id)[-1].text
@@ -172,18 +173,29 @@ async def test_answers_survive_restart(world):
     assert "Спасибо за ответы" in edits(world, msg.id)[-1].text and uid
 
 
-async def test_foreign_unknown_and_out_of_order_callbacks_are_silent(world):
+async def test_foreign_and_unknown_callbacks_are_silent(world):
     uid = await setup(world, VEG)
     await play_stage(world, uid)
     msg, found = survey_message(world)
     (survey,) = await db_all(world, Survey)
     before_edits = len(world.rec.sent(EditMessageText))
     await world.press(found["Отлично"], telegram_id=888, message_id=msg.id)  # чужой
-    await world.press(f"sv:{survey.id}:coach:yes", message_id=msg.id)  # вне порядка
+    await world.press(f"sv:{survey.id}:coach:bogus", message_id=msg.id)
     await world.press(f"sv:{survey.id}:mood:bogus", message_id=msg.id)  # неизвестный вариант
     await world.press("sv:9999:mood:great", message_id=msg.id)  # чужой/устаревший опрос
     assert len(world.rec.sent(EditMessageText)) == before_edits and await db_all(world, SurveyAnswer) == []
     assert toasts(world)[-4:] == [None] * 4 and uid
+
+
+async def test_disabled_survey_leaves_the_rest_of_stage_outcome(world):
+    uid = await setup(world, VEG)
+    async with world.session_factory() as s:
+        await s.execute(update(SurveySettings).values(enabled=False))
+        await s.commit()
+    await play_stage(world, uid)
+    assert len(world.rec.sent(SendPhoto)) == 1
+    assert any("Итоги недели 4" in m.text for m in world.sends())
+    assert await outbox_of(world, "survey") == [] and await db_all(world, Survey) == []
 
 
 async def test_survey_and_image_arrive_after_access_has_expired(world):

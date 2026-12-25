@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import type { Action, View } from '../api'
 import { Icon } from '../icons'
 import { actionBlocked, useActivate, useEnv } from './context'
+import { t } from '../texts'
 import { ActionButton, Arrow, Ring } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
@@ -61,7 +62,7 @@ function PhotoTile({ src, name, more, onOpen }: {
       aria-label={failed ? `${name}: не загрузилось, повторить` : `${name}${more ? `, и ещё ${more}` : ''}: открыть`}
       onClick={event => (failed ? retry() : onOpen(event.currentTarget))}>
       {url && <img src={url} alt="" />}
-      {failed && <span className="ph-error">Фото не загрузилось<small>Нажми, чтобы повторить</small></span>}
+      {failed && <span className="ph-error">{t('app.diary.photo_failed')}<small>{t('app.diary.photo_retry')}</small></span>}
       {more > 0 && !failed && <span className="ph-more" aria-hidden="true">+{more}</span>}
     </button>
   )
@@ -104,8 +105,8 @@ function PhotoViewer({ photos, start, name, onClose }: { photos: string[]; start
       </div>
       <div className="viewer-stage">
         {url ? <img src={url} alt={`Фото ${shown + 1} из ${photos.length}`} />
-          : failed ? <button type="button" className="viewer-retry" onClick={retry}>Фото не загрузилось. Повторить</button>
-          : <p>Загружаем фото…</p>}
+          : failed ? <button type="button" className="viewer-retry" onClick={retry}>{t('app.diary.photo_failed_full')}</button>
+          : <p>{t('app.diary.photo_loading')}</p>}
       </div>
       {many && (
         <div className="viewer-nav">
@@ -138,7 +139,7 @@ export function DiaryEntryView({ view }: { view: Of<'diary_entry'> }) {
           <span className="dem" aria-hidden="true">{view.emoji}</span>
           <div>
             <h2>{view.unset ? 'Приём не выбран' : view.meal}</h2>
-            {view.unset && <small>выбери его в чате</small>}
+            {view.unset && <small>{t('app.diary.unset_hint')}</small>}
           </div>
           <time>{view.time}</time>
         </div>
@@ -154,13 +155,13 @@ export function DiaryEntryView({ view }: { view: Of<'diary_entry'> }) {
 
 function ChatButton({ className }: { className: string }) {
   const env = useEnv()
-  return <button type="button" className={className} onClick={() => env.onClose()}>Открыть чат<Arrow /></button>
+  return <button type="button" className={className} onClick={() => env.onClose()}>{t('app.common.open_chat')}<Arrow /></button>
 }
 
 export function DiaryFoot() {
   return (
     <div className="dfoot">
-      <p>Добавить или исправить запись можно в чате с ботом</p>
+      <p>{t('app.diary.footer')}</p>
       <ChatButton className="b" />
     </div>
   )
@@ -207,7 +208,7 @@ export function DiaryLockedView({ view, title, headingRef }: {
       <h2>{view.title}</h2>
       {view.level !== undefined && (
         <>
-          <b>Откроется на уровне {view.level} в питании</b>
+          <b>{t('app.diary.unlock_level', { level: view.level })}</b>
           <div className="dscale" aria-hidden="true">
             {Array.from({ length: view.total }, (_, i) => i + 1).map(n => (
               <i key={n} className={n === view.level ? 'goal' : n < view.current ? 'done' : n === view.current ? 'now' : undefined}>
@@ -215,7 +216,7 @@ export function DiaryLockedView({ view, title, headingRef }: {
               </i>
             ))}
           </div>
-          <small>Сейчас уровень {view.current} из {view.total}</small>
+          <small>{t('app.diary.current_level', { current: view.current, total: view.total })}</small>
         </>
       )}
       <p>{view.text}</p>

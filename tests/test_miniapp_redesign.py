@@ -27,7 +27,7 @@ from tests.test_progression import setup
 
 HERO_TYPES = {"title", "streak", "task", "direction", "shelf", "onboarding"}
 VIEW_TYPES = {
-    "checklist", "next_checklist", "sections", "challenge", "task", "task_what", "why", "prep", "material", "heading",
+    "checklist", "next_checklist", "sections", "challenges", "task", "task_what", "why", "prep", "material", "heading",
     "rope", "ladder", "transition", "points", "plates", "donuts", "explain", "medal", "topic", "levels_row", "filter",
     "pager", "mode", "time", "timezone", "reminders", "goal", "setup", "coupons", "finish",
 }
@@ -97,9 +97,9 @@ async def test_home_streak_checklist_and_sections(scenes):
 async def test_tasks_screen_orders_challenge_heading_and_tasks_with_difficulty(scenes):
     tasks = scenes["tasks"]
     order = [view["type"] for view in views(tasks)]
-    assert order[:2] == ["challenge", "heading"] and set(order[2:]) == {"task"}
-    [challenge] = views_of(tasks, "challenge")
-    assert challenge["points"] == 50 and challenge["completed"] is False
+    assert order[:2] == ["challenges", "heading"] and set(order[2:]) == {"task"}
+    [challenges] = views_of(tasks, "challenges")
+    assert [row["code"] for row in challenges["rows"]] == ["nutrition", "sleep", "activity"]
     assert views_of(tasks, "heading")[0]["text"] == "Основные задания"
     [new] = [view for view in views_of(tasks, "task") if view.get("is_new")]
     by_direction = {view["direction"]: view for view in views_of(tasks, "task") if not view.get("is_new")}
@@ -112,7 +112,9 @@ async def test_tasks_screen_orders_challenge_heading_and_tasks_with_difficulty(s
     assert sleep["about"]["target"].startswith("card:")
     assert all("prep" not in view for view in views_of(tasks, "task"))
     assert tasks["hero"] == {"type": "title", "title": "Мои задания", "text": "Неделя 3"}
-    assert all(action["label"] != "Сделано" and "action" not in action for action in actions(tasks))
+    # из действий с отметкой — только мини-челленджи
+    assert all(action["label"] != "Сделано" and ("action" not in action or action["label"].startswith("Отметить: "))
+               for action in actions(tasks))
 
 
 async def test_task_card_shows_what_why_prep_and_materials(scenes):

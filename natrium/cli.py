@@ -13,6 +13,7 @@ from alembic.config import Config
 
 from natrium.config import get_settings
 from natrium.db import make_engine, make_session_factory
+from natrium.seed.app_texts import client_json
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
@@ -73,6 +74,13 @@ def cmd_rewards_rebuild(args: argparse.Namespace) -> int:
     for uid, report in asyncio.run(_with_session(run)):
         print(f"user {uid}: очки {report.points}, серия {report.streak} (лучшая {report.best_streak}), "
               f"заморозки {report.freezes}, достижений {report.achievements}")
+    return 0
+
+
+def cmd_app_texts(args: argparse.Namespace) -> int:
+    path = Path(args.output)
+    path.write_text(client_json(), encoding="utf-8")
+    print(f"Подписи Mini App записаны: {path}")
     return 0
 
 
@@ -144,31 +152,30 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
 def cmd_check(_: argparse.Namespace) -> int:
     from sqlalchemy import select
 
-    from natrium.models import MiniChallenge
-    from natrium.seed.catalog_data import LEVELS, MINI_CHALLENGES
+    from natrium.models import Level, LevelChallenge
+    from natrium.seed.catalog_data import LEVELS
     from natrium.services.catalog import catalog_counts, ordered_levels
+    from natrium.services.challenges import WEEKS
 
     expected_levels = {level["key"] for level in LEVELS}
-    expected_challenges = {challenge["key"] for challenge in MINI_CHALLENGES}
-    challenge_positions = {challenge["position"] for challenge in MINI_CHALLENGES}
 
     async def run(session):
-        challenge_keys = set((await session.scalars(
-            select(MiniChallenge.key).where(MiniChallenge.position.in_(challenge_positions))
+        places = set((await session.execute(
+            select(Level.key, LevelChallenge.week).join(LevelChallenge, LevelChallenge.level_id == Level.id)
         )).all())
-        return await catalog_counts(session), await ordered_levels(session), challenge_keys
+        return await catalog_counts(session), await ordered_levels(session), places
 
-    counts, levels, challenge_keys = asyncio.run(_with_session(run))
+    counts, levels, places = asyncio.run(_with_session(run))
     print("В базе:", ", ".join(f"{k}={v}" for k, v in counts.items()))
     for lvl in levels:
         target = "/".join(map(str, lvl.target_choices)) if lvl.target_choices else str(lvl.target_per_week)
         print(f"  {lvl.direction_code:<9} {lvl.position}  {lvl.key:<30} {lvl.cadence:<6} цель {target}  {lvl.title}")
     missing_levels = expected_levels - {level.key for level in levels}
-    missing_challenges = expected_challenges - challenge_keys
+    missing_challenges = {key for key in expected_levels for week in WEEKS if (key, week) not in places}
     if missing_levels:
         print("Отсутствуют уровни:", ", ".join(sorted(missing_levels)), file=sys.stderr)
     if missing_challenges:
-        print("Отсутствуют мини-челленджи:", ", ".join(sorted(missing_challenges)), file=sys.stderr)
+        print("Нет мест мини-челленджей у уровней:", ", ".join(sorted(missing_challenges)), file=sys.stderr)
     return 2 if missing_levels or missing_challenges else 0
 
 
@@ -365,6 +372,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("rewards-rebuild", help="Пересобрать очки, серию и достижения по истории (идемпотентно)")
     p.add_argument("--user-id", type=int, help="Только этот пользователь (id в базе); по умолчанию — все")
     p.set_defaults(func=cmd_rewards_rebuild)
+
+    p = sub.add_parser("app-texts", help="Обновить miniapp/src/texts.json по реестру подписей")
+    p.add_argument("--output", default="miniapp/src/texts.json")
+    p.set_defaults(func=cmd_app_texts)
 
     p = sub.add_parser("content-gaps", help="Недостающие материалы (status = preparing)")
     p.set_defaults(func=cmd_content_gaps)

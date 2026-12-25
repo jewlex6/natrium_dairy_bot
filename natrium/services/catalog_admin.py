@@ -7,35 +7,37 @@
 значения отличаются от текущих — `EditConflict`; если совпадают (повторный сабмит) — успех без изменений.
 `seed_snapshot` не трогаем: сид сам сохранит правку администратора.
 
-Применение (demo-decisions «Изменения каталога»): тексты уровня действуют сразу (переносятся в снимки незакрытых
-назначений), правила и частоты — только для новых назначений.
+Применение (`services/level_sync.py`): тексты и сложность уровня действуют сразу у всех его назначений, включая
+пройденные; ритм, частоты, правила и параметры — у активных с новой программной недели, у нетронутых карточек
+настройки сразу. Уже отправленные чек-листы и закрытые недели не пересчитываются.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from html.parser import HTMLParser
 from string import Formatter
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import (
-    Assignment, BotText, ContentItem, DeletedContentItem, Direction, Level, MiniChallenge, TelegramUser,
+    Assignment, BotText, ContentItem, DeletedContentItem, Direction, Level, TelegramUser,
 )
 from natrium.models.catalog import (
-    CADENCES, CONTENT_ROLES, CONTENT_SOURCES, CONTENT_STATUSES, CONTENT_TOPICS, DIRECTIONS, REPORT_SCOPES,
+    CADENCES, CONTENT_SOURCES, CONTENT_STATUSES, DIRECTIONS, REPORT_SCOPES,
 )
+from natrium.seed.app_texts import DEFAULTS as APP_DEFAULTS, KINDS as APP_KINDS, PLACEHOLDER_RE
 from natrium.seed.texts_data import BOT_TEXTS
 from natrium.services.catalog import RETIRED_LEVEL_KEYS
 from natrium.services.content_links import validate_url
+from natrium.services.level_sync import TEMPLATE_PLACEHOLDERS, count_outdated_terms, sync_level
 from natrium.services.level_variants import (
     ALTERNATIVE_FIELDS,
     ALTERNATIVE_RULE,
     ALTERNATIVE_TEXT_FIELDS,
-    VARIANT_OPTIONS,
     configured_alternative,
     has_standard_composition,
     supports_alternative,
@@ -43,18 +45,12 @@ from natrium.services.level_variants import (
 
 TEXT_LIMIT = 4000
 BOT_TEXT_LIMIT = 4096
-DEFAULT_PAGE_SIZE = 50
-OPEN_ASSIGNMENT_STATUSES = ("setup", "scheduled", "active", "deferred")
-LEVEL_SNAPSHOT_TEXTS = ("title", "task_text", "checklist_template", "plan_b_text", "why_text", "prep_step_text")
-# Плейсхолдер шаблона чек-листа ↔ параметр уровня, из которого он подставляется.
-TEMPLATE_PLACEHOLDERS = {"wake_window": "wake_window_start", "bedtime": "bedtime"}
 ALLOWED_HTML_TAGS = frozenset(
     "b strong i em u ins s strike del a code pre blockquote tg-spoiler tg-emoji span".split()
 )
 OTHER_TAG_ATTRS = frozenset({"class", "emoji-id", "expandable"})
 HREF_SCHEMES = ("http", "https", "tg")
 CONFLICT_MESSAGE = "Запись уже изменили, обнови страницу"
-READINESS = ("all", "ready", "preparing")
 
 
 
@@ -76,9 +72,10 @@ class CatalogNotFound(LookupError):
 
 @dataclass(frozen=True)
 class EditResult:
-    obj: Any  # обновлённая запись (Level / ContentItem / MiniChallenge / BotText)
+    obj: Any  # обновлённая запись (Level / ContentItem / BotText)
     changed: bool  # False — нечего менять (повторный сабмит или те же значения)
-    assignments_updated: int = 0  # только для уровней: сколько снимков назначений получили новый текст
+    assignments_updated: int = 0  # только для уровней: у скольких незакрытых назначений изменился показ
+    terms_next_week: int = 0  # только для уровней: сколько активных заданий получат новые условия со следующей недели
 
 
 # --- общие помощники ------------------------------------------------------------------------------------------
@@ -387,7 +384,14 @@ async def update_level(
     session: AsyncSession, level_id: int, data: dict[str, Any], expected_updated_at: datetime | str | None,
     *, direction: str | None = None,
 ) -> EditResult:
-    level = await _lock(session, Level, Level.id, level_id)
+    # NO KEY UPDATE: ключ уровня не меняется, а полный FOR UPDATE взаимно блокировался бы с учеником, который
+    # держит своё назначение и создаёт новое со ссылкой на этот уровень.
+    level = await session.scalar(
+        select(Level).where(Level.id == level_id).with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if level is None:
+        raise CatalogNotFound(f"Запись {level_id!r} не найдена")
     if not level.is_active or (direction is not None and level.direction_code != direction):
         raise CatalogNotFound("Уровень не найден в выбранном направлении.")
     cleaned = validate_level(level, data)
@@ -397,13 +401,12 @@ async def update_level(
         raise EditConflict()
     if not changes:
         return EditResult(level, False)
-    old = {k: getattr(level, k) for k in changes}
     for key, value in changes.items():
         setattr(level, key, value)
     await session.flush()
-    updated = await _propagate_texts(session, level, old, changes)
     await session.refresh(level)
-    return EditResult(level, True, updated)
+    updated = await sync_level(session, level)
+    return EditResult(level, True, updated, await count_outdated_terms(session, level))
 
 
 async def set_level_active(
@@ -506,84 +509,28 @@ async def count_levels_by_activity(session: AsyncSession, direction: str) -> tup
     return active_count, removed_count
 
 
-async def _propagate_texts(session: AsyncSession, level: Level, old: dict[str, Any], changes: dict[str, Any]) -> int:
-    """Новые тексты — в снимки незакрытых назначений уровня (правила и частоты не переносим)."""
-    fields = [f for f in LEVEL_SNAPSHOT_TEXTS if f in changes]
-    if not fields or configured_alternative(level) or (old.get("rules") or {}).get(ALTERNATIVE_RULE):
-        return 0
-    updated = 0
-    assignments = (await session.scalars(
-        select(Assignment).where(Assignment.level_id == level.id, Assignment.status.in_(OPEN_ASSIGNMENT_STATUSES))
-        .with_for_update().execution_options(populate_existing=True)
-    )).all()
-    for a in assignments:
-        snap = dict(a.level_snapshot)
-        if any(key in snap for key in (VARIANT_OPTIONS, "variant_key", "composition_version")):
-            continue
-        touched = False
-        for f in fields:
-            new = changes[f]
-            if f in ("prep_step_text", "plan_b_text") and not (snap.get(f) and new):
-                continue  # наличие шага / Плана Б у выданного задания не меняется
-            if snap.get(f) != new:
-                snap[f] = new
-                touched = True
-        if touched:
-            a.level_snapshot = snap  # новый dict: JSONB на месте не мутируем
-            updated += 1
-    if updated:
-        await session.flush()
-    return updated
-
-
 @dataclass(frozen=True)
 class LevelRow:
     level: Level
-    direction_title: str
-    ready_items: int
     preparing_items: int
-    active_assignments: int
-    total_assignments: int
-
-    @property
-    def ready(self) -> bool:
-        return self.preparing_items == 0
-
-    @property
-    def alternative_title(self) -> str | None:
-        return (configured_alternative(self.level) or {}).get("title")
 
 
 async def list_levels(
-    session: AsyncSession, direction: str | None = None, readiness: str = "all", *, removed: bool = False,
+    session: AsyncSession, direction: str | None = None, *, removed: bool = False,
 ) -> list[LevelRow]:
-    if readiness not in READINESS:
-        readiness = "all"
-    stmt = select(Level, Direction.title).join(Direction, Direction.code == Level.direction_code)
+    stmt = select(Level).join(Direction, Direction.code == Level.direction_code)
     if direction in DIRECTIONS:
         stmt = stmt.where(Level.direction_code == direction, Level.is_active.is_(not removed))
-    found = (await session.execute(
+    found = (await session.scalars(
         stmt.order_by(Direction.position, Level.position).execution_options(populate_existing=True))).all()
-    level_ids = [level.id for level, _ in found]
+    level_ids = [level.id for level in found]
     if not level_ids:
         return []
-    items = {(lid, status): n for lid, status, n in (await session.execute(
-        select(ContentItem.level_id, ContentItem.status, func.count()).where(ContentItem.level_id.in_(level_ids))
-        .group_by(ContentItem.level_id, ContentItem.status))).all()}
-    assigned = {lid: (total, active) for lid, total, active in (await session.execute(
-        select(Assignment.level_id, func.count(), func.count().filter(Assignment.status == "active"))
-        .where(Assignment.level_id.in_(level_ids)).group_by(Assignment.level_id))).all()}
-    rows = []
-    for level, direction_title in found:
-        total, active = assigned.get(level.id, (0, 0))
-        row_ready, row_prep = items.get((level.id, "ready"), 0), items.get((level.id, "preparing"), 0)
-        if readiness == "ready" and row_prep:
-            continue
-        if readiness == "preparing" and not row_prep:
-            continue
-
-        rows.append(LevelRow(level, direction_title, row_ready, row_prep, active, total))
-    return rows
+    preparing = dict((await session.execute(
+        select(ContentItem.level_id, func.count())
+        .where(ContentItem.level_id.in_(level_ids), ContentItem.status == "preparing")
+        .group_by(ContentItem.level_id))).all())
+    return [LevelRow(level, preparing.get(level.id, 0)) for level in found]
 
 
 async def list_level_students(session: AsyncSession, level_ids: list[int]) -> dict[int, list[TelegramUser]]:
@@ -743,81 +690,10 @@ async def update_content(
     return EditResult(item, True)
 
 
-@dataclass(frozen=True)
-class ContentRow:
-    item: ContentItem
-    level_key: str | None
-    level_title: str | None
-    direction_code: str | None
-    level_position: int | None
-    level_active: bool | None
-
-
-@dataclass(frozen=True)
-class ContentPage:
-    rows: list[ContentRow]
-    total: int
-    page: int
-    pages: int
-    page_size: int
-
-
-async def list_content(
-    session: AsyncSession, topic: str | None = None, status: str | None = None, role: str | None = None,
-    level_id: int | None = None, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE,
-) -> ContentPage:
-    stmt = select(
-        ContentItem, Level.key, Level.title, Level.direction_code, Level.position, Level.is_active,
-    ).outerjoin(Level, Level.id == ContentItem.level_id)
-    if topic in CONTENT_TOPICS:
-        stmt = stmt.where(ContentItem.topic == topic)
-    if status in CONTENT_STATUSES:
-        stmt = stmt.where(ContentItem.status == status)
-    if role in CONTENT_ROLES:
-        stmt = stmt.where(ContentItem.role == role)
-    if level_id is not None:
-        stmt = stmt.where(ContentItem.level_id == level_id)
-    page_size = max(1, page_size)
-    total = int(await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-    pages = max(1, -(-total // page_size))
-    page = min(max(1, page), pages)
-    found = (await session.execute(
-        stmt.order_by(ContentItem.topic, ContentItem.level_id.nulls_first(), ContentItem.position, ContentItem.id)
-        .limit(page_size).offset((page - 1) * page_size).execution_options(populate_existing=True))).all()
-    return ContentPage([ContentRow(*row) for row in found], total, page, pages, page_size)
-
-
-# --- мини-челленджи -------------------------------------------------------------------------------------------
-
-async def list_challenges(session: AsyncSession) -> list[MiniChallenge]:
-    return list((await session.scalars(
-        select(MiniChallenge).where(MiniChallenge.position <= 26)
-        .order_by(MiniChallenge.position).execution_options(populate_existing=True))).all())
-
-
-async def update_challenge(
-    session: AsyncSession, challenge_id: int, data: dict[str, Any], expected_updated_at: datetime | str | None,
-) -> EditResult:
-    """Редактируется только текст: позиция = номер недели, на неё завязаны отметки выполнения."""
-    challenge = await _lock(session, MiniChallenge, MiniChallenge.id, challenge_id)
-    errors: dict[str, str] = {}
-    value = _text(errors, "text", _raw(data, "text", challenge.text), label="Текст", required=True, limit=1000)
-    if errors:
-        raise ValidationFailed(errors)
-    changed = _norm(challenge.text) != value
-    if changed and _is_stale(challenge.updated_at, expected_updated_at):
-        raise EditConflict()
-    if not changed:
-        return EditResult(challenge, False)
-    challenge.text = value
-    await session.flush()
-    await session.refresh(challenge)
-    return EditResult(challenge, True)
-
-
 # --- тексты бота ----------------------------------------------------------------------------------------------
 
 _SEED_BODIES = {t["key"]: t["body"] for t in BOT_TEXTS}
+APP_TEXT_LIMITS = {"line": 200, "plural": 200, "multiline": 1000}
 
 
 def bot_text_placeholders(key: str, current_body: str) -> list[str]:
@@ -891,7 +767,35 @@ def validate_bot_html(body: str) -> str | None:
     return checker.error
 
 
+def validate_app_text(key: str, body: str) -> str:
+    """Подпись Mini App: обычный текст без HTML, подстановки только из заводского тела."""
+    errors: dict[str, str] = {}
+    kind = APP_KINDS[key]
+    limit = APP_TEXT_LIMITS[kind]
+    value = _text(errors, "body", body, label="Текст", required=True, limit=limit)
+    if value is not None:
+        allowed = set(PLACEHOLDER_RE.findall(APP_DEFAULTS[key]))
+        rest = PLACEHOLDER_RE.sub("", value)
+        bad = sorted(set(PLACEHOLDER_RE.findall(value)) - allowed)
+        if bad:
+            hint = ", ".join("{" + a + "}" for a in sorted(allowed)) or "в этом тексте подстановок нет"
+            errors["body"] = (
+                "Текст: неизвестная подстановка " + ", ".join("{" + b + "}" for b in bad) + f". Допустимые: {hint}")
+        elif "{" in rest or "}" in rest:
+            errors["body"] = "Текст: фигурные скобки расставлены неверно (одиночная { или } — ошибка)"
+        elif kind != "multiline" and "\n" in value:
+            errors["body"] = "Текст: эта подпись помещается в одну строку"
+        elif kind == "plural" and (len(forms := value.split("|")) != 3 or not all(f.strip() for f in forms)):
+            errors["body"] = "Текст: нужны три формы через «|» — для чисел 1, 2 и 5"
+    if errors:
+        raise ValidationFailed(errors)
+    assert value is not None
+    return value
+
+
 def validate_bot_text(key: str, current_body: str, body: str) -> str:
+    if key in APP_DEFAULTS:
+        return validate_app_text(key, body)
     errors: dict[str, str] = {}
     value = _text(errors, "body", body, label="Текст", required=True, limit=BOT_TEXT_LIMIT)
     if value is not None:
@@ -930,39 +834,33 @@ async def update_bot_text(
     return EditResult(text, True)
 
 
-@dataclass(frozen=True)
-class BotTextPage:
-    rows: list[BotText]
-    total: int
-    page: int
-    pages: int
-    page_size: int
-    prefixes: list[str] = field(default_factory=list)  # доступные префиксы ключей для фильтра
+class TextsConflict(EditConflict):
+    """Часть текстов успели изменить; keys — какие именно."""
+
+    def __init__(self, keys: list[str]) -> None:
+        super().__init__()
+        self.keys = keys
 
 
-def _like_escape(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+async def update_bot_texts(session: AsyncSession, changes: dict[str, tuple[str, str]]) -> list[str]:
+    """Группа текстов {ключ: (тело, версия)} — целиком или никак: при ошибке вызывающий делает rollback.
 
-
-async def list_bot_texts(
-    session: AsyncSession, q: str = "", prefix: str | None = None, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE,
-) -> BotTextPage:
-    stmt = select(BotText)
-    q = (q or "").strip()
-    if q:
-        like = f"%{_like_escape(q)}%"
-        stmt = stmt.where(or_(BotText.key.ilike(like, escape="\\"), BotText.description.ilike(like, escape="\\"),
-                              BotText.body.ilike(like, escape="\\")))
-    prefix = (prefix or "").strip()
-    if prefix:
-        stmt = stmt.where(func.split_part(BotText.key, ".", 1) == prefix)
-    page_size = max(1, page_size)
-    total = int(await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-    pages = max(1, -(-total // page_size))
-    page = min(max(1, page), pages)
-    rows = list((await session.scalars(
-        stmt.order_by(BotText.key).limit(page_size).offset((page - 1) * page_size)
-        .execution_options(populate_existing=True))).all())
-    head = func.split_part(BotText.key, ".", 1).label("head")
-    prefixes = list((await session.scalars(select(head).group_by(head).order_by(head))).all())
-    return BotTextPage(rows, total, page, pages, page_size, prefixes)
+    Возвращает действительно изменённые ключи.
+    """
+    errors: dict[str, str] = {}
+    stale: list[str] = []
+    changed: list[str] = []
+    # Порядок блокировок один у всех: два сохранения не встанут друг напротив друга.
+    for key in sorted(changes):
+        try:
+            if (await update_bot_text(session, key, *changes[key])).changed:
+                changed.append(key)
+        except ValidationFailed as exc:
+            errors[key] = exc.errors["body"].removeprefix("Текст: ")
+        except EditConflict:
+            stale.append(key)
+    if errors:
+        raise ValidationFailed(errors)
+    if stale:
+        raise TextsConflict(stale)
+    return changed

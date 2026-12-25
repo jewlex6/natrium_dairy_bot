@@ -1,7 +1,12 @@
 import type { Ref } from 'react'
+import { t, type TextKey } from '../texts'
+import { StaticHero } from './heroes'
+import { LoadingBarbell } from './parts'
 
 /** Вид экрана-состояния: по статусу ответа сервера или отсутствию Telegram. */
 export type StateKind = 'session' | 'access' | 'network' | 'screen' | 'telegram'
+/** Имена для предпросмотра в админке; тот же список — в natrium/seed/text_sections.py (STATES). */
+export type PreviewState = StateKind | 'loading'
 
 export function stateKind(status: number | undefined): StateKind {
   if (status === 401) return 'session'
@@ -10,32 +15,28 @@ export function stateKind(status: number | undefined): StateKind {
   return 'screen'
 }
 
-const copy: Record<StateKind, { badge: string; title: string; text: string }> = {
-  session: {
-    badge: '🔑',
-    title: 'Откройте приложение заново',
-    text: 'Закройте приложение и снова откройте его кнопкой в чате с ботом.',
-  },
-  access: {
-    badge: '🔒',
-    title: 'Доступ на паузе',
-    text: 'Сейчас у вас нет доступа к программе. Загляните в бота — там видно, что с доступом и как его продлить.',
-  },
-  network: {
-    badge: '📡',
-    title: 'Штанга сорвалась',
-    text: 'Не получилось связаться с Натриумом. Проверьте интернет и попробуйте ещё раз.',
-  },
-  screen: {
-    badge: '🧭',
-    title: 'Экран сбился',
-    text: 'Пока вы смотрели, что-то поменялось. Обновите экран — покажем актуальное.',
-  },
-  telegram: {
-    badge: '✈️',
-    title: 'Откройте в Telegram',
-    text: 'Откройте бота Натриум и нажмите кнопку привычек. Так приложение сможет показать ваши задачи и прогресс.',
-  },
+const copy: Record<StateKind, { badge: string; title: TextKey; text: TextKey }> = {
+  session: { badge: '🔑', title: 'app.state.session_title', text: 'app.state.session_text' },
+  access: { badge: '🔒', title: 'app.state.access_title', text: 'app.state.access_text' },
+  network: { badge: '📡', title: 'app.state.network_title', text: 'app.state.network_text' },
+  screen: { badge: '🧭', title: 'app.state.screen_title', text: 'app.state.screen_text' },
+  telegram: { badge: '✈️', title: 'app.state.telegram_title', text: 'app.state.telegram_text' },
+}
+
+/** Ожидание первого ответа: шапка со штангой и заготовки карточек. */
+export function LoadingState({ headingRef }: { headingRef: Ref<HTMLHeadingElement> }) {
+  return (
+    <>
+      <StaticHero title={t('app.state.loading')} headingRef={headingRef} loading text={t('app.state.loading_text')}>
+        <LoadingBarbell />
+      </StaticHero>
+      <div className="content" aria-hidden="true">
+        <div className="skel"><i style={{ width: '46%' }} /><i style={{ width: '88%' }} /><i style={{ width: '70%' }} /></div>
+        <div className="skel"><i style={{ width: '38%' }} /><i style={{ width: '92%' }} /><i style={{ width: '64%' }} /><i style={{ width: '80%' }} /></div>
+        <div className="skel"><i style={{ width: '52%' }} /><i style={{ width: '76%' }} /></div>
+      </div>
+    </>
+  )
 }
 
 /** Упавшая штанга: гриф на полу и откатившийся блин. */
@@ -74,7 +75,9 @@ export function StateScreen({ kind, detail, headingRef, onRetry, onClose }: {
   onRetry?: () => void
   onClose?: () => void
 }) {
-  const { badge, title, text } = copy[kind]
+  const { badge } = copy[kind]
+  const title = t(copy[kind].title)
+  const text = t(copy[kind].text)
   const closeFirst = kind === 'session' || kind === 'access'
   const note = kind === 'screen' && detail ? detail : undefined
   return (
@@ -85,11 +88,11 @@ export function StateScreen({ kind, detail, headingRef, onRetry, onClose }: {
       {note && <p className="state-note">{note}</p>}
       {(onRetry || onClose) && (
         <div className="state-acts">
-          {closeFirst && onClose && <button type="button" className="big" onClick={onClose}>Вернуться в бота</button>}
+          {closeFirst && onClose && <button type="button" className="big" onClick={onClose}>{t('app.state.to_bot')}</button>}
           {onRetry && <button type="button" className={closeFirst ? 'b' : 'big'} onClick={onRetry}>
-            {closeFirst ? 'Попробовать ещё раз' : 'Обновить экран'}
+            {t(closeFirst ? 'app.state.retry' : 'app.common.refresh')}
           </button>}
-          {!closeFirst && onClose && <button type="button" className="b" onClick={onClose}>Закрыть</button>}
+          {!closeFirst && onClose && <button type="button" className="b" onClick={onClose}>{t('app.common.close')}</button>}
         </div>
       )}
     </section>

@@ -10,7 +10,7 @@ from natrium.models import Assignment, ContentItem
 TOPICS = ("nutrition", "sleep", "activity", "habits")
 PAGE_SIZE = 8
 LEVEL_CARD_STATUSES = ("active", "deferred", "closed")  # когда-либо назначенные и начатые уровни
-ICONS = {"telegram_post": "📝", "podcast": "🎧", "card": "🗂", "research": "📄", "guide": "📖", "video": "🎬",
+ICONS = {"telegram_post": "📝", "podcast": "🎧", "card": "🗂️", "research": "📄", "guide": "📖", "video": "🎬",
          "template": "🧩"}
 
 

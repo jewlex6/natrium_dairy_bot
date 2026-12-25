@@ -1,0 +1,74 @@
+{# Материалы полки с правкой тут же: одна разметка для страницы «Материалы» и редактора уровня.
+   Поля без name: они не уходят вместе с формой уровня, их отправляет static/materials.js. #}
+{% macro error(name) %}<span class="field-error" data-error="{{ name }}" hidden></span>{% endmacro %}
+
+{% macro fields(item, shelf, new=false) %}
+<label>Название <input type="text" data-field="title" value="{{ item.title }}" maxlength="300" autocomplete="off">{{ error("title") }}</label>
+<label>Ссылка <input type="url" inputmode="url" data-field="url" value="{{ item.url }}" placeholder="https://…">{{ error("url") }}</label>
+<label>Текст <textarea rows="3" data-field="body">{{ item.body }}</textarea>{{ error("body") }}</label>
+<div class="mt-row">
+  <label>Тип <select data-field="source_type">{% for s in sources %}<option value="{{ s }}"{% if s == item.source_type %} selected{% endif %}>{{ source_title[s] }}</option>{% endfor %}</select>{{ error("source_type") }}</label>
+  <label data-level-only{% if not shelf.startswith("level-") %} hidden{% endif %}>Когда придёт в чат <select data-field="role">{% set role = item.role if item.role in ("why", "how", "deep") else "how" %}{% for value, title in roles %}<option value="{{ value }}"{% if value == role %} selected{% endif %}>{{ title }}</option>{% endfor %}</select>{{ error("role") }}</label>
+  {% if where and not new %}
+  <label>Где лежит <select data-field="shelf">
+    {% if shelf == "hidden" %}<option value="hidden" selected>Ученики не видят</option>{% endif %}
+    {% for group, options in where[shelf] %}<optgroup label="{{ group }}">{% for value, title in options %}<option value="{{ value }}"{% if value == shelf %} selected{% endif %}>{{ title }}</option>{% endfor %}</optgroup>{% endfor %}
+  </select>{{ error("shelf") }}</label>
+  {% endif %}
+</div>
+<label class="mt-ready"><input type="checkbox" data-field="status"{% if item.status == "ready" %} checked{% endif %}> <span>Готов: ученик может открыть</span></label>
+{{ error("status") }}
+<p class="mt-error" role="alert" hidden></p>
+{% endmacro %}
+
+{% for label, rows in groups %}
+{% if label %}<h3 class="mt-group">{{ label }}</h3>{% endif %}
+<ol class="mt-list">
+  {% for row in rows %}
+  <li class="mt-item" id="m-{{ row.id }}" data-material="{{ row.id }}" data-shelf="{{ row.shelf }}" data-stamp="{{ row.stamp }}"
+      data-role="{{ row.role }}"{% if row.empty %} data-empty{% endif %}>
+    <details{% if row.id == open_id %} open{% endif %}>
+      <summary>
+        <span class="mt-title">{{ row.title }}</span>
+        <span class="mt-meta">{{ source_title.get(row.source_type, row.source_type) }}{% if row.day %} · в чат на {{ row.day }}-й день{% endif %} ·
+          <b class="mt-state{% if row.empty %} is-empty{% elif row.status != 'ready' %} is-preparing{% endif %}">{{ row.state }}</b>
+          <b class="mt-dirty">не сохранено</b></span>
+      </summary>
+      {% if can_write %}
+      <div class="mt-body" data-js-only hidden>
+        {{ fields(row, row.shelf) }}
+        <div class="mt-actions">
+          <button type="button" data-material-save>Сохранить</button>
+          <button type="button" class="secondary" data-material-delete>Удалить</button>
+        </div>
+      </div>
+      {% else %}
+      <div class="mt-body">
+        {% if row.link %}<p><a href="{{ row.link }}" rel="noopener noreferrer" target="_blank">{{ row.link }}</a></p>{% endif %}
+        {% if row.body %}<p class="mt-text">{{ row.body }}</p>{% endif %}
+        {% if row.empty %}<p class="mt-text">Ни текста, ни ссылки.</p>{% endif %}
+      </div>
+      {% endif %}
+    </details>
+    {% if can_write and order and rows | length > 1 %}
+    <div class="mt-order" data-js-only hidden>
+      <button type="button" class="secondary" data-material-move="up" aria-label="Выше: {{ row.title }}"{% if loop.first %} disabled{% endif %}>↑</button>
+      <button type="button" class="secondary" data-material-move="down" aria-label="Ниже: {{ row.title }}"{% if loop.last %} disabled{% endif %}>↓</button>
+    </div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p class="mt-empty">{{ empty_text }}</p>
+{% endfor %}
+{% if can_write and add %}
+<details class="mt-new" data-material="new" data-shelf="{{ add }}" data-role="library" data-empty data-request-key="{{ request_key }}"{% if add_open %} open{% endif %}>
+  <summary>+ Добавить материал</summary>
+  <div class="mt-body" data-js-only hidden>
+    {{ fields({"title": "", "body": "", "url": "", "status": "preparing", "role": "how", "source_type": "guide"}, add, new=true) }}
+    <div class="mt-actions"><button type="button" data-material-save>Добавить</button></div>
+  </div>
+</details>
+{% endif %}
+{% if can_write %}<noscript><p class="mt-empty">Чтобы менять материалы, включи JavaScript.</p></noscript>{% endif %}

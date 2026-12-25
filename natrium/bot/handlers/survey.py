@@ -14,7 +14,7 @@ from natrium.models import TelegramUser
 from natrium.services.survey import answer_survey
 from natrium.services.texts import text
 
-SURVEY_CB = r"^sv:\d+:[a-z]+:[a-z]+$"
+SURVEY_CB = r"^sv:\d+:[a-z0-9]+:[a-z0-9]+$"
 
 
 async def on_survey(
@@ -23,7 +23,7 @@ async def on_survey(
     _, raw_id, question, option = (callback.data or "").split(":")
     result = await answer_survey(session, db_user.id, int(raw_id), question, option, clock.now(), settings)
     await session.commit()
-    if result.status == "ok" and callback.message is not None and result.text:
+    if callback.message is not None and result.text:
         await edit_text(bot, callback.message.chat.id, callback.message.message_id, result.text, result.reply_markup)
     await callback.answer(await text(session, "survey.cb_already") if result.status == "already" else None)
 

@@ -426,7 +426,7 @@ async def test_surveys_show_every_question(world, web, answers):
         page = (await web.get(url)).text
         if url.startswith("/users"):
             page = page.split('id="surveys"', 1)[1]
-        assert page.count("не ответил(а)") == 4 - len(answers)
+        assert page.count("нет ответа") == 4 - len(answers)
         assert ('не завершён</span>' in page or "не завершён ·" in page) is not done
         assert (f"ответов {len(answers)} из 4" in page) is not done
         if answers:

@@ -97,7 +97,9 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
     assert first.target_per_week == 3
     assert first.level_snapshot["composition_version"] == 1
     edited = await edit_level(world, level6, title="Новое название состава")
-    assert edited.assignments_updated == 0
+    assert edited.assignments_updated == 1  # версия состава та же: название догоняет каталог
+    (first,) = await assignments_of(world, uid, "active")
+    assert first.level_snapshot["title"] == "Новое название состава"
 
     await edit_level(world, level7, **alternative(alt_target_choices="2, 3"))
     await edit_level(
@@ -112,16 +114,21 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
     assert first.level_snapshot["title"] in checkpoint.body and "Движение в обед" in checkpoint.body
 
     (pending,) = await assignments_of(world, uid, "setup")
-    original_options = pending.level_snapshot[VARIANT_OPTIONS]
     assert pending.setup_step == "variant" and pending.target_per_week is None
     await edit_level(world, level7, title="Другой основной текст", **alternative("Новая обеденная версия"))
+    # Выбор ещё не сделан: карточка пересобирается по новому каталогу.
+    (pending,) = await assignments_of(world, uid, "setup")
+    assert pending.setup_step == "variant"
+    assert pending.level_snapshot[VARIANT_OPTIONS]["main"]["title"] == "Другой основной текст"
+    assert pending.level_snapshot[VARIANT_OPTIONS]["alternative"]["title"] == "Новая обеденная версия"
+    original_options = pending.level_snapshot[VARIANT_OPTIONS]
     level = await get_level(world, level7)
     # Position is server-owned: variant editing cannot reorder the catalogue.
     assert level.position == (await get_level(world, level7)).position
 
     async with habit_client(world, tmp_path, monkeypatch) as client:
         card = await open_variant_card(world, client, checkpoint, pending, next_week=2, telegram_id=777)
-        assert "Движение в обед" in str(card) and "Новая обеденная версия" not in str(card)
+        assert "Новая обеденная версия" in str(card) and "Движение в обед" not in str(card)
         choice = {"action": variant_action(card, branch)}
         foreign = authorization(778, world.clock.now())
         owner = authorization(777, world.clock.now())
@@ -146,7 +153,7 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
     await complete_card(world, pending.id, already_doing=True)
     await world.tick(slot_of(week_start(2), MORNING, time(8, 30)))
     edit = await edit_level(world, level7, title="Правка в текущей неделе", **alternative("Новая карточка"))
-    assert edit.assignments_updated == 0
+    assert edit.assignments_updated == 1
     issued = await play(world, uid, 2, {"activity": original_options[branch]["target_per_week"]})
     (first_line,) = await world.lines(issued[0].id)
     assert asg.render_line_text(chosen.level_snapshot, chosen.params) in first_line.text
@@ -181,7 +188,9 @@ async def test_level_six_to_maintenance_with_variant(world, branch, tmp_path, mo
     await play(world, uid, 6, {})
     assert await assignments_of(world, uid, "active") == []
     (habit,) = await db_all(world, Assignment, Assignment.id == pending8.id)
-    assert habit.level_snapshot == {**branch8, "variant_key": branch}
+    # основная ветка догоняет название и в пройденном задании; отключённой альтернативе догонять нечего
+    renamed = {"title": "Название после отключения выбора"} if branch == "main" else {}
+    assert habit.level_snapshot == {**branch8, **renamed, "variant_key": branch}
     assert (habit.status, habit.close_reason) == ("closed", "consolidated")
     checks = await db_all(world, HabitCheck, HabitCheck.assignment_id == habit.id, order=HabitCheck.program_week)
     assert len(checks) >= 2

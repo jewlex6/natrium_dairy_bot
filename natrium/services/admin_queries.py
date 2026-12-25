@@ -21,6 +21,8 @@ from natrium.models import (
     ProgramWeek,
     Survey,
     SurveyAnswer,
+    SurveyOption,
+    SurveyQuestion,
     TelegramUser,
     UserAchievement,
     UserProfile,
@@ -69,6 +71,10 @@ class ChecklistWithLines:
 class SurveyWithAnswers:
     survey: Survey
     answers: dict[str, str]  # question_key → answer
+    # (вопрос, ответ) для показа: что ученик видел; у незавершённого опроса следом вопросы без ответа (None)
+    items: list[tuple[str, str | None]]
+    answered: int  # отвечено из активных вопросов
+    total: int  # активных вопросов
 
 
 @dataclass
@@ -109,14 +115,38 @@ async def _surveys(session: AsyncSession, user_id: int | None = None, stage: int
     if stage is not None:
         stmt = stmt.where(Survey.stage == stage)
     surveys = list((await session.scalars(stmt.execution_options(populate_existing=True))).all())
-    answers: dict[int, dict[str, str]] = {}
-    if surveys:
-        for sid, key, answer in (await session.execute(
-            select(SurveyAnswer.survey_id, SurveyAnswer.question_key, SurveyAnswer.answer)
-            .where(SurveyAnswer.survey_id.in_([s.id for s in surveys])).order_by(SurveyAnswer.id)
-        )).all():
-            answers.setdefault(sid, {})[key] = answer
-    return [SurveyWithAnswers(s, answers.get(s.id, {})) for s in surveys]
+    if not surveys:
+        return []
+    given: dict[int, list[SurveyAnswer]] = {}
+    for row in await session.scalars(
+        select(SurveyAnswer).where(SurveyAnswer.survey_id.in_([s.id for s in surveys])).order_by(SurveyAnswer.id)
+        .execution_options(populate_existing=True)
+    ):
+        given.setdefault(row.survey_id, []).append(row)
+    # у ответов без сохранённого текста подписи берутся из формы
+    labels = {
+        (q.key, o.key): (q.text, o.label) for q, o in await session.execute(
+            select(SurveyQuestion, SurveyOption).join(SurveyOption, SurveyOption.question_id == SurveyQuestion.id))
+    }
+    active = (await session.execute(
+        select(SurveyQuestion.key, SurveyQuestion.text).where(
+            SurveyQuestion.is_active,
+            select(SurveyOption.id).where(SurveyOption.question_id == SurveyQuestion.id, SurveyOption.is_active).exists(),
+        ).order_by(SurveyQuestion.position, SurveyQuestion.id)
+    )).all()
+    result = []
+    for survey in surveys:
+        rows = given.get(survey.id, [])
+        answers = {r.question_key: r.answer for r in rows}
+        items: list[tuple[str, str | None]] = []
+        for r in rows:
+            question, label = labels.get((r.question_key, r.answer), (r.question_key, r.answer))
+            items.append((r.question_text or question, r.answer_text or label))
+        if survey.status != "completed":
+            items += [(text, None) for key, text in active if key not in answers]
+        result.append(SurveyWithAnswers(
+            survey, answers, items, sum(key in answers for key, _ in active), len(active)))
+    return result
 
 
 async def student_card_data(
@@ -197,6 +227,9 @@ class SurveyRow:
     created_at: datetime
     completed_at: datetime | None
     answers: dict[str, str]
+    items: list[tuple[str, str | None]]
+    answered: int
+    total: int
 
 
 async def survey_overview(session: AsyncSession, stage: int | None = None) -> list[SurveyRow]:
@@ -207,6 +240,6 @@ async def survey_overview(session: AsyncSession, stage: int | None = None) -> li
         s, user = item.survey, names.get(item.survey.user_id)
         rows.append(SurveyRow(
             s.user_id, user.username if user else None, user.first_name if user else None, s.stage, s.status,
-            s.created_at, s.completed_at, item.answers,
+            s.created_at, s.completed_at, item.answers, item.items, item.answered, item.total,
         ))
     return rows

@@ -1,0 +1,68 @@
+/* Список уровней: продолжает editor.css (колонки, телефон, полоса сохранения). */
+
+/* ---- список уровней ---- */
+.le.catalog-page.lv { grid-template-columns: minmax(0, 900px); grid-template-areas: "head" "rail" "center"; grid-template-rows: none; gap: 12px; }
+.lv-directions { grid-area: rail; margin: 0; }
+.le .lv-directions a { background: var(--p); }
+.le .lv-directions a[aria-current] { background: var(--rs); }
+.lv .le-center { gap: 8px; }
+.lv .le-center .hint { margin: 0; }
+.lv-notice-link { font-weight: 750; }
+.lv-list { display: flex; flex-direction: column; border-radius: 18px; background: var(--p); }
+.lv-row { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-width: 0; border-bottom: 1px solid var(--line); }
+.lv-row:first-child { border-radius: 18px 18px 0 0; }
+.lv-row:last-child { border-bottom: 0; border-radius: 0 0 18px 18px; }
+.lv-row:has(> .lv-body > a.lv-title:hover) { background: var(--tile); }
+.lv-row:target, .lv-row.highlight { background: var(--rs); }
+.lv .catalog-level-number { flex: 0 0 auto; display: grid; place-items: center; min-width: 36px; height: 36px; padding-inline: 4px;
+  border-radius: 12px; background: var(--rs); color: var(--ri); font-weight: 800; }
+.lv .is-removed .catalog-level-number { background: var(--tile); color: var(--mu); }
+.lv-body { flex: 1; min-width: 0; }
+.lv-title { display: block; color: var(--ink); font-weight: 750; text-decoration: none; overflow-wrap: anywhere; }
+/* Вся строка открывает редактор; номер, ученики, материалы и удаление лежат поверх ссылки. */
+a.lv-title::after { content: ""; position: absolute; inset: 0; }
+a.lv-title:focus-visible { outline: none; }
+a.lv-title:focus-visible::after { outline: 2px solid var(--ri); outline-offset: -3px; border-radius: 14px; }
+.lv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 3px; color: var(--mu); font-size: 13px; }
+.lv-meta .catalog-difficulty { height: 24px; }
+.lv-materials, .lv .catalog-students, .lv .catalog-level-number, .lv-action { position: relative; z-index: 1; }
+.lv-materials { color: var(--mu); }
+.lv-materials.is-warn { color: var(--warn); font-weight: 700; }
+.lv-removed { font-weight: 700; }
+.lv .catalog-students summary { min-height: 0; padding: 0; cursor: pointer; color: var(--ri); font-weight: 700; text-decoration: underline; }
+.lv .catalog-students[open] { flex-basis: 100%; }
+.lv .catalog-students ul { list-style: none; margin: 4px 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.lv .catalog-students li a { display: inline-block; padding: 5px 0; overflow-wrap: anywhere; }
+.lv-action { flex: 0 0 auto; margin: 0; }
+.le .lv-action button { margin: 0; }
+.le .lv-delete { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; background: transparent; color: var(--mu); }
+.le .lv-delete:not(:disabled):hover { background: var(--rs); color: var(--ri); }
+.lv-add { margin-top: 0; }
+.le .lv-add { background: var(--p); }
+
+/* Перестановка за номер (catalog.js). */
+.lv .catalog-order-hint { font-size: 13px; line-height: 20px; }
+.lv .catalog-order-accessible,
+.lv [data-order-status]:not(.is-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lv [data-order-status].is-visible { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: max-content;
+  max-width: min(480px, calc(100% - 24px)); z-index: 15; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--p); color: var(--ink); font-size: 13px; box-shadow: 0 3px 12px #0002; pointer-events: none; }
+.lv [data-order-status].is-error { border-color: var(--ri); color: var(--ri); }
+.lv [data-order-status] a { text-decoration: underline; pointer-events: auto; }
+.lv [data-level-reorder] .catalog-level-number[role="button"] { cursor: grab; touch-action: none; user-select: none; padding-bottom: 7px; scroll-margin-top: 96px; }
+.lv [data-level-reorder] .catalog-level-number[role="button"]::after { content: ""; position: absolute; bottom: 4px; width: 12px; height: 8px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 4px 4px; opacity: .65; }
+.lv .catalog-level-number[role="button"]:focus-visible { outline: 2px solid var(--ri); outline-offset: 3px; }
+.lv .is-order-disabled .catalog-level-number[role="button"] { cursor: not-allowed; touch-action: auto; opacity: .75; }
+.lv .is-order-source .catalog-level-number { box-shadow: inset 0 0 0 2px var(--ri); cursor: grabbing; }
+.lv .is-order-before::before, .lv .is-order-after::before { content: ""; position: absolute; inset-inline: 8px; height: 4px;
+  border-radius: 4px; background: var(--ri); pointer-events: none; z-index: 2; }
+.lv .is-order-before::before { top: -2px; }
+.lv .is-order-after::before { bottom: -2px; }
+.lv .catalog-order-ghost { position: fixed; z-index: 20; pointer-events: none; padding: 6px 10px; border: 1px solid var(--ri);
+  border-radius: 10px; background: var(--rs); color: var(--ri); box-shadow: 0 3px 12px #0002; font-weight: 800; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .lv-row { gap: 8px; padding: 10px 8px; }
+  .le .lv-action button.secondary { padding-inline: 10px; font-size: 13px; }
+}

@@ -15,20 +15,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from natrium.bot.keyboards import habit_menu
 from natrium.models import Assignment, BotOutbox, Level, UserProfile
 from natrium.models.food_journal import FoodJournalEntry
+from natrium.seed.app_texts import DEFAULTS
 from natrium.services import path
+from natrium.services.app_texts import DEFAULT_LABELS, Labels
 from natrium.services.access import get_access_status
 from natrium.services.progression_outbox import enqueue_message, morning_not_before
 from natrium.services.schedule import local_today
 from natrium.services.texts import MONTHS_GENITIVE
 from natrium.services.users import lock_telegram_user
 
+BENEFIT = DEFAULTS["app.diary.benefit"]
 LEVEL_KEY = "nutrition.food_diary"
 MEALS = {
     "breakfast": ("🍳", "Завтрак"), "lunch": ("🍲", "Обед"), "dinner": ("🌙", "Ужин"), "snack": ("🍎", "Перекус"),
 }
 UNSET_MEAL = ("❔", "Приём не выбран")
 WEEKDAY_NAMES = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
-BENEFIT = "Дневник помогает видеть, что и когда ты ешь: фото еды по приёмам пищи в одном месте."
 OPEN_KIND = "food_journal_open"
 OPEN_TEXT = (
     "🍽 <b>Открылся дневник питания!</b>\n\n"
@@ -50,11 +52,11 @@ def short_date(day: date) -> str:
     return f"{day.day} {MONTHS_GENITIVE[day.month - 1]}"
 
 
-def day_label(day: date, today: date) -> str:
+def day_label(day: date, today: date, t: Labels = DEFAULT_LABELS) -> str:
     if day == today:
-        return "Сегодня"
+        return t("app.diary.today")
     if day == today - timedelta(days=1):
-        return "Вчера"
+        return t("app.diary.yesterday")
     return WEEKDAY_NAMES[day.weekday()]
 
 
@@ -79,27 +81,27 @@ class Access:
     def is_open(self) -> bool:
         return self.state == "open"
 
-    def locked_reason(self, *, numbered: bool = True) -> list[str]:
+    def locked_reason(self, *, numbered: bool = True, t: Labels = DEFAULT_LABELS) -> list[str]:
         """Почему закрыто: строки для экранов бота и Mini App (без разметки).
 
         numbered=False — номера уровней экран показывает сам, в тексте они не повторяются.
         """
         if self.reason == "setup":
-            lines = ["Настрой задание в «Моих заданиях», и дневник откроется."]
+            lines = [t("app.diary.why_setup")]
         elif self.reason == "scheduled":
-            lines = [f"Откроется с началом недели {self.week}."]
+            lines = [t("app.diary.why_week", week=self.week)]
         elif self.level is None:
-            lines = ["Дневник откроется позже по программе питания."]
+            lines = [t("app.diary.why_later")]
         elif numbered:
             lines = [
-                f"Дневник откроется на уровне {self.level} в питании — «Пищевой дневник».",
-                f"Сейчас у тебя уровень {self.current} из {self.total}.",
+                t("app.diary.why_level", level=self.level),
+                t("app.diary.why_current", current=self.current, total=self.total),
             ]
         else:
             lines = []
-        lines.append(BENEFIT)
+        lines.append(t("app.diary.benefit"))
         if not self.onboarded:
-            lines.append("Сначала заверши настройку программы в приложении «Натриум».")
+            lines.append(t("app.diary.why_onboarding"))
         return lines
 
 

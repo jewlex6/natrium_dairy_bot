@@ -23,7 +23,9 @@ from natrium.models import (
     TelegramUser,
 )
 from natrium.models.users import DeletionLogState
+from natrium.services.catalog import seed_catalog
 from natrium.services.diary import Entry, EntryWrite, list_entries, save_entry
+from natrium.services.rewards import rebuild_rewards
 from natrium.services.nutrition.goals import get_state
 from natrium.services.nutrition.reconcile import reconcile
 
@@ -630,6 +632,9 @@ async def test_0023_preserves_legacy_challenge_text_and_excludes_old_positions(d
     try:
         async with engine.begin() as conn:
             uid = await conn.scalar(text("INSERT INTO telegram_users (telegram_id) VALUES (33223) RETURNING id"))
+            # отметка в живой базе невозможна без загруженного каталога направлений
+            await conn.execute(text(
+                "INSERT INTO directions (code, title, emoji, position) VALUES ('nutrition', 'Питание', '🥦', 1)"))
             await conn.execute(text("""
                 INSERT INTO mini_challenges (key, position, text)
                 VALUES ('legacy-test', 8, 'Старый изменённый текст')
@@ -658,4 +663,78 @@ async def test_0023_preserves_legacy_challenge_text_and_excludes_old_positions(d
         if uid is not None:
             async with engine.begin() as conn:
                 await conn.execute(text("DELETE FROM telegram_users WHERE id = :uid"), {"uid": uid})
-                await conn.execute(text("DELETE FROM mini_challenges WHERE key = 'legacy-test'"))
+
+
+async def test_0032_moves_challenges_to_levels_and_keeps_marks(database_url, engine, session_factory, clock):
+    cfg = alembic_config(database_url)
+    async with session_factory() as session:
+        await seed_catalog(session)
+        await session.commit()
+    await asyncio.to_thread(command.downgrade, cfg, "0031")
+    try:
+        async with engine.begin() as conn:
+            uid = await conn.scalar(text("INSERT INTO telegram_users (telegram_id) VALUES (33232) RETURNING id"))
+            await conn.execute(text("""
+                INSERT INTO mini_challenges (key, position, text, seed_snapshot) VALUES
+                ('challenge.01', 1, 'Правка админа', '{"position": 1, "text": "Заводской текст"}'),
+                ('challenge.vegetable_variety', 2, 'Разные овощи', '{"position": 2, "text": "Разные овощи"}'),
+                ('challenge.flavored_water', 9, 'Вода', '{"position": 9, "text": "Вода"}')
+            """))
+            await conn.execute(text("""
+                INSERT INTO challenge_selections (user_id, program_week, challenge_position, text)
+                VALUES (:uid, 1, 1, 'Выданный текст')
+            """), {"uid": uid})
+            await conn.execute(text("""
+                INSERT INTO challenge_completions (user_id, program_week, challenge_position, completed_at)
+                VALUES (:uid, 1, 1, now()), (:uid, 2, 2, now())
+            """), {"uid": uid})
+            await conn.execute(text("""
+                INSERT INTO points_ledger (user_id, event_key, reason, points, program_week, created_at) VALUES
+                (:uid, 'pts:challenge:' || CAST(:uid AS bigint) || chr(58) || '1', 'challenge', 50, 1, now()),
+                (:uid, 'pts:challenge:' || CAST(:uid AS bigint) || chr(58) || '2', 'challenge', 50, 2, now())
+            """), {"uid": uid})
+            await conn.execute(text("INSERT INTO bot_texts (key, body, description) "
+                                    "VALUES ('app.home.diary_open', 'x', 'x') ON CONFLICT DO NOTHING"))
+
+        for round_number in (1, 2):
+            await asyncio.to_thread(command.upgrade, cfg, "0032")
+            async with engine.connect() as conn:
+                marks = (await conn.execute(text(
+                    "SELECT program_week, direction_code, text, points FROM challenge_completions "
+                    "WHERE user_id = :uid ORDER BY program_week"), {"uid": uid})).all()
+                assert [tuple(row) for row in marks] == [
+                    (1, "nutrition", "Выданный текст", 50), (2, "nutrition", "Разные овощи", 50)]
+                keys = (await conn.scalars(text(
+                    "SELECT event_key FROM points_ledger WHERE user_id = :uid ORDER BY program_week"),
+                    {"uid": uid})).all()
+                assert keys == [f"pts:challenge:{uid}:{week}:nutrition" for week in (1, 2)]
+                assert await conn.scalar(text(
+                    "SELECT count(*) FROM bot_texts WHERE key = 'app.home.diary_open'")) == 0
+                if round_number == 1:
+                    rows = (await conn.execute(text("""
+                        SELECT l.key, c.week, c.text, c.seed_snapshot->>'text' FROM level_challenges c
+                        JOIN levels l ON l.id = c.level_id
+                        WHERE l.key IN ('nutrition.vegetables', 'nutrition.water') ORDER BY l.key, c.week
+                    """))).all()
+                    assert [tuple(row) for row in rows] == [
+                        ("nutrition.vegetables", 1, "Правка админа", "Заводской текст"),
+                        ("nutrition.vegetables", 2, "Разные овощи", "Разные овощи"),
+                        ("nutrition.water", 1, "Вода", "Вода"),
+                        ("nutrition.water", 2, None, None),
+                    ]
+            if round_number == 1:
+                async with session_factory() as session:
+                    await rebuild_rewards(session, uid, clock.now())
+                    await session.commit()
+                    total = await session.scalar(text(
+                        "SELECT sum(points) FROM points_ledger WHERE user_id = :uid AND reason = 'challenge'"
+                    ), {"uid": uid})
+                    assert total == 100  # досчёт не начислил второй раз
+                await asyncio.to_thread(command.downgrade, cfg, "0031")
+                async with engine.connect() as conn:
+                    old = (await conn.scalars(text(
+                        "SELECT event_key FROM points_ledger WHERE user_id = :uid ORDER BY program_week"),
+                        {"uid": uid})).all()
+                    assert old == [f"pts:challenge:{uid}:{week}" for week in (1, 2)]
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")

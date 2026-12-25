@@ -5,7 +5,7 @@ import re
 
 import httpx
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from natrium.models import AdminAuditEvent, AdminUser, Assignment, ContentItem, Level
 from natrium.admin.app import create_app
@@ -49,7 +49,7 @@ async def test_level_chooser_defaults_to_nutrition_tabs_and_active_rows(world, c
         assert "Общий список" not in response.text and "Выбери направление" not in response.text
         assert 'name="removed"' not in response.text
         assert 'name="updated_at"' in response.text
-        assert 'Готовность материалов' in response.text
+        assert 'href="/catalog/content?shelf=level-' in response.text
         assert 'action="/catalog/levels/' in response.text and "/delete\"" in response.text
 
 
@@ -101,7 +101,7 @@ async def test_delete_requires_confirmation_then_soft_deletes_and_restores_with_
         assert actions == ["catalog.level.delete", "catalog.level.restore"]
 
 
-async def test_last_active_basket_is_direction_wide_but_readiness_does_not_disable_other_rows(
+async def test_last_active_basket_is_direction_wide(
     world, client, session_factory,
 ):
     await setup(world, {})
@@ -117,23 +117,7 @@ async def test_last_active_basket_is_direction_wide_but_readiness_does_not_disab
     single = await client.get("/catalog/levels?direction=nutrition")
     assert 'id="catalog-last-level-hint"' in single.text
     assert 'disabled aria-describedby="catalog-last-level-hint"' in single.text
-    assert "сначала добавьте новый или восстановите один из снятых" in single.text
-
-    winner = levels[1]
-    async with session_factory.begin() as session:
-        await session.execute(Level.__table__.update().where(
-            Level.direction_code == "nutrition").values(is_active=True))
-        await session.execute(delete(ContentItem).where(ContentItem.level_id.in_([level.id for level in levels])))
-        session.add_all([
-            ContentItem(key=f"qa-preparing-{level.id}", level_id=level.id, topic="nutrition", role="deep",
-                        source_type="card", title="Синтетический материал", status="preparing")
-            for level in levels if level.id != winner.id
-        ])
-    filtered = await client.get("/catalog/levels?direction=nutrition&readiness=ready")
-    ids = re.findall(r'<details id="level-(\d+)"', filtered.text)
-    assert ids == [str(winner.id)]
-    assert 'id="catalog-last-level-hint"' not in filtered.text
-    assert 'disabled aria-describedby="catalog-last-level-hint"' not in filtered.text
+    assert "сначала добавь новый или восстанови один из снятых" in single.text
 
 
 async def test_delete_notice_links_to_removed_levels_for_same_direction_and_ignores_readiness(world, client):
@@ -146,7 +130,7 @@ async def test_delete_notice_links_to_removed_levels_for_same_direction_and_igno
     assert deleted.status_code == 303
     notice_page = await client.get(deleted.headers["location"])
     assert notice_page.status_code == 200
-    assert 'class="catalog-restore-notice-link" href="/catalog/levels?direction=nutrition&amp;removed=1"' in notice_page.text
+    assert 'class="lv-notice-link" href="/catalog/levels?direction=nutrition&amp;removed=1"' in notice_page.text
     removed_page = await client.get("/catalog/levels?direction=nutrition&removed=1")
     assert f'id="level-{level.id}"' in removed_page.text
 

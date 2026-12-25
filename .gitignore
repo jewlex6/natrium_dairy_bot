@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+dist-editor/
 .env
 .env.*
 !.env.example

@@ -6,7 +6,7 @@ const requiredArrays: Record<View['type'], string[]> = {
   next_checklist: [],
   freeze_purchase: [],
   sections: ['links'],
-  challenge: [],
+  challenges: ['rows'],
   task: [],
   task_what: ['chips'],
   why: [],
@@ -37,6 +37,7 @@ const requiredArrays: Record<View['type'], string[]> = {
   diary_entry: ['photos'],
   diary_empty: [],
   diary_locked: [],
+  survey: ['options'],
 }
 
 const requiredObjects: Partial<Record<View['type'], string[]>> = {
@@ -54,13 +55,16 @@ const requiredObjects: Partial<Record<View['type'], string[]>> = {
 const isText = (value: unknown) => typeof value === 'string'
 const isPageLink = (value: unknown) => isRecord(value) && isText(value.label) && isText(value.page)
 
-/** Виды дневника проверяются целиком: с битыми данными остаётся запасная карточка с title/text. */
+/** Эти виды проверяются целиком: с битыми данными остаётся запасная карточка с title/text. */
 const validViews: Partial<Record<View['type'], (view: Record<string, unknown>) => boolean>> = {
+  challenges: view => Number.isInteger(view.week) && Number(view.week) >= 1 && (view.rows as unknown[]).every(isChallengeRow),
   diary_day: view => isText(view.label) && isText(view.date)
     && [view.prev, view.next].every(link => link === undefined || isPageLink(link)),
   diary_entry: view => isText(view.emoji) && isText(view.meal) && isText(view.time)
     && (view.photos as unknown[]).every(isText)
     && (view.text === undefined || isText(view.text)) && (view.unset === undefined || view.unset === true),
+  survey: view => isText(view.title) && isText(view.text) && (view.step === undefined || isText(view.step))
+    && (view.options as unknown[]).every(option => isRecord(option) && isText(option.label) && isText(option.action)),
   diary_empty: view => isText(view.title) && isText(view.text),
   diary_locked: view => {
     const { level, current, total } = view
@@ -69,6 +73,16 @@ const validViews: Partial<Record<View['type'], (view: Record<string, unknown>) =
       && Number(total) <= 30 && Number(level ?? 1) <= Number(total) && Number(current) <= Number(total)
       && isText(view.title) && isText(view.text) && isPageLink(view.open)
   },
+}
+
+function isChallengeRow(row: unknown) {
+  if (!isRecord(row) || !isText(row.code) || !isText(row.emoji) || !isText(row.title) || typeof row.completed !== 'boolean') return false
+  if (row.expanded !== undefined && typeof row.expanded !== 'boolean') return false
+  // Пропуск: ни очков, ни отметки.
+  if (row.text === undefined) return row.points === undefined && row.mark === undefined && !row.completed
+  const { mark } = row
+  return isText(row.text) && Number.isInteger(row.points)
+    && (mark === undefined || (!row.completed && isRecord(mark) && isText(mark.label) && isText(mark.action)))
 }
 
 const heroTypes: Hero['type'][] = ['title', 'streak', 'task', 'direction', 'shelf', 'onboarding']

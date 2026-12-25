@@ -47,13 +47,13 @@ from natrium.services.catalog import RETIRED_LEVEL_KEYS
 from natrium.services.challenges import (
     ChallengeInfo as ChallengeInfo,
     ChallengeResult as ChallengeResult,
-    challenge_for_week as challenge_for_week,
+    challenges_for_week as challenges_for_week,
     complete_challenge as complete_challenge,
-    current_challenge as current_challenge,
-    reselect_challenge,
+    current_challenges as current_challenges,
 )
 from natrium.services.checklists import compose_line, postponed_assignment_ids, week_done_counts
 from natrium.services.events import record_event
+from natrium.services.level_sync import allowed_frequencies, refresh_terms
 from natrium.services.progression_messages import (
     render_checkpoint,
     render_habit_checks,
@@ -318,16 +318,6 @@ async def _transition(
         .order_by(Assignment.id).with_for_update().execution_options(populate_existing=True)
     )).all())
     touched: set[str] = set(extra_directions)
-    previous_nutrition_id = None
-    if live:
-        previous_nutrition_id = await session.scalar(select(DirectionWeek.assignment_id).where(
-            DirectionWeek.user_id == user_id, DirectionWeek.program_week == week,
-            DirectionWeek.direction_code == "nutrition",
-        ))
-        if previous_nutrition_id is None:
-            previous_nutrition_id = next((a.id for a in assignments if a.direction_code == "nutrition"
-                                          and a.status == "active"), None)
-
     # 1. отложенное закрытие (поддержание, копия-возврат)
     for a in assignments:
         if a.status == "active" and a.closes_at_week is not None and a.closes_at_week <= week:
@@ -372,6 +362,17 @@ async def _transition(
             a.pending_terms = None
             touched.add(a.direction_code)
     await session.flush()
+    # условия из каталога — только тем, чья эта неделя ещё не зафиксирована. Level читаем без блокировки:
+    # админка блокирует Level, затем Assignment, а назначения у нас уже заблокированы.
+    fixed = set((await session.scalars(select(DirectionWeek.assignment_id).where(
+        DirectionWeek.user_id == user_id, DirectionWeek.program_week == week,
+    ))).all())
+    for a in assignments:
+        if a.status == "active" and a.starts_program_week <= week and a.id not in fixed:
+            level = await session.get(Level, a.level_id, populate_existing=True)
+            if level is not None and await refresh_terms(session, a, level):
+                touched.add(a.direction_code)
+    await session.flush()
     # 5. условия направлений на неделе
     for a in assignments:
         if a.status == "active" and a.starts_program_week <= week:
@@ -380,16 +381,6 @@ async def _transition(
     if live:
         for code in sorted(touched):
             redraw.extend(await sync_direction_lines(session, user_id, week, code, now))
-        if "nutrition" in touched:
-            nutrition = next((a for a in assignments if a.direction_code == "nutrition" and a.status == "active"), None)
-            if previous_nutrition_id != (nutrition.id if nutrition else None) and await reselect_challenge(
-                session, user_id, week, nutrition,
-            ):
-                redraw.extend(await session.scalars(select(Checklist.id).where(
-                    Checklist.user_id == user_id, Checklist.program_week == week,
-                    Checklist.closed_at.is_(None), Checklist.deadline_at > now,
-                    Checklist.message_id.is_not(None),
-                )))
     return list(dict.fromkeys(redraw))
 
 
@@ -517,7 +508,7 @@ async def _close_week(session: AsyncSession, profile: UserProfile, week: int, no
         insert(ProgramWeek)
         .values(user_id=user_id, program_week=week, stage=stage_of(week), first_report_date=first,
                 last_report_date=last, days=days, completed_days=completed,
-                challenge_position=0, summary={}, closed_at=now)
+                summary={}, closed_at=now)
         .on_conflict_do_nothing(index_elements=[ProgramWeek.user_id, ProgramWeek.program_week])
         .returning(ProgramWeek.id)
     )
@@ -597,6 +588,14 @@ async def _consequences(session: AsyncSession, ctx: _Ctx, a: Assignment, dw: Dir
 
 
 async def _create_offer(session: AsyncSession, ctx: _Ctx, a: Assignment, kind: str, options: list[str]) -> int | None:
+    # итог недели посчитан по её условиям, а кнопки должны подходить к нынешним (они могли уже смениться)
+    allowed = allowed_frequencies(a)
+    if kind == "raise_frequency":
+        current = a.personal_per_week or a.target_per_week or a.level_snapshot["target_per_week"]
+        allowed = [n for n in allowed if n > current]
+    options = [o for o in options if not o.startswith("f:") or int(o[2:]) in allowed]
+    if kind == "raise_frequency" and not any(o.startswith("f:") for o in options):
+        return None
     offer_id = await session.scalar(
         insert(ProgressOffer)
         .values(user_id=ctx.user_id, assignment_id=a.id, direction_code=a.direction_code, kind=kind,
@@ -775,7 +774,7 @@ async def _finish_week(session: AsyncSession, ctx: _Ctx, rows: list[DirectionWee
     data = await build_week_summary_data(session, user_id, week)
     await session.execute(
         update(ProgramWeek).where(ProgramWeek.user_id == user_id, ProgramWeek.program_week == week)
-        .values(summary=data, challenge_position=data["challenge"]["position"] if data["challenge"] else 0)
+        .values(summary=data)
     )
     payload = {
         "week": week, "stage": stage_of(week), "days": days, "completed_days": completed,
@@ -825,9 +824,10 @@ async def _enqueue_stage_outcome(session: AsyncSession, ctx: _Ctx, stage_data: d
         session, user_id=user_id, kind="stage_image", ref_key=f"stage_image:{user_id}:{stage}", body=caption,
         not_before=ctx.not_before, effect_id=EFFECT_PARTY, media="photo", payload=payload,
     )
-    _, body, markup = await first_question(session, user_id, stage)
-    await enqueue_message(session, user_id=user_id, kind="survey", ref_key=f"survey:{user_id}:{stage}", body=body,
-                          reply_markup=markup, not_before=ctx.not_before)
+    if question := await first_question(session, user_id, stage):  # None — опрос выключен или пуст
+        _, body, markup = question
+        await enqueue_message(session, user_id=user_id, kind="survey", ref_key=f"survey:{user_id}:{stage}",
+                              body=body, reply_markup=markup, not_before=ctx.not_before)
     await notify_stage_completed(
         session, user_id, stage_data, now=ctx.now, tz=ctx.profile.timezone, not_before=ctx.not_before,
     )
@@ -890,6 +890,9 @@ async def answer_offer(session: AsyncSession, user_id: int, offer_id: int, optio
     terms: dict[str, Any] = {}
     if option.startswith("f:"):
         n = int(option[2:])
+        if n not in allowed_frequencies(a):
+            offer.status = "expired"
+            return OfferResult("expired")
         terms["personal_per_week"] = n
         if snap["cadence"] == "weekly" and snap.get("target_choices") and snap.get("min_start_per_week") is None:
             # До изменения правил такие предложения могли изменить выбранную цель. Новые не выдаются.

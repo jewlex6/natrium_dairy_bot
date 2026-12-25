@@ -222,8 +222,8 @@ async def render_week_summary(
     t = await load_texts(session, [
         "progress.week.title", "progress.week.line", "progress.week.note.plan_b", "progress.week.note.prev",
         "progress.week.note.holding", "progress.week.changes_head", "progress.week.habits",
-        "progress.week.challenge", "progress.week.stage", "progress.stage.line", "progress.stage.checkpoints",
-        "progress.stage.no_checkpoints", "progress.stage.levels", "progress.stage.goals", "progress.btn.challenge",
+        "challenges.count", "challenges.btn.open", "progress.week.stage", "progress.stage.line", "progress.stage.checkpoints",
+        "progress.stage.no_checkpoints", "progress.stage.levels", "progress.stage.goals",
         "progress.week.no_directions",
     ] + [f"progress.week.change.{k}" for k in CHANGE_KEYS])
     parts = [render(t["progress.week.title"], week=week, completed=data["completed_days"], days=data["days"])]
@@ -263,16 +263,14 @@ async def render_week_summary(
         extra = await section(session, user_id, data)
         if extra:
             parts.append(extra)
-    challenge = data.get("challenge")
+    challenges = data.get("challenges")
     markup = None
-    if challenge:
-        parts.append(render(t["progress.week.challenge"], week=challenge["week"], text=challenge["text"]))
-        if challenge.get("completed"):
-            parts.append("✅ Мини-челлендж выполнен")
-        else:
-            markup = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text=t["progress.btn.challenge"], callback_data=f"{CB_CHALLENGE}{challenge['week']}"),
-            ]])
+    if challenges:
+        done = sum(c["completed"] for c in challenges)
+        parts.append(render(t["challenges.count"], done=done, total=len(challenges)))
+        if done < len(challenges):
+            markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                text=html.unescape(t["challenges.btn.open"]), callback_data=f"{CB_CHALLENGE}{week}")]])
     stage = data.get("stage_summary")
     if stage:
         parts.append(render_stage_block(t, stage))

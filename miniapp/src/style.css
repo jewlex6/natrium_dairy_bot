@@ -307,7 +307,7 @@ main { display: flex; flex-direction: column; gap: 12px; flex-grow: 1; min-width
 .flame{width:56px;height:64px;flex-shrink:0;transform-origin:50% 90%;animation:flick 1.6s ease-in-out infinite}
 .streak b{display:block;font:700 34px/1 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.04em}
 .streak small{font-size:13px;color:#e2d8da;font-weight:650}
-.streak .status{display:inline-block;margin-top:7px;padding:4px 10px;border-radius:999px;background:#ffffff1f;color:#fff;font-size:12px;font-weight:750;line-height:1.3}
+.streak .status{display:block;width:fit-content;margin-top:7px;padding:4px 10px;border-radius:999px;background:#ffffff1f;color:#fff;font-size:12px;font-weight:750;line-height:1.3}
 .pts{flex-shrink:0;margin-left:auto;padding:11px 14px 10px;border-radius:18px;background:#e3194b;text-align:center}
 .streak .pts b{font-size:23px}
 .streak .pts small{display:block;margin-top:3px;color:#fff;font-size:12.5px}
@@ -442,17 +442,32 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .newb{height:24px;padding:0 9px;border-radius:999px;background:#ffb627;color:#4d3210;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;display:inline-flex;align-items:center}
 
-/* мини-челлендж */
-.chl{flex-shrink:0;position:relative;background:#ffefd2;color:#4d3210;border-radius:24px;padding:18px 18px 16px;box-shadow:inset 0 0 0 2px #f5b24d;transform:rotate(-1deg);overflow:hidden}
+/* мини-челленджи недели */
+.chl{flex-shrink:0;background:#ffefd2;color:#4d3210;border-radius:24px;padding:14px 10px 10px;box-shadow:inset 0 0 0 2px #f5b24d;display:flex;flex-direction:column;gap:6px}
 .dark .chl{background:#3a2c12;color:#ffe2b0;box-shadow:inset 0 0 0 2px #9a5b00}
-.chl .lab{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.75}
-.chl h2{margin:6px 0 4px;font:650 19px/1.25 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em;padding-right:70px}
-.chl p{margin:0;font-size:13px;opacity:.85}
-.chl .tgt{position:absolute;right:14px;top:16px;width:64px;height:64px;animation:spin 30s linear infinite}
-.chl .row2{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.chl-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px;padding:0 8px 4px}
+.chl-top h2{margin:0;font:650 15px/1.35 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em}
+.chl-top span{font-size:12px;font-weight:700;opacity:.75}
+.chl-row{background:#ffffffa8;border-radius:16px}
+.dark .chl-row{background:#ffffff12}
+.chl-head{width:100%;min-height:52px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:8px 10px;border:0;border-radius:16px;background:none;color:inherit;font:inherit;text-align:left}
+button.chl-head{flex-wrap:nowrap;cursor:pointer}
+.chl-head .e{width:24px;flex-shrink:0;font-size:19px;text-align:center}
+.chl-head b{flex:1 1 auto;min-width:0;font-size:15px;overflow-wrap:anywhere}
+.chl-head small{font-size:12.5px;font-weight:800;white-space:nowrap}
+.chl-head[aria-expanded="true"] small{display:none}
+.chl-head small.none{margin-left:32px;font-weight:700;opacity:.7;white-space:normal}
+.chl-head .chev{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;border-radius:50%;background:#4d32101a;transition:transform .2s}
+.dark .chl-head .chev{background:#ffe2b01f}
+.chl-head[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.chl-head .chev svg{width:16px;height:16px;stroke-width:2.4}
+.chl-body{padding:0 12px 12px}
+.chl-body p{margin:0;font-size:14px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}
+.chl .row2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap;min-height:44px}
 .chl .pts2{height:30px;padding:0 12px;border-radius:999px;background:#4d3210;color:#ffefd2;font-weight:800;font-size:12.5px;display:inline-flex;align-items:center}
-.chl .opt{font-size:12px;font-weight:700;opacity:.75}
-.chl .go2{margin-left:auto;height:36px;padding:0 14px;border-radius:999px;background:#ffffff;color:#4d3210;font-weight:800;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.dark .chl .pts2{background:#ffe2b0;color:#3a2c12}
+.chl .row2 .done-mark{margin-left:auto;font-size:13px;font-weight:800}
+.chl .go2{margin-left:auto;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:#ffffff;color:#4d3210;font:800 13.5px "Manrope Variable",Manrope,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 
 /* карточка задания в списке */
 .tc{flex-shrink:0;background:var(--p);border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:12px}
@@ -491,7 +506,7 @@ details.secs .tiles button{background:var(--tile);min-height:80px}
 .wave i{flex:1;border-radius:2px;background:#ffffff40;animation:wv 1.2s ease-in-out infinite;transform-origin:center}
 .wave i.p{background:#e3194b}
 @keyframes wv{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1)}}
-.aud em{font-style:normal;font-size:11.5px;font-weight:700;color:#c9bcbf;display:flex;justify-content:space-between;margin-top:4px}
+.aud em{font-style:normal;font-size:11.5px;font-weight:700;color:#c9bcbf;display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;margin-top:4px}
 .soon{flex-shrink:0;display:flex;align-items:center;gap:12px;border-radius:22px;padding:14px 16px;box-shadow:inset 0 0 0 1.5px var(--line);border:0;color:var(--mu)}
 .soon b{display:block;color:var(--ink);font-size:14px}
 .soon .lk{width:40px;height:40px;border-radius:12px;background:var(--tile);display:grid;place-items:center;flex-shrink:0}
@@ -838,7 +853,6 @@ select.inp { appearance: none; }
 }
 
 h1:focus, h1:focus-visible { outline: none; }
-.chl .go2 { border: 0; font-family: inherit; cursor: pointer; }
 .hero .wkp { position: relative; }
 .hero .wkp > span { color: #e2d8da; }
 .hero .wkp > span b { color: #fff; }
@@ -983,3 +997,11 @@ details.secs .peek { min-width: 0; overflow: hidden; }
   .dock { padding: 5px; gap: 0; }
   .dock a { font-size: 10px; letter-spacing: -.01em; }
 }
+
+/* Опрос после этапа — первая карточка главной */
+.poll .lab{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ri)}
+.poll .step{font-size:12.5px;font-weight:700}
+.poll h2{font:650 18px/1.3 "Unbounded Variable",Unbounded,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+.poll .done{color:var(--ink);font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.poll .opts{display:flex;flex-direction:column;gap:8px}
+.poll .opts .b{width:100%;min-height:48px;padding:10px 18px;border-radius:16px;line-height:1.3;overflow-wrap:anywhere}

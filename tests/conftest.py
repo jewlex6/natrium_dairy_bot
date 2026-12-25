@@ -4,6 +4,7 @@
 import asyncio
 import os
 from datetime import UTC, datetime
+from importlib import import_module
 
 import asyncpg
 import pytest
@@ -59,6 +60,8 @@ async def engine(database_url):
     async with eng.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
         await conn.execute(text("INSERT INTO deletion_log_state (id) VALUES (1)"))
+        # заводской опрос создаёт миграция, а TRUNCATE его удаляет
+        await conn.run_sync(import_module("natrium.migrations.versions.0031_survey_form").insert_defaults)
     yield eng
     await eng.dispose()
 

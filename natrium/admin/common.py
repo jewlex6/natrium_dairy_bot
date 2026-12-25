@@ -16,6 +16,7 @@ BASE_DIR = Path(__file__).resolve().parent
 SESSION_COOKIE = "natrium_admin"
 LOGIN_CSRF_COOKIE = "natrium_login_csrf"
 PAGE_SIZE = 50
+PREVIEW_PAGE = "preview.html"  # сборка Mini App для телефона в админке
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -98,3 +99,8 @@ class PageNotFound(Exception):
     def __init__(self, message: str = "Такой страницы нет.") -> None:
         super().__init__(message)
         self.message = message
+
+
+def preview_available(request: Request) -> bool:
+    file = request.app.state.miniapp_dist / PREVIEW_PAGE
+    return file.is_file() and not file.is_symlink()

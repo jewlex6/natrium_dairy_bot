@@ -8,7 +8,7 @@ from sqlalchemy import select
 from natrium.models import AccessPeriod, BotText, Checklist, ProgramWeek
 from natrium.services.access import format_access_end, grant_access
 from natrium.services.schedule import EVENING
-from natrium.services.survey import QUESTIONS, ensure_survey
+from natrium.services.survey import ensure_survey, load_form
 from tests.factories import HABITS, authorization, create_user, habit_client, make_world, msk, open_page
 from tests.test_checklist import _three_lines
 from tests.test_hybrid_bot import app_pages
@@ -145,7 +145,7 @@ async def test_closed_day_28_without_day_29_shows_completed_stage(world, session
         session.add(ProgramWeek(
             user_id=user_id, program_week=4, stage=1,
             first_report_date=checklist.report_date - timedelta(days=6), last_report_date=checklist.report_date,
-            days=7, completed_days=7, challenge_position=4, closed_at=clock.now(),
+            days=7, completed_days=7, closed_at=clock.now(),
         ))
     await world.command("/checklist")
     body = world.sends()[-1].text
@@ -160,9 +160,10 @@ async def test_existing_survey_can_finish_at_expiry_without_contact(session_fact
     user_id = await create_user(world, tz=tz, access_days=1)
     async with session_factory.begin() as session:
         survey_id = await ensure_survey(session, user_id, stage=1)
+        questions = (await load_form(session)).questions
     clock.advance(days=1)
-    for question, options in QUESTIONS:
-        await world.press(f"sv:{survey_id}:{question}:{options[0]}")
+    for question in questions:
+        await world.press(f"sv:{survey_id}:{question.key}:{question.options[0].key}")
     body = world.rec.timeline[-1].text
     assert format_access_end(clock.now(), tz) in body
     assert "Доступ закончился" in body and "Прогресс сохранён" in body

@@ -180,19 +180,40 @@ async def _configure_from_snapshot(session: AsyncSession, a: Assignment) -> None
     a.setup_step = _initial_step(a)
 
 
-async def _new_setup(session: AsyncSession, user_id: int, level: Level) -> Assignment:
-    """Новое назначение setup со снимком уровня (без проверок направления)."""
-    snap = level_snapshot(level)
-    a = Assignment(
-        user_id=user_id, direction_code=level.direction_code, level_id=level.id, level_snapshot=snap,
-        status="setup", already_doing=False, plan_b=False, starts_program_week=1,
-    )
+def is_untouched_setup(a: Assignment) -> bool:
+    """Ученик ещё ничего не выбирал в карточке: начальный шаг, значения — те, что подставила настройка."""
+    if a.status != "setup":
+        return False
+    if a.setup_step == "variant":
+        return True
+    snap = a.level_snapshot
+    if "variant_key" in snap or a.already_doing or a.planned_weekdays or a.setup_step != _initial_step(a):
+        return False
+    target = None if snap["target_choices"] else snap["target_per_week"]
+    low = snap["min_start_per_week"]
+    personal = None if low is not None and low < snap["target_per_week"] else target
+    return a.target_per_week == target and a.personal_per_week == personal
+
+
+async def configure_snapshot(session: AsyncSession, a: Assignment, snap: dict[str, Any]) -> None:
+    """Начальное состояние карточки по снимку: выбор варианта или настройка с первого шага."""
+    a.level_snapshot = snap
     if VARIANT_OPTIONS in snap:
         a.setup_step = "variant"
+        a.target_per_week = a.personal_per_week = None
         a.params = {}
         a.planned_weekdays = []
     else:
         await _configure_from_snapshot(session, a)
+
+
+async def _new_setup(session: AsyncSession, user_id: int, level: Level) -> Assignment:
+    """Новое назначение setup со снимком уровня (без проверок направления)."""
+    a = Assignment(
+        user_id=user_id, direction_code=level.direction_code, level_id=level.id,
+        status="setup", already_doing=False, plan_b=False, starts_program_week=1,
+    )
+    await configure_snapshot(session, a, level_snapshot(level))
     session.add(a)
     await session.flush()
     return a

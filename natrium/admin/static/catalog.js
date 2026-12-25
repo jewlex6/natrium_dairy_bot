@@ -1,52 +1,8 @@
-document.querySelectorAll('[data-catalog-list]').forEach((catalog) => {
-  const search = catalog.querySelector('[data-catalog-search]');
-  if (!search) return;
-
-  const input = search.querySelector('input');
-  const count = search.querySelector('[data-catalog-count]');
-  const empty = catalog.querySelector('[data-catalog-empty]');
-  const rows = Array.from(catalog.querySelectorAll('[data-catalog-entry], tbody tr'));
-  const table = catalog.querySelector('[data-catalog-results], .scroll');
-  const normalize = (text) => text.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
-  const searchText = (row) => normalize(row.dataset.searchText ?? (row.matches('[data-catalog-entry]')
-    ? `${row.dataset.levelPosition} ${row.dataset.levelTitle}` : row.textContent));
-  const entries = rows.map((row) => ({ row, text: searchText(row) }));
-
-  function filter() {
-    const words = normalize(input.value).split(/\s+/);
-    let visible = 0;
-    entries.forEach(({ row, text }) => {
-      row.hidden = !words.every((word) => text.includes(word));
-      if (!row.hidden) visible += 1;
-    });
-    count.textContent = `Показано ${visible} из ${rows.length}`;
-    if (count.hasAttribute('data-count-on-query')) count.hidden = !normalize(input.value);
-    empty.hidden = visible !== 0;
-    if (table) table.hidden = visible === 0;
-  }
-
-  search.hidden = false;
-  input.addEventListener('input', filter);
-  catalog.addEventListener('catalog-order-changed', () => {
-    entries.forEach((entry) => {
-      entry.text = searchText(entry.row);
-    });
-    filter();
-  });
-  window.addEventListener('pageshow', () => {
-    // Let the browser finish restoring the input value during history traversal.
-    window.setTimeout(filter, 0);
-  });
-  filter();
-});
-
 document.querySelectorAll('[data-level-reorder]').forEach((list) => {
   const catalog = list.closest('[data-catalog-list]');
-  const search = catalog.querySelector('[data-catalog-search] input');
   const status = catalog.querySelector('[data-order-status]');
-  const instruction = 'Перетащите за номер или выберите два номера.';
-  const keyboardInstruction = 'Выберите Enter или пробелом, перемещайте стрелками, подтвердите Enter. Esc — отмена.';
-  const blockedMessage = 'Очистите быстрый поиск, чтобы изменить порядок.';
+  const instruction = 'Перетащи за номер или выбери два номера.';
+  const keyboardInstruction = 'Выбери Enter или пробелом, перемещай стрелками, подтверди Enter. Esc — отмена.';
   const rows = () => Array.from(list.children);
   const handle = (row) => row.querySelector('.catalog-level-number');
   const position = (row) => row.dataset.levelPosition;
@@ -72,8 +28,7 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
   let gripGesture = false;
   let statusTimer = 0;
   let statusMode = '';
-  const filtered = () => Boolean(search?.value.trim());
-  const disabled = () => saving || needsRefresh || filtered();
+  const disabled = () => saving || needsRefresh;
 
   function message(text, mode = '') {
     clearTimeout(statusTimer);
@@ -97,12 +52,12 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
     rows().forEach((row) => {
       const grip = handle(row);
       grip.setAttribute('aria-disabled', String(disabled()));
-      grip.title = filtered() ? blockedMessage : saving ? 'Сохраняем порядок…' :
-        needsRefresh ? 'Обновите страницу' : 'Изменить порядок: перетащить или выбрать номер';
+      grip.title = saving ? 'Сохраняем порядок…' :
+        needsRefresh ? 'Обнови страницу' : 'Изменить порядок: перетащить или выбрать номер';
       row.querySelector('form[data-level-delete] button').disabled = saving;
     });
-    description.textContent = filtered() ? '' : ` ${keyboardInstruction}`;
-    hint.replaceChildren(filtered() ? blockedMessage : instruction, description);
+    description.textContent = ` ${keyboardInstruction}`;
+    hint.replaceChildren(instruction, description);
   }
 
   function updateLabels(row) {
@@ -148,7 +103,7 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
     source = row;
     source.classList.add('is-order-source');
     handle(source).setAttribute('aria-pressed', 'true');
-    const next = keyboard ? 'Выберите стрелками, подтвердите Enter. Esc — отмена.' : 'Нажмите нужный номер.';
+    const next = keyboard ? 'Выбери стрелками, подтверди Enter. Esc — отмена.' : 'Нажми нужный номер.';
     message(`Выбран уровень ${position(source)}. ${next}`, 'selection');
   }
 
@@ -156,14 +111,14 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
     target?.classList.remove('is-order-before', 'is-order-after');
     target = row;
     if (target === source) {
-      message(`Перемещение уровня ${position(source)}. Выберите другое место.`, pointer?.dragging ? '' : 'selection');
+      message(`Перемещение уровня ${position(source)}. Выбери другое место.`, pointer?.dragging ? '' : 'selection');
       return;
     }
     const order = rows();
     const after = order.indexOf(target) > order.indexOf(source);
     target.classList.add(after ? 'is-order-after' : 'is-order-before');
     const destination = `Уровень ${position(source)} → ${position(target)}.`;
-    message(pointer?.dragging ? destination : `${destination} Подтвердите Enter. Esc — отмена.`, pointer?.dragging ? '' : 'selection');
+    message(pointer?.dragging ? destination : `${destination} Подтверди Enter. Esc — отмена.`, pointer?.dragging ? '' : 'selection');
   }
 
   async function save(from, to) {
@@ -211,7 +166,6 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
         updateLabels(row);
         list.append(row);
       });
-      catalog.dispatchEvent(new Event('catalog-order-changed'));
       if (list.contains(focused) && !focused.closest('[hidden]')) focused.focus({ preventScroll: true });
       message(`Уровень ${position(from)} на новом месте. Порядок сохранён.`, 'success');
     } catch (error) {
@@ -371,7 +325,7 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
     });
   });
 
-  // A cancelled capture can retarget the eventual click to the summary.
+  // A cancelled capture can retarget the eventual click to the row link.
   document.addEventListener('pointerdown', () => { gripGesture = false; }, true);
   list.addEventListener('click', (event) => {
     if (gripGesture && event.detail !== 0 && !event.target.closest('.catalog-level-number')) {
@@ -394,18 +348,12 @@ document.querySelectorAll('[data-level-reorder]').forEach((list) => {
       cancel();
     }
   });
-  function searchChanged() {
-    if (filtered() && (source || pointer)) cancel(blockedMessage);
-    if (!filtered() && status.textContent === blockedMessage) message('');
-    updateAvailability();
-  }
-  search?.addEventListener('input', searchChanged);
   window.addEventListener('blur', () => {
     if (pointer) cancel();
   });
   window.addEventListener('pageshow', () => {
     if (source || pointer) cancel();
-    setTimeout(searchChanged, 0);
+    setTimeout(updateAvailability, 0);
   });
   updateAvailability();
 });
@@ -442,26 +390,6 @@ document.querySelectorAll('[data-catalog-editor]').forEach((form) => {
   }
 
   statusPanel.hidden = false;
-  const difficulty = form.elements.namedItem('difficulty');
-  const difficultyPreview = form.closest('.catalog-level-editor')?.querySelector('[data-difficulty-preview] .catalog-difficulty');
-  if (difficulty && difficultyPreview) {
-    const scale = difficultyPreview.querySelector('i');
-    const title = difficultyPreview.querySelector('[data-difficulty-title]');
-    function showDifficulty() {
-      const option = difficulty.selectedOptions[0];
-      if (!option) return;
-      const value = Number(option.value);
-      difficultyPreview.className = `catalog-difficulty catalog-difficulty-${value}`;
-      scale.setAttribute('aria-label', `Сложность ${value} из 5`);
-      scale.querySelectorAll('b').forEach((bar, index) => {
-        bar.classList.toggle('is-filled', index < value);
-      });
-      title.textContent = option.dataset.difficultyTitle;
-    }
-    difficulty.addEventListener('change', showDifficulty);
-    window.addEventListener('pageshow', showDifficulty);
-    showDifficulty();
-  }
   form.addEventListener('input', update);
   form.addEventListener('change', update);
   form.addEventListener('submit', (event) => {
@@ -496,58 +424,5 @@ document.querySelectorAll('[data-catalog-editor]').forEach((form) => {
     alternative.addEventListener('change', showAlternative);
     window.addEventListener('pageshow', showAlternative);
     showAlternative();
-  }
-
-  const contentLevel = form.querySelector('[data-content-level]');
-  if (contentLevel) {
-    const topic = form.elements.namedItem('topic');
-    const role = form.elements.namedItem('role');
-    const groups = Array.from(role.querySelectorAll('[data-content-roles]'));
-    let libraryTopic = contentLevel.value ? '' : topic.value;
-    const showPlacement = () => {
-      const levelTopic = contentLevel.selectedOptions[0]?.dataset.topic;
-      if (!topic.disabled) libraryTopic = topic.value;
-      topic.value = levelTopic || libraryTopic || topic.value;
-      topic.disabled = Boolean(levelTopic);
-      groups.forEach((group) => {
-        group.disabled = (group.dataset.contentRoles === 'level') !== Boolean(levelTopic);
-      });
-      if (role.selectedOptions[0]?.parentElement.disabled !== false) {
-        role.value = groups.find((group) => !group.disabled).querySelector('option').value;
-      }
-    };
-    contentLevel.addEventListener('change', () => { showPlacement(); update(); });
-    window.addEventListener('pageshow', showPlacement);
-    showPlacement();
-  }
-
-  const load = form.querySelector('[data-catalog-load]');
-  if (!load) return;
-  const target = form.elements.namedItem('target_per_week');
-  const label = load.querySelector('[data-catalog-load-label]');
-  const plates = load.querySelectorAll('[data-plate]');
-
-  function showLoad() {
-    const value = target.value.trim();
-    const valid = /^[1-7]$/.test(value);
-    const weight = valid ? Number(value) : 0;
-    plates.forEach((plate) => plate.classList.toggle('is-loaded', Number(plate.dataset.plate) <= weight));
-    label.textContent = valid ? `Цель в неделю · ${weight} из 7` : 'Укажите цель от 1 до 7';
-  }
-
-  target.addEventListener('input', showLoad);
-  window.addEventListener('pageshow', showLoad);
-  load.hidden = false;
-  showLoad();
-
-  if (form.closest('.catalog-level-editor')) {
-    const firstError = form.querySelector('.field-error');
-    const field = firstError?.closest('.field');
-    const control = field?.querySelector('input, select, textarea');
-    if (control) {
-      control.setAttribute('aria-invalid', 'true');
-      control.focus({ preventScroll: true });
-      field.scrollIntoView({ block: 'center' });
-    }
   }
 });

@@ -2,7 +2,7 @@ import copy
 
 from sqlalchemy import func, select
 
-from natrium.models import Assignment, BotText, ContentItem, Level, MiniChallenge, TelegramUser
+from natrium.models import Assignment, BotText, ContentItem, Level, LevelChallenge, TelegramUser
 from natrium.seed import catalog_data
 from natrium.services.catalog import catalog_counts, ordered_levels, seed_catalog
 from natrium.services.content_links import validate_url
@@ -113,9 +113,14 @@ async def test_reseed_keeps_count_and_admin_edits(session, monkeypatch):
     assert await session.scalar(select(func.count()).select_from(Level)) == 26
 
 
-async def test_levels_have_track_and_mini_challenges_seeded(session):
-    from natrium.models import MiniChallenge
+async def places(session) -> dict[tuple[str, int], LevelChallenge]:
+    rows = await session.execute(
+        select(Level.key, LevelChallenge).join(LevelChallenge, LevelChallenge.level_id == Level.id)
+        .execution_options(populate_existing=True))
+    return {(key, row.week): row for key, row in rows}
 
+
+async def test_levels_have_track_and_mini_challenges_seeded(session):
     await seed_catalog(session)
     await session.commit()
     levels = {lv.key: lv for lv in await ordered_levels(session)}
@@ -123,8 +128,39 @@ async def test_levels_have_track_and_mini_challenges_seeded(session):
     assert levels["activity.walk_20"].rules["track"] == levels["activity.walk_75"].rules["track"] == "walk"
     assert levels["sleep.duration_7h"].rules["track"] == levels["sleep.duration_8h"].rules["track"]
     assert levels["nutrition.vegetables"].rules["track"] != levels["nutrition.protein"].rules["track"]
-    challenges = (await session.scalars(select(MiniChallenge).order_by(MiniChallenge.position))).all()
-    assert [c.position for c in challenges] == list(range(1, 27))
+    rows = await places(session)
+    assert len(rows) == 2 * len(catalog_data.LEVELS)
+    assert sum(row.text is not None for row in rows.values()) == 26
+    assert {row.points for row in rows.values()} == {50}
+    assert rows["nutrition.plate", 2].text == "Съесть 15+ разных продуктов за один день"
+    assert rows["nutrition.water", 2].text is None and rows["sleep.wake_window_1h", 1].text is None
+
+
+async def test_reseed_keeps_edited_removed_and_filled_challenges(session, monkeypatch):
+    await seed_catalog(session)
+    await session.commit()
+    rows = await places(session)
+    rows["nutrition.vegetables", 1].text = "Правка админа"
+    rows["nutrition.vegetables", 2].text = None  # админ убрал заводской текст
+    rows["nutrition.water", 2].text = "Заполненный пропуск"
+    rows["nutrition.protein", 1].points = 90
+    await session.commit()
+
+    levels = copy.deepcopy(catalog_data.LEVELS)
+    for level in levels:
+        level["challenges"] = tuple(f"Сид: {level['key']} {week}" for week in (1, 2))
+    monkeypatch.setattr("natrium.services.catalog.LEVELS", levels)
+    for _ in range(2):
+        report = await seed_catalog(session)
+        await session.commit()
+    assert not report.created and not report.updated_fields
+
+    rows = await places(session)
+    assert rows["nutrition.vegetables", 1].text == "Правка админа"
+    assert rows["nutrition.vegetables", 2].text is None
+    assert rows["nutrition.water", 2].text == "Заполненный пропуск"
+    protein = rows["nutrition.protein", 1]
+    assert (protein.text, protein.points) == ("Сид: nutrition.protein 1", 90)
 
 
 async def test_reseed_keeps_editorial_materials_and_updates_only_seed_fields(session, monkeypatch):
@@ -180,13 +216,8 @@ async def test_reseed_december_catalog_preserves_history_and_edited_order(sessio
                 lv for lv in catalog_data.LEVELS if lv["direction_code"] == direction)))
             record.update(key=key, position=pos, tier="main" if pos <= 6 else "advanced")
             old_levels.append(record)
-    old_challenges = [
-        {"key": f"challenge.{pos:02}", "position": pos, "text": f"Старый челлендж {pos}"}
-        for pos in range(1, 17)
-    ]
     with monkeypatch.context() as legacy:
         legacy.setattr("natrium.services.catalog.LEVELS", old_levels)
-        legacy.setattr("natrium.services.catalog.MINI_CHALLENGES", old_challenges)
         await seed_catalog(session)
         await session.commit()
     veg = await session.scalar(select(Level).where(Level.key == "nutrition.vegetables"))
@@ -196,9 +227,6 @@ async def test_reseed_december_catalog_preserves_history_and_edited_order(sessio
     veg.title = "Овощи редактора"
     shop_material = await session.scalar(select(ContentItem).where(ContentItem.level_id == old_id).limit(1))
     shop_material.title = "Материал редактора"
-    challenge = await session.scalar(select(MiniChallenge).where(MiniChallenge.key == "challenge.03"))
-    challenge.text = "Челлендж редактора"
-    challenge_id = challenge.id
     user = TelegramUser(telegram_id=123456)
     session.add(user)
     await session.flush()
@@ -225,11 +253,6 @@ async def test_reseed_december_catalog_preserves_history_and_edited_order(sessio
         assert [lv.position for lv in rows] == list(range(1, len(slugs) + 1))
         main_count = 7 if direction == "nutrition" else 6
         assert [lv.tier for lv in rows] == ["main"] * main_count + ["advanced"] * (len(slugs) - main_count)
-    await session.refresh(challenge)
-    assert challenge.id == challenge_id and challenge.position == 8 and challenge.text == "Челлендж редактора"
-    actual = (await session.scalars(select(MiniChallenge).order_by(MiniChallenge.position))).all()
-    assert [c.position for c in actual[:26]] == list(range(1, 27))
-    assert all(c.position > 26 for c in actual[26:])
     count = await catalog_counts(session)
     report = await seed_catalog(session)
     await session.commit()

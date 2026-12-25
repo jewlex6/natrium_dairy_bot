@@ -22,7 +22,6 @@ from natrium.services.admin_students import (
 from natrium.services.admins import Permission, permissions_for
 from natrium.services.progression_rules import STAGE_TITLES, stage_bounds
 from natrium.services.rewards_rules import ACHIEVEMENT_BY_KEY
-from natrium.services.survey import OPTIONS, QUESTION_KEYS
 from natrium.services.texts import load_texts
 from natrium.services.trainers import TrainerError, assign_trainer
 
@@ -47,19 +46,6 @@ POINT_REASON = {
 }
 MODE_TITLE = {"morning_yesterday": "утром — за вчера", "evening_today": "вечером — за сегодня"}
 TRAINER_NOTICE = {"set": "Тренер сохранён.", "removed": "Тренер снят."}
-SURVEY_KEYS = [f"survey.q.{k}" for k in QUESTION_KEYS] + [
-    f"survey.opt.{k}.{o}" for k in QUESTION_KEYS for o in OPTIONS[k]
-]
-
-
-def _survey_answers(labels: dict[str, str], answers: dict[str, str]) -> list[tuple[str, str | None]]:
-    """Все вопросы опроса по порядку: (вопрос, подпись ответа или None, если ученик не ответил)."""
-    return [
-        (labels[f"survey.q.{k}"], labels.get(f"survey.opt.{k}.{answers[k]}") or answers[k] if k in answers else None)
-        for k in QUESTION_KEYS
-    ]
-
-
 def _list_query(q: str, access: str, page: int) -> str:
     params = {}
     if q:
@@ -203,11 +189,7 @@ async def student_card(
 
     ach_keys = [f"ach.{a.key}.title" for a in (ACHIEVEMENT_BY_KEY[a.achievement_key] for a in card.achievements
                                                if a.achievement_key in ACHIEVEMENT_BY_KEY)]
-    labels = await load_texts(session, SURVEY_KEYS + ach_keys)
-    surveys = [
-        {"survey": s.survey, "answers": _survey_answers(labels, s.answers), "answered": len(s.answers)}
-        for s in card.surveys
-    ]
+    labels = await load_texts(session, ach_keys)
     own_trainer = await session.get(Trainer, card.user.trainer_id) if card.user.trainer_id else None
     trainer_pending = await session.scalar(
         select(func.count()).select_from(TrainerNotification)
@@ -242,13 +224,12 @@ async def student_card(
             request_key=secrets.token_urlsafe(24), access_timezone=access_timezone, directions=directions,
             weeks=weeks, cl_page=cl_page, q=q, access=normalize_access_filter(access), page=max(page, 1),
             list_query=_list_query(q, access, page), stages=[(n, title, *stage_bounds(n)) for n, title in STAGE_TITLES.items()],
-            cl_pages=cl_pages, surveys=surveys, achievements=achievements, assignment_status=ASSIGNMENT_STATUS,
+            cl_pages=cl_pages, surveys=card.surveys, achievements=achievements, assignment_status=ASSIGNMENT_STATUS,
             answer_label=ANSWER_LABEL, point_reason=POINT_REASON, kind_title=KIND_TITLE,
             mode_title=MODE_TITLE, demo_actions=demo_ctx.get("demo_actions", []),
             demo_state=demo_ctx.get("demo_state"), demo_max_points=demo_ctx.get("demo_max_points"),
             show_demo_panel=show_demo,
             trainer=own_trainer, trainer_pending=trainer_pending, known_trainers=known_trainers,
-            question_total=len(QUESTION_KEYS),
         ),
     )
 
@@ -256,10 +237,7 @@ async def student_card(
 @router.get("/surveys", response_class=HTMLResponse)
 async def surveys_overview(request: Request, session: DB, admin: StudentsReader, stage: int | None = None):
     rows = await survey_overview(session, stage if stage and stage > 0 else None)
-    labels = await load_texts(session, SURVEY_KEYS)
-    items = [{"row": r, "answers": _survey_answers(labels, r.answers), "answered": len(r.answers)} for r in rows]
     return templates.TemplateResponse(
         request, "surveys.html",
-        page_context(admin, items=items, stage=stage if stage and stage > 0 else None, stage_titles=STAGE_TITLES,
-                     question_total=len(QUESTION_KEYS)),
+        page_context(admin, items=rows, stage=stage if stage and stage > 0 else None, stage_titles=STAGE_TITLES),
     )

@@ -5,7 +5,7 @@ from datetime import time, timedelta
 import pytest
 from sqlalchemy import select, update
 
-from natrium.models import Assignment, BotText, ContentItem, Level, MiniChallenge
+from natrium.models import Assignment, BotText, ContentItem, Level
 from natrium.services import assignments as asg
 from natrium.services import library
 from natrium.services.users import get_profile
@@ -13,12 +13,8 @@ from natrium.services.habit_screens import HabitContext, assignment_screen
 from natrium.services.catalog_admin import (
     EditConflict,
     ValidationFailed,
-    list_bot_texts,
-    list_challenges,
-    list_content,
     list_levels,
     update_bot_text,
-    update_challenge,
     update_content,
     update_level,
 )
@@ -77,14 +73,14 @@ async def assignment_of(world, uid: int, direction: str) -> Assignment:
                                                        Assignment.status == "active"))
 
 
-# --- 4. тексты уровня: сразу, правила и частоты — только новым ---------------------------------------------------------
+# --- 4. тексты уровня: сразу; частоты активным — с новой недели ---------------------------------------------------------
 
 async def test_level_text_reaches_open_assignments_next_checklist_and_tasks_but_not_issued_lines(world):
     uid = await setup(world, None)
     await world.tick(slot_of(START, MORNING, time(8, 30)))  # день 1 выдан со старым текстом
     (old_cl,) = await world.checklists(uid)
     old_lines = {line.direction_code: line.text for line in await world.lines(old_cl.id)}
-    # закрытое назначение сна не должно меняться
+    # закрытое назначение сна: тексты догоняют каталог, но в счётчик не входят
     async with world.session_factory() as s:
         await s.execute(update(Assignment).where(Assignment.user_id == uid, Assignment.direction_code == "sleep")
                         .values(status="closed"))
@@ -113,7 +109,7 @@ async def test_level_text_reaches_open_assignments_next_checklist_and_tasks_but_
         body = await miniapp_task(s, uid, "nutrition", world.clock.now())
     assert "Новое описание задания" in body and "Овощи: новая версия" in body
 
-    # закрытое назначение не тронуто
+    # пройденный уровень называется так же, как в каталоге
     async with world.session_factory() as s:
         closed = await s.scalar(select(Assignment).where(Assignment.user_id == uid, Assignment.status == "closed"))
     sleep_level = await get_level(world, "sleep.wake_window_2h")
@@ -121,10 +117,10 @@ async def test_level_text_reaches_open_assignments_next_checklist_and_tasks_but_
     res = await edit_level(world, "sleep.wake_window_2h", title="Сон: новое имя")
     assert res.changed and res.assignments_updated == 0
     async with world.session_factory() as s:
-        assert (await s.get(Assignment, closed.id)).level_snapshot["title"] == sleep_level.title
+        assert (await s.get(Assignment, closed.id)).level_snapshot["title"] == "Сон: новое имя"
 
 
-async def test_frequency_change_applies_only_to_new_assignments(world):
+async def test_frequency_change_reaches_new_assignments_at_once_and_active_ones_next_week(world):
     uid = await setup(world, None)
     await edit_level(world, "nutrition.vegetables", target_per_week="5", plan_b_target_per_week="2",
                      min_start_per_week="2")
@@ -138,6 +134,10 @@ async def test_frequency_change_applies_only_to_new_assignments(world):
         fresh = await asg.create_setup_assignment(s, other, await s.get(Level, level.id))
         await s.commit()
     assert fresh.level_snapshot["target_per_week"] == 5 and fresh.level_snapshot["min_start_per_week"] == 2
+    await world.tick(slot_of(START, MORNING, time(8, 30)))  # первая неделя выдана — активное получает новые условия
+    a = await assignment_of(world, uid, "nutrition")
+    assert a.level_snapshot["target_per_week"] == 5 and a.level_snapshot["min_start_per_week"] == 2
+    assert asg.week_target(a) == 5
 
 
 async def test_prep_and_plan_b_presence_is_not_changed_for_issued_assignments(world):
@@ -313,20 +313,10 @@ async def test_content_edit_is_visible_to_bot_services_immediately(world):
     assert "совсем новый текст" in card.body and "старый текст" not in card.body
 
 
-async def test_list_content_filters_and_levels_readiness(world):
+async def test_levels_count_preparing_materials(world):
     async with world.session_factory() as s:
-        every = await list_content(s, page_size=500)
-        total = len(every.rows)
-        assert every.total == total > 50 and (await list_content(s)).pages == (total + 49) // 50
-        assert (await list_content(s, status="preparing")).total == sum(r.item.status == "preparing" for r in every.rows)
-        assert (await list_content(s, topic="nutrition", role="library")).total == sum(
-            1 for r in every.rows if r.item.topic == "nutrition" and r.item.role == "library")
-        assert (await list_content(s, role="bogus")).total == total  # неизвестный фильтр игнорируется
-        lvl = next(r.item.level_id for r in every.rows if r.item.level_id)
-        assert (await list_content(s, level_id=lvl)).total == sum(r.item.level_id == lvl for r in every.rows)
-        small = await list_content(s, page=999, page_size=40)
-        assert (small.page, small.pages, len(small.rows)) == ((total + 39) // 40, (total + 39) // 40, (total - 1) % 40 + 1)
         level = (await s.scalars(select(Level).where(Level.key == "nutrition.vegetables"))).one()
+        before = {r.level.key: r for r in await list_levels(s)}[level.key].preparing_items
         s.add(ContentItem(key="lv-prep", level_id=level.id, topic="nutrition", role="deep", source_type="card",
                           title="Карточка", status="preparing", position=0))
         s.add(ContentItem(key="lv-ready", level_id=level.id, topic="nutrition", role="why", source_type="card",
@@ -334,14 +324,7 @@ async def test_list_content_filters_and_levels_readiness(world):
         await s.commit()
         rows = {r.level.key: r for r in await list_levels(s)}
         assert len(rows) == 26
-        veg = rows["nutrition.vegetables"]
-        assert veg.preparing_items >= 1 and veg.ready_items >= 1 and not veg.ready
-        preparing = {k for k, r in rows.items() if not r.ready}
-        assert "nutrition.vegetables" in preparing
-        assert {r.level.key for r in await list_levels(s, readiness="preparing")} == preparing
-        assert {r.level.key for r in await list_levels(s, readiness="ready")} == set(rows) - preparing
-        assert {r.level.key for r in await list_levels(s, "nutrition", "preparing")} == {
-            k for k in preparing if k.startswith("nutrition.")}
+        assert rows["nutrition.vegetables"].preparing_items == before + 1
         for direction, main_count, last_position in (
             ("nutrition", 7, 9), ("sleep", 6, 8), ("activity", 6, 9),
         ):
@@ -350,23 +333,10 @@ async def test_list_content_filters_and_levels_readiness(world):
                 (position, "main" if position <= main_count else "advanced")
                 for position in range(1, last_position + 1)
             ]
-        assert len(await list_levels(s, "bogus", "bogus")) == 26
+        assert len(await list_levels(s, "bogus")) == 26
 
 
-# --- 6. челленджи и тексты бота ---------------------------------------------------------------------------------------
-
-async def test_challenge_text_only(world):
-    async with world.session_factory() as s:
-        ch = (await list_challenges(s))[0]
-        position, stamp = ch.position, ch.updated_at
-        with pytest.raises(ValidationFailed):
-            await update_challenge(s, ch.id, {"text": "  "}, stamp)
-        with pytest.raises(ValidationFailed):
-            await update_challenge(s, ch.id, {"text": "я" * 1001}, stamp)
-        res = await update_challenge(s, ch.id, {"text": "Новый челлендж", "position": "99", "key": "x"}, stamp)
-        await s.commit()
-        assert res.changed and res.obj.text == "Новый челлендж" and res.obj.position == position
-
+# --- 6. тексты бота ---------------------------------------------------------------------------------------
 
 async def test_bot_text_validation_and_visibility(world):
     async with world.session_factory() as s:
@@ -401,20 +371,6 @@ async def test_bot_text_validation_and_visibility(world):
         with pytest.raises(ValidationFailed):
             await update_bot_text(s, "custom.note", "Привет, {other}", stamp2)
         assert (await update_bot_text(s, "custom.note", "Здравствуй, {name}", stamp2)).changed
-
-
-async def test_list_bot_texts_search_and_prefix(world):
-    async with world.session_factory() as s:
-        everything = await list_bot_texts(s)
-        assert everything.total > 100 and "access" in everything.prefixes and "survey" in everything.prefixes
-        by_prefix = await list_bot_texts(s, prefix="survey", page_size=200)
-        assert by_prefix.rows and all(r.key.startswith("survey.") for r in by_prefix.rows)
-        found = await list_bot_texts(s, q="Как прошёл этап")
-        assert [r.key for r in found.rows] == ["survey.q.mood"]
-        assert (await list_bot_texts(s, q="ACCESS.ACTIVE")).rows[0].key == "access.active"
-        assert (await list_bot_texts(s, q="100%_нет такого")).total == 0
-        last = await list_bot_texts(s, page=999, page_size=10)
-        assert last.page == last.pages and len(last.rows) >= 1
 
 
 # --- 7. позиции серверные и не редактируются --------------------------------------------------------------------------
@@ -463,17 +419,6 @@ async def test_stale_edit_conflicts_but_resubmit_succeeds(world):
     with pytest.raises(EditConflict):
         await edit_item(world, item, expected=stale_item, title="Выпуск 2")
     assert not (await edit_item(world, item, expected=stale_item, title="Выпуск 1")).changed
-
-    async with world.session_factory() as s:
-        ch = (await list_challenges(s))[0]
-        old = ch.updated_at
-        await update_challenge(s, ch.id, {"text": "Правка 1"}, old)
-        await s.commit()
-    async with world.session_factory() as s:
-        with pytest.raises(EditConflict):
-            await update_challenge(s, ch.id, {"text": "Правка 2"}, old)
-        assert not (await update_challenge(s, ch.id, {"text": "Правка 1"}, old)).changed
-        assert (await s.get(MiniChallenge, ch.id)).text == "Правка 1"
 
     async with world.session_factory() as s:
         old = (await s.get(BotText, "access.none")).updated_at

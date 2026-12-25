@@ -3,6 +3,7 @@ import type { Action, Difficulty } from '../api'
 import { difficultyNames, difficultyOf } from '../format'
 import { Icon } from '../icons'
 import { actionBlocked, useActivate, useEnv } from './context'
+import { t } from '../texts'
 
 /** Кольца и орбитальная точка тёмной шапки. */
 export function Ring() {
@@ -17,7 +18,7 @@ export function Ring() {
 }
 
 export function LevelTag({ level }: { level: number }) {
-  return <span className="lv">Ур.<b>{level}</b></span>
+  return <span className="lv">{t('app.common.level_tag')}<b>{level}</b></span>
 }
 
 export function DifficultyTag({ value }: { value: Difficulty }) {

@@ -1,7 +1,11 @@
+import { t } from './texts.ts'
+
 export type Action = {
   label: string
   selected?: boolean
   primary?: boolean
+  /** «Все дни» в выборе дней задания. */
+  all_days?: boolean
 } & (
   | { action: string; page?: never; target?: never; url?: never }
   | { page: string; target?: string; action?: never; url?: never }
@@ -65,12 +69,25 @@ export type LadderLevel = {
   action?: Action
 }
 
+/** Мини-челлендж одного направления. Без `text` — на этой неделе его нет. */
+export type ChallengeRow = {
+  code: string
+  emoji: string
+  title: string
+  text?: string
+  points?: number
+  completed: boolean
+  mark?: Action
+  /** Раскрыть сразу: ставит только предпросмотр админки. */
+  expanded?: boolean
+}
+
 export type View =
   | { type: 'checklist'; date: string; rows: ChecklistRow[]; open?: Action }
   | { type: 'freeze_purchase'; freezes: number; capacity: 2; price: number; available_points: number; missing_points: number; buy?: Action }
   | { type: 'next_checklist'; when: string; time?: string; relative?: string; send?: Action; note?: string }
   | { type: 'sections'; links: Action[] }
-  | { type: 'challenge'; week?: number; title: string; text: string; points?: number; completed: boolean; open?: Action }
+  | { type: 'challenges'; week: number; rows: ChallengeRow[] }
   | {
     type: 'task'; emoji: string; direction: string; title: string; level: number; difficulty: Difficulty
     text?: string; is_new?: boolean; week_done?: number; week_total?: number; goal?: string
@@ -127,7 +144,7 @@ export type View =
   | {
     type: 'setup'; emoji: string; direction: string; title: string; level: number; difficulty: Difficulty
     state: 'open' | 'done' | 'closed'; summary?: string; open?: Action
-    step?: SetupStep; text?: string; note?: string; target?: number
+    step?: SetupStep; text?: string; note?: string; hint?: string; target?: number
   }
   | {
     type: 'coupons'
@@ -136,6 +153,7 @@ export type View =
   | { type: 'finish'; plan: { emoji: string; text: string }[]; start: Action }
   | { type: 'diary_day'; label: string; date: string; prev?: Action; next?: Action }
   | { type: 'diary_entry'; emoji: string; meal: string; time: string; text?: string; photos: string[]; unset?: true }
+  | { type: 'survey'; title: string; step?: string; text: string; options: Action[] }
   | { type: 'diary_empty'; title: string; text: string }
   | { type: 'diary_locked'; level?: number; current: number; total: number; title: string; text: string; open: Action }
 
@@ -157,6 +175,8 @@ export type Screen = {
   hero?: Hero
   cards: Card[]
   notice?: string
+  /** Подписи интерфейса, изменённые в админке. */
+  texts?: Record<string, string>
 }
 
 export type Route = { page: string; target?: string }
@@ -228,18 +248,18 @@ export function createHabitsApi(initData: string, send: typeof fetch = fetch) {
       })
       const data = await response.json().catch(() => null)
       if (!response.ok) {
-        const fallback = response.status === 401 ? 'Сессия истекла. Откройте Натриум заново из бота.'
-          : response.status === 403 ? 'Доступ к привычкам ограничен. Проверьте доступ в боте.'
-          : 'Не удалось выполнить запрос. Попробуйте обновить экран.'
+        const fallback = response.status === 401 ? t('app.state.fallback_session')
+          : response.status === 403 ? t('app.state.fallback_access')
+          : t('app.state.fallback_request')
         throw new HabitsError(response.status, typeof data?.detail === 'string' && data.detail.trim() ? data.detail : fallback)
       }
       if (typeof data?.page !== 'string' || typeof data.title !== 'string' || !Array.isArray(data.cards)) {
-        throw new HabitsError(0, 'Не удалось прочитать ответ Натриума.')
+        throw new HabitsError(0, t('app.state.bad_answer'))
       }
       return data as Screen
     } catch (error) {
       if (error instanceof HabitsError) throw error
-      throw new HabitsError(0, 'Не удалось связаться с Натриумом. Проверьте подключение.')
+      throw new HabitsError(0, t('app.state.no_connection'))
     } finally {
       limit.done()
     }

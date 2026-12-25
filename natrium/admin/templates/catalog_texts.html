@@ -1,36 +1,137 @@
 {% extends "base.html" %}
-{% import "_catalog_macros.html" as c %}
 {% import "_macros.html" as m %}
-{% block title %}Шаблоны сообщений · Натриум{% endblock %}
+{% from "_phone.html" import panel %}
+{% from "_save_bar.html" import save_bar %}
+{% block title %}{{ section.title }} · Тексты · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/texts.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+
+{% set url = "/catalog/texts?section=" ~ section.id %}
+
 {% block content %}
-<div class="catalog-page" data-catalog-list>
-{{ c.hero("Шаблоны сообщений", count=found.total) }}
-<form method="get" action="/catalog/texts" class="filters">
-  <label>Поиск <input name="q" value="{{ q }}" type="search" placeholder="Ключ, описание или текст"></label>
-  <label>Раздел
-    <select name="prefix"><option value="">все</option>
-      {% for p in found.prefixes %}<option value="{{ p }}"{% if p == prefix %} selected{% endif %}>{{ p }}</option>{% endfor %}</select>
-  </label>
-  <button type="submit">Найти</button>
-</form>
-{% if not found.rows %}
-<p class="empty">Шаблонов по такому запросу нет.</p>
-{% else %}
-<div class="scroll">
-<table class="plain stackable">
-  <thead><tr><th>Ключ</th><th>Описание</th><th>Текст</th></tr></thead>
-  <tbody>
-  {% for t in found.rows %}
-    <tr>
-      <td data-label="Ключ"><a href="/catalog/texts/{{ t.key }}"><code>{{ t.key }}</code></a></td>
-      <td data-label="Описание">{{ t.description }}</td>
-      <td data-label="Текст" class="clip">{{ t.body | truncate(120) }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="catalog-page catalog-editor le tx{% if results is not none %} tx-found{% endif %}" data-texts data-preview-url="/catalog/texts/preview?section={{ section.id }}">
+  <header class="le-head">
+    <h1>Тексты</h1>
+    <p>Что ученик читает в приложении и в чате, по экранам</p>
+    <form method="get" action="/catalog/texts" class="tx-search" role="search">
+      <input type="hidden" name="section" value="{{ section.id }}">
+      <label class="le-sr" for="tx-q">Поиск по всем разделам</label>
+      <input id="tx-q" type="search" name="q" value="{{ q }}" placeholder="Найти по названию, тексту или ключу">
+      <button type="submit" class="secondary">Найти</button>
+    </form>
+    {{ m.notices(notice, error) }}
+    {% if not can_write %}<p class="hint">Только просмотр: у этой учётной записи нет права менять каталог.</p>{% endif %}
+  </header>
+
+  <aside class="le-rail" aria-label="Разделы текстов">
+    <details data-rail open>
+      <summary>Раздел: {{ section.title }}</summary>
+      {% for title, items in groups %}
+      <nav aria-label="{{ title }}">
+        <p class="le-group">{{ title }}</p>
+        <ul class="tx-sections">
+          {% for item in items %}
+          <li><a href="/catalog/texts?section={{ item.section.id }}"{% if item.section.id == section.id and results is none %} aria-current="page"{% endif %}>
+            <span>{{ item.section.title }}</span>
+            {% if item.modified %}<b title="Изменено: {{ item.modified }}">{{ item.modified }}<span class="le-sr"> изменено</span></b>{% endif %}
+          </a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      {% endfor %}
+    </details>
+  </aside>
+
+  <div class="le-center">
+  {% if results is not none %}
+    <section class="le-section" aria-labelledby="tx-results">
+      <h2 id="tx-results">Найдено <small>{{ results | length }}</small></h2>
+      {% if not results %}<p class="le-empty">Ничего не нашлось. Попробуй часть фразы или название экрана.</p>{% endif %}
+      <ul class="tx-results">
+        {% for r in results %}
+        <li><a href="/catalog/texts?section={{ r.section.id }}#t-{{ r.key }}">
+          <small>{{ r.section.title }} →</small> <strong>{{ r.title }}</strong>
+          <span>{{ r.body | truncate(110) }}</span>
+          <code>{{ r.key }}</code>
+        </a></li>
+        {% endfor %}
+      </ul>
+      <p><a href="{{ url }}">← Вернуться в раздел «{{ section.title }}»</a></p>
+    </section>
+  {% else %}
+    <div class="tx-intro">
+      <h2>{{ section.title }} <small class="le-where">{{ fields | length }}</small></h2>
+      <p>{{ section.hint }}</p>
+      {% if section.id in ("survey", "survey_chat") %}<p><a href="/surveys/questions">Вопросы и варианты ответа</a> меняются в конструкторе опроса.</p>{% endif %}
+    </div>
+    <form method="post" action="{{ url }}" class="tx-form" data-texts-form{% if can_write %} data-catalog-editor{% endif %}{% if unsaved %} data-catalog-unsaved{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="le-section tx-fields">
+        {% for f in fields %}
+        <div class="tx-field" id="t-{{ f.key }}" data-field="{{ f.key }}" data-kind="{{ f.kind }}"{% if f.html %} data-html{% endif %}{% if f.default is not none %} data-default="{{ f.default }}"{% endif %}>
+          <div class="tx-head">
+            <label for="f-{{ f.key }}" title="Ключ: {{ f.key }}" data-title>{{ f.title }}</label>
+            {% if f.both %}<span class="tx-tag">Чат и Mini App</span>{% endif %}
+            <span class="tx-tag is-changed" data-modified{% if not f.modified %} hidden{% endif %}>изменено</span>
+            {% if f.note %}<span class="tx-tag is-note">{{ f.note }}</span>{% endif %}
+            {% if can_write and f.default is not none %}<button type="button" class="link tx-reset" data-default-button data-js-only hidden>Вернуть заводской</button>{% endif %}
+          </div>
+          {% set invalid %}{% if f.error %} aria-invalid="true" aria-describedby="e-{{ f.key }}"{% endif %}{% endset %}
+          {% if f.kind == "plural" %}
+          <div class="tx-plural">
+            {% for form_value in f.forms %}
+            <label><span>{{ plural_labels[loop.index0] }}</span>
+              <input type="text" id="{% if loop.first %}f-{{ f.key }}{% else %}f-{{ f.key }}-{{ loop.index0 }}{% endif %}" name="body:{{ f.key }}:{{ loop.index0 }}" value="{{ form_value }}" data-input{% if not can_write %} readonly{% endif %}{{ invalid }}></label>
+            {% endfor %}
+          </div>
+          {% else %}
+          {# Однострочная подпись тоже textarea: длинный текст переносится, а не обрезается. #}
+          <textarea id="f-{{ f.key }}" name="body:{{ f.key }}" rows="{{ 1 if f.kind == "line" else [2, f.value.count('\n') + 1] | max }}" data-input{% if not can_write %} readonly{% endif %}{{ invalid }}>
+{{ f.value }}</textarea>
+          {% endif %}
+          {% if f.error %}<p class="field-error" id="e-{{ f.key }}">{{ f.error }}</p>{% endif %}
+          {% if f.theirs is not none %}<p class="tx-theirs"><strong>Сейчас сохранено (изменено в другом окне):</strong> <span>{{ f.theirs }}</span></p>{% endif %}
+          {% if f.placeholders %}
+          <ul class="tx-ph" aria-label="Подстановки">
+            {% for name, meaning, example in f.placeholders %}
+            <li><button type="button" data-insert="{{ '{' ~ name ~ '}' }}"{% if not can_write %} disabled{% endif %}><code>{{ '{' ~ name ~ '}' }}</code></button>
+              {% if meaning %}— {{ meaning }}, например «{{ example }}»{% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+          <input type="hidden" name="orig:{{ f.key }}" value="{{ f.orig }}" data-orig>
+          <input type="hidden" name="stamp:{{ f.key }}" value="{{ f.stamp }}">
+        </div>
+        {% endfor %}
+      </div>
+      {% if fields | selectattr("html") | list %}<p class="hint tx-html-hint">В сообщениях чата работает оформление Telegram: &lt;b&gt;жирный&lt;/b&gt;, &lt;i&gt;курсив&lt;/i&gt;, &lt;u&gt;, &lt;s&gt;, &lt;code&gt;, &lt;a href="…"&gt;ссылка&lt;/a&gt;.</p>{% endif %}
+      {% if can_write %}{{ save_bar(url, "Сохранить") }}{% endif %}
+    </form>
+    {% if not can_write %}<button type="button" class="secondary le-look" data-preview-open data-js-only hidden>Посмотреть</button>{% endif %}
+  {% endif %}
+  </div>
+
+  {% if results is none %}
+    {% if section.group == "app" %}
+      {% set tabs = [] %}{% if section.views | length > 1 %}{% for v in section.views %}{% set _ = tabs.append((v.id, v.title)) %}{% endfor %}{% endif %}
+      {{ panel(preview_available, tabs, empty="Загружаем экран ученика…") }}
+    {% else %}
+    <aside class="le-preview" data-preview aria-label="Как выглядит сообщение">
+      <div class="le-preview-top tx-chat-top">
+        <strong>{{ "Так увидит тренер" if section.group == "trainer" else "Так увидит ученик в чате" }}</strong>
+        <button type="button" class="secondary le-close" data-preview-close>Закрыть</button>
+      </div>
+      <p class="le-preview-note" data-preview-note role="status" hidden></p>
+      <div class="tx-chat">
+        <p class="tx-chat-name" data-chat-name></p>
+        <div class="tx-bubble" data-chat></div>
+        <p class="hint">Подстановки заменены примерами.</p>
+      </div>
+    </aside>
+    {% endif %}
+  {% endif %}
 </div>
-{{ m.pager("/catalog/texts", query, found.page, found.pages) }}
-{% endif %}
-</div>
+<script type="application/json" id="texts-data">{{ data | tojson }}</script>
+<script src="/static/phone.js" defer></script>
+<script src="/static/texts.js" defer></script>
 {% endblock %}

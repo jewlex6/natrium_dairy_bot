@@ -3,6 +3,7 @@ import type { View } from '../api'
 import { Icon } from '../icons'
 import { ActionButton, Check, DifficultyTag } from './parts'
 import { useActivate, useEnv, actionBlocked } from './context'
+import { t } from '../texts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
@@ -46,7 +47,7 @@ export function RopeView({ view }: { view: Of<'rope'> }) {
         })}
       </svg>
       <b>{view.emoji} {view.title}</b>
-      <small>{view.maintenance ? 'закреплено' : `уровень ${level} из ${total}`}</small>
+      <small>{view.maintenance ? t('app.path.rope_done') : t('app.path.rope_level', { level, total })}</small>
     </button>
   )
 }
@@ -59,11 +60,11 @@ export function RopeCurrent({ ropes }: { ropes: Of<'rope'>[] }) {
   if (!active.length) return null
   return (
     <>
-      <div className="sec" role="heading" aria-level={2}>Сейчас на канате</div>
+      <div className="sec" role="heading" aria-level={2}>{t('app.path.rope_now')}</div>
       {active.map((rope, i) => (
         <button type="button" className="lvl" key={i} disabled={actionBlocked(rope.open, env.disabled)} onClick={() => activate(rope.open)}>
           <span className="em" aria-hidden="true">{rope.emoji}</span>
-          <div><small>{rope.title} · уровень {Math.min(rope.done + 1, rope.total)}</small><b>{rope.current}</b></div>
+          <div><small>{t('app.path.rope_row', { title: rope.title, level: Math.min(rope.done + 1, rope.total) })}</small><b>{rope.current}</b></div>
           <Icon name="chevron" className="chev-right" />
         </button>
       ))}
@@ -78,7 +79,7 @@ export function LadderView({ view }: { view: Of<'ladder'> }) {
         const cls = { done: 'ok', current: 'now', pending: 'now', scheduled: 'now', locked: 'lock' }[level.state] ?? 'lock'
         return (
           <div className={`lr ${cls}`} key={i}>
-            <span className="nb"><small>УР.</small><b>{level.level}</b></span>
+            <span className="nb"><small>{t('app.path.level_short')}</small><b>{level.level}</b></span>
             <div className="lc">
               <h3>{level.title}</h3>
               <div className="row3">
@@ -86,11 +87,11 @@ export function LadderView({ view }: { view: Of<'ladder'> }) {
                 {level.action
                   ? <ActionButton action={level.action} className="b bp compact" />
                   : <span className="st">
-                    {level.state === 'done' && <><Check />Пройден</>}
-                    {level.state === 'current' && `● В работе${level.note ? ` · ${level.note}` : ''}`}
-                    {level.state === 'pending' && (level.note ?? 'Ждёт настройки')}
-                    {level.state === 'scheduled' && `📅 ${level.note ?? 'Запланирован'}`}
-                    {level.state === 'locked' && `🔒 ${level.note ?? 'Откроется позже'}`}
+                    {level.state === 'done' && <><Check />{t('app.path.state_done')}</>}
+                    {level.state === 'current' && `● ${level.note ?? t('app.path.state_current')}`}
+                    {level.state === 'pending' && (level.note ?? t('app.path.state_pending'))}
+                    {level.state === 'scheduled' && `📅 ${level.note ?? t('app.path.state_scheduled')}`}
+                    {level.state === 'locked' && `🔒 ${level.note ?? t('app.path.state_later')}`}
                   </span>}
               </div>
             </div>
@@ -107,7 +108,7 @@ export function TransitionView({ view }: { view: Of<'transition'> }) {
   const last = head ? [head, tail] : view.steps.length ? [view.steps[view.steps.length - 1], ''] : undefined
   return (
     <section className="rule">
-      <h2>Как перейти на следующий уровень</h2>
+      <h2>{t('app.path.how_up')}</h2>
       <div className="flow">
         {view.steps.slice(0, -1).map((step, i) => (
           <Fragment key={i}>

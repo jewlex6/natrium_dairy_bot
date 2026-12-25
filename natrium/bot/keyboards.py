@@ -16,6 +16,7 @@ BTN_LIBRARY = "📚 Библиотека"
 BTN_SETTINGS = "⚙️ Настройки"
 BTN_HOW = "❓ Как работает бот"
 BTN_DIARY = "🍽 Дневник питания"
+BTN_CHALLENGES = "🎯 Мини-челленджи"
 
 # Callback-и экранов меню (этап 04, фаза B)
 CB_TASKS_HOME = "mt:home"  # «Мои задания»: главный экран и «← Назад» из карточек
@@ -44,8 +45,8 @@ def main_menu() -> ReplyKeyboardMarkup:
 def habit_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=BTN_CHECKLIST), KeyboardButton(text=BTN_DIARY)],
-            [KeyboardButton(text=BTN_APP)],
+            [KeyboardButton(text=BTN_CHECKLIST), KeyboardButton(text=BTN_CHALLENGES)],
+            [KeyboardButton(text=BTN_DIARY), KeyboardButton(text=BTN_APP)],
         ],
         resize_keyboard=True,
     )

@@ -28,7 +28,7 @@ class AlternativeTitleInput(HTMLParser):
                 self.values.append(attributes.get("value"))
 
 
-async def test_editor_enables_and_disables_alternative_without_touching_old_assignment(world, client):
+async def test_editor_enables_and_disables_alternative_and_old_assignment_follows_main_text(world, client):
     key = "nutrition.drinks"
     async with world.session_factory.begin() as s:
         seeded = await s.scalar(select(Level).where(Level.key == key))
@@ -53,8 +53,11 @@ async def test_editor_enables_and_disables_alternative_without_touching_old_assi
     data.update(title="Новая версия основного текста", alt_checklist_template="Обеденная практика")
     saved = await client.post(path, data=data)
     assert saved.status_code == 303
-    assert "n=0" in saved.headers["location"]
-    assert (await assignment_of(world, uid, "nutrition")).level_snapshot == old.level_snapshot
+    # выданное задание — основная ветка: название догоняет каталог, условия и вариантов выбора в нём нет
+    assert "n=1" in saved.headers["location"]
+    assert (await assignment_of(world, uid, "nutrition")).level_snapshot == {
+        **old.level_snapshot, "title": "Новая версия основного текста",
+    }
     level = await get_level(world, key)
     assert level.rules["alternatives"] and level.rules[ALTERNATIVE_RULE]["title"] == data["alt_title"]
     assert data["alt_title"] in (await client.get("/catalog/levels?direction=nutrition")).text

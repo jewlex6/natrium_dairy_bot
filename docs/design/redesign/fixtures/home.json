@@ -70,6 +70,42 @@
       }
     },
     {
+      "title": "Мини-челленджи недели 3",
+      "text": "🥦 Добавить в один приём пищи новый овощ.\n😴 Убрать телефон за 30 минут до сна. · выполнено\n🚶 На этой неделе нет челленджа",
+      "view": {
+        "type": "challenges",
+        "week": 3,
+        "rows": [
+          {
+            "code": "nutrition",
+            "emoji": "🥦",
+            "title": "Питание",
+            "text": "Добавить в один приём пищи новый овощ.",
+            "points": 50,
+            "completed": false,
+            "mark": {
+              "label": "Отметить",
+              "action": "challenge-nutrition"
+            }
+          },
+          {
+            "code": "sleep",
+            "emoji": "😴",
+            "title": "Сон",
+            "text": "Убрать телефон за 30 минут до сна.",
+            "points": 80,
+            "completed": true
+          },
+          {
+            "code": "activity",
+            "emoji": "🚶",
+            "title": "Активность",
+            "completed": false
+          }
+        ]
+      }
+    },
+    {
       "title": "Следующий чек-лист",
       "text": "16 декабря 2026, 8:30\nЗа вт, 15 декабря. Чек-лист придёт в Telegram.",
       "view": {

@@ -17,7 +17,6 @@ from natrium.bot import keyboards as kb
 from natrium.config import Settings
 from natrium.models import (
     Assignment,
-    ChallengeCompletion,
     ChecklistLine,
     Direction,
     HabitCheck,
@@ -28,8 +27,8 @@ from natrium.services import assignments as asg
 from natrium.services.checklists import open_checklists, week_done_counts
 from natrium.services.content import render_card
 from natrium.services.path import TRANSITION_EXPLANATION, current_week_progress, direction_paths, level_bar
-from natrium.services.progression import current_challenge, pending_setup_assignments
-from natrium.services.progression_messages import CB_CARD, CB_CHALLENGE
+from natrium.services.progression import pending_setup_assignments
+from natrium.services.progression_messages import CB_CARD
 from natrium.services.progression_rules import stage_of, stage_title
 from natrium.services.rewards import CheckpointProgress, checkpoint_progress, list_achievements, rewards_overview
 from natrium.services.rewards_rules import ACHIEVEMENT_BY_KEY, REASONS, days_word, weeks_word
@@ -95,10 +94,10 @@ def times_phrase(n: int) -> str:
 
 TASK_KEYS = [
     "menu.btn.back", "menu.btn.refresh", "menu.btn.why", "menu.btn.tips", "menu.btn.preps", "menu.btn.weekly",
-    "menu.btn.challenge", "menu.btn.challenge_done", "menu.btn.setup", "tasks.empty", "tasks.what", "tasks.line",
+    "menu.btn.setup", "tasks.empty", "tasks.what", "tasks.line",
     "tasks.freq_same", "tasks.freq_own", "tasks.week", "tasks.cp_weeks", "tasks.cp_accelerated",
     "tasks.cp_now", "tasks.cp_raise", "tasks.cp_plan_b", "tasks.cp_passed", "tasks.next", "tasks.next_advanced",
-    "tasks.next_unlock", "tasks.next_maintenance", "tasks.maintenance", "tasks.pending", "tasks.challenge",
+    "tasks.next_unlock", "tasks.next_maintenance", "tasks.maintenance", "tasks.pending",
     "tasks.goals", "tasks.nearest", "tasks.habits", "tasks.habit_yes", "tasks.habit_sometimes", "tasks.habit_no",
     "tasks.habit_none", "tasks.week_word",
 ]
@@ -226,13 +225,6 @@ async def build_tasks(
     if not actives and not pending and not any(p.maintenance for p in paths.values()):
         blocks.append(t["tasks.empty"])
 
-    challenge = await current_challenge(session, user_id)
-    if challenge is not None:
-        completed = await session.scalar(select(exists().where(
-            ChallengeCompletion.user_id == user_id, ChallengeCompletion.program_week == challenge.week)))
-        blocks.append(render(t["tasks.challenge"], text=challenge.text))
-        rows.append([button(t["menu.btn.challenge_done" if completed else "menu.btn.challenge"],
-                            f"{CB_CHALLENGE}{challenge.week}")])
     if goals:
         summary = render(t["tasks.goals"], goals=" · ".join(goals))
         if nearest is not None:

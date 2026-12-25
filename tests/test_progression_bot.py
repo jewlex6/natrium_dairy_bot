@@ -340,11 +340,14 @@ async def test_mini_challenge_button_marks_once_and_repeat_says_already(world):
     await world.tick(msk(2026, 12, 8, 8, 0))
     msg, data = last_with(world, "mc:")
     assert data == "mc:1"
+    # кнопка итогов недели открывает список новым сообщением
     await world.press(data, message_id=msg.id, markup=msg.reply_markup)
+    listing = world.rec.screen()[-1]
+    assert listing.id != msg.id and buttons(listing) == {"Отметить: 🚶 Активность": "mc:1:activity"}
+    await world.press("mc:1:activity", message_id=listing.id)
     assert answers(world)[-1] == "Челлендж отмечен! 🎯"
-    shown = next(m for m in world.rec.screen() if m.id == msg.id)
-    assert buttons(shown) == {"✅ Челлендж выполнен": "mc:1"}
-    await world.press(data, message_id=msg.id, markup=shown.reply_markup)
+    assert buttons(next(m for m in world.rec.screen() if m.id == listing.id)) == {}
+    await world.press("mc:1:activity", message_id=listing.id)
     assert answers(world)[-1] == "Уже отмечено."
     await world.press("mc:9", message_id=msg.id)
     assert answers(world)[-1] == "Этот челлендж уже неактуален."

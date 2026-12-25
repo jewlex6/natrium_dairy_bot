@@ -3,6 +3,7 @@ import type { Action, Card, View } from '../api'
 import { httpsLink } from '../api'
 import { parseTime, windowLabel, windowSegments } from '../format'
 import { useEnv } from './context'
+import { parts, t, type TextKey } from '../texts'
 import { ActionButton, DifficultyTag, LevelTag, WeekBell } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
@@ -16,19 +17,19 @@ export function TaskView({ view }: { view: Of<'task'> }) {
       </div>
       <div className="tags">
         <LevelTag level={view.level} /><DifficultyTag value={view.difficulty} />
-        {view.is_new && <span className="newb">Новый уровень</span>}
+        {view.is_new && <span className="newb">{t('app.tasks.is_new')}</span>}
       </div>
       {view.text && <p>{view.text}</p>}
       {view.week_total !== undefined && view.week_total > 0 && (
         <div className="wkp">
-          <span>Эта неделя<b>{view.week_done ?? 0} / {view.week_total}</b></span>
+          <span>{t('app.tasks.this_week')}<b>{view.week_done ?? 0} / {view.week_total}</b></span>
           <WeekBell done={view.week_done ?? 0} total={view.week_total} />
         </div>
       )}
       {(view.goal || view.checkpoint_weeks !== undefined || view.scheduled) && (
         <div className="facts">
-          {view.goal && <span>Цель <b>{view.goal}</b></span>}
-          {view.checkpoint_weeks !== undefined && <span>🏁 До чек-поинта <b>{view.checkpoint_weeks} нед.</b></span>}
+          {view.goal && <span>{parts('app.tasks.goal_label', { goal: <b key="goal">{view.goal}</b> })}</span>}
+          {view.checkpoint_weeks !== undefined && <span>{parts('app.tasks.checkpoint', { value: <b key="value">{view.checkpoint_weeks} нед.</b> })}</span>}
           {view.scheduled && <span>📅 <b>{view.scheduled}</b></span>}
         </div>
       )}
@@ -50,7 +51,7 @@ export function TaskWhatView({ view }: { view: Of<'task_what'> }) {
   const segments = window ? windowSegments(window.from, window.to) : []
   return (
     <section className="blk">
-      <div className="k"><i>🎯</i>Что делаем</div>
+      <div className="k"><i>🎯</i>{t('app.task.what')}</div>
       <p className="big2">{view.text}</p>
       {window && <>
         <div className="day24" aria-hidden="true">
@@ -70,7 +71,7 @@ export function WhyView({ view }: { view: Of<'why'> }) {
   return (
     <section className="why">
       <span className="q2" aria-hidden="true">“</span>
-      <div className="k">💡 Зачем</div>
+      <div className="k">{t('app.task.why')}</div>
       <p>{view.text}</p>
       {view.detail && <small>{view.detail}</small>}
     </section>
@@ -90,13 +91,13 @@ function Coupon({ points, kicker, title, text, done, action, emoji, extra }: {
   return (
     <section className={`cpn${done ? ' got' : ''}`}>
       <div className="lf">
-        {points ? <><b>+{points}</b><small>очков</small></> : <b className="gift">{emoji ?? '🎁'}</b>}
+        {points ? <><b>+{points}</b><small>{t('app.task.points_unit')}</small></> : <b className="gift">{emoji ?? '🎁'}</b>}
       </div>
       <div className="rt">
         <small>{kicker}</small><h2>{title}</h2><p>{text}</p>
         <div className="cact">
           {done
-            ? <span className="stamp ok">Сделано</span>
+            ? <span className="stamp ok">{t('app.common.done')}</span>
             : <>
               <ActionButton action={action} className="b bp" />
               {extra?.map((item, i) => <ActionButton key={i} action={item} className="b" />)}
@@ -108,7 +109,7 @@ function Coupon({ points, kicker, title, text, done, action, emoji, extra }: {
 }
 
 export function PrepView({ view }: { view: Of<'prep'> }) {
-  return <Coupon points={view.points} kicker="Подготовка" title={view.title} text={view.text} done={view.done} action={view.action} />
+  return <Coupon points={view.points} kicker={t('app.task.prep_kicker')} title={view.title} text={view.text} done={view.done} action={view.action} />
 }
 
 export function CouponsView({ view, card }: { view: Of<'coupons'>; card?: Card }) {
@@ -126,8 +127,8 @@ export function CouponsView({ view, card }: { view: Of<'coupons'>; card?: Card }
   )
 }
 
-const kindEmoji: Record<string, string> = { post: '📝', video: '▶', podcast: '🎧', card: '🗂', template: '🧾' }
-const notReady: Record<string, string> = { post: 'Пост ещё не готов', video: 'Видео ещё не готово' }
+const kindEmoji: Record<string, string> = { post: '📝', video: '▶', podcast: '🎧', card: '🗂️', template: '🧾' }
+const notReady: Record<string, TextKey> = { post: 'app.task.not_ready_post', video: 'app.task.not_ready_video' }
 
 /** Ссылка, если есть url, иначе нажимаемый блок: внутри допустим блочный контент. */
 function Pressable({ url, className, onActivate, interactive, expanded, children }: {
@@ -164,7 +165,7 @@ export function MaterialView({ view }: { view: Of<'material'> }) {
     return (
       <div className="soon">
         <span className="lk" aria-hidden="true">{emoji}</span>
-        <div><b>{view.title}</b>{notReady[view.kind] ?? 'Материал ещё не готов'}</div>
+        <div><b>{view.title}</b>{t(notReady[view.kind] ?? 'app.task.not_ready')}</div>
       </div>
     )
   }
@@ -190,7 +191,7 @@ export function MaterialView({ view }: { view: Of<'material'> }) {
               {' '}{view.source}
             </small>
           )}
-          <b>{view.is_new && <span className="newb mini-new">Новое</span>}{view.title}</b>
+          <b>{view.is_new && <span className="newb mini-new">{t('app.common.new')}</span>}{view.title}</b>
           {view.text && <span className="sub">{view.text}</span>}
           <span className="wave" aria-hidden="true">
             {Array.from({ length: 20 }, (_, i) => (
@@ -198,7 +199,7 @@ export function MaterialView({ view }: { view: Of<'material'> }) {
                 style={{ height: 7 + ((i * 7) % 15), animationDelay: `${(i * 0.07).toFixed(2)}s` }} />
             ))}
           </span>
-          <em><span>{studied ? 'Изучено' : view.meta}</span><span>{url ? (/youtube/i.test(view.source ?? '') ? 'Смотреть на YouTube ↗' : 'Открыть ↗') : ''}</span></em>
+          <em><span>{studied ? t('app.task.studied') : view.meta}</span><span>{url ? t(/youtube/i.test(view.source ?? '') ? 'app.task.watch_youtube' : 'app.task.open_link') : ''}</span></em>
         </div>
       </Pressable>
     )
@@ -210,11 +211,11 @@ export function MaterialView({ view }: { view: Of<'material'> }) {
       <span className="th" aria-hidden="true">{emoji}</span>
       <div>
         {(view.meta || view.source) && <small>{view.meta ?? view.source}</small>}
-        <b>{view.is_new && <span className="newb mini-new">Новое</span>}{view.title}</b>
+        <b>{view.is_new && <span className="newb mini-new">{t('app.common.new')}</span>}{view.title}</b>
         {view.text && <p className={url ? undefined : 'fold'}>{view.text}</p>}
-        {study && !studied && <span className="pts3">Изучить</span>}
+        {study && !studied && <span className="pts3">{t('app.task.study')}</span>}
       </div>
-      {studied && <span className="stamp ok">Изучено</span>}
+      {studied && <span className="stamp ok">{t('app.task.studied')}</span>}
     </Pressable>
   )
 }

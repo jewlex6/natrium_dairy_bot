@@ -1,0 +1,51 @@
+/* Мини-челленджи уровней: продолжает editor.css и texts.css (колонки, телефон, полоса, поля и чужой вариант). */
+.le-head .chl-tabs { margin: 12px 0 0; }
+.le .chl-tabs a { min-height: 40px; padding-inline: 14px; background: var(--p); color: var(--ink); }
+.le .chl-tabs a[aria-current] { background: var(--rs); color: var(--ri); }
+.chl-tabs b { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--tile); color: var(--mu); font-size: 12px; text-align: center; }
+.chl-tabs a[aria-current] b { background: var(--p); color: var(--ri); }
+
+.chl-dots { display: flex; gap: 4px; padding-top: 3px; }
+.chl-dots i { width: 10px; height: 10px; box-sizing: border-box; border: 2px solid var(--control-border); border-radius: 50%; }
+.chl-dots i.is-on { border-color: var(--primary); background: var(--primary); }
+.chl .le-path strong { overflow-wrap: anywhere; }
+
+.le .chl-level { scroll-margin-top: 12px; }
+.chl-level-head { display: flex; gap: 12px; align-items: flex-start; }
+.chl-level-head > div { min-width: 0; }
+.chl-level-head h2 { overflow-wrap: anywhere; }
+.chl-num { flex: 0 0 auto; display: grid; place-items: center; min-width: 36px; height: 36px; border-radius: 50%;
+  background: var(--rs); color: var(--ri); font: 650 14px "Unbounded Variable", Unbounded, sans-serif; }
+.chl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; color: var(--mu); font-size: 13px; }
+.chl-meta .catalog-difficulty { height: 24px; }
+.chl-removed { color: var(--warn); font-weight: 700; }
+
+.chl-places { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; align-items: start; }
+.chl-place { min-width: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 14px; scroll-margin-block: 80px 190px; }
+.chl-place.is-gap { border-style: dashed; background: var(--bg); }
+.chl-place.is-active { border-color: var(--ri); box-shadow: 0 0 0 1px var(--ri); }
+.chl-place:focus-visible { outline: 2px solid var(--ri); outline-offset: 2px; }
+.chl-place h3 { margin: 0; font-size: 13.5px; }
+.chl-place .tx-head { min-height: 28px; }
+.le .chl-place textarea { width: 100%; margin: 0; min-height: 62px; field-sizing: content; overflow-wrap: anywhere; }
+.le .chl-place [aria-invalid="true"] { border-color: var(--err); }
+.chl-place .field-error { display: block; margin: 4px 0 0; }
+.chl-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.le .chl-line label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 750; font-size: 13px; }
+.le .chl-line input { width: 84px; margin: 0; }
+.le .chl-line .chl-remove { margin: 0; min-height: 36px; padding: 0 4px; font-size: 13px; font-weight: 750; }
+.chl-gap p { margin: 0; color: var(--mu); font-size: 13.5px; }
+.le .chl-add { margin: 8px 0 0; min-height: 40px; }
+.chl-read { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chl-read-points { margin: 6px 0 0; color: var(--mu); font-size: 13px; font-weight: 700; }
+
+.chl-where { margin: 0; font-weight: 700; }
+.chl .le-preview .tx-chat .tx-bubble { font-size: 13.5px; }
+.chl-keys { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chl-keys li { padding: 8px 12px; border-radius: 10px; background: var(--p); text-align: center; font-weight: 750; font-size: 13px; overflow-wrap: anywhere; }
+.chl .le-preview .le-phone[hidden] { display: none; }
+
+@media (max-width: 759px) {
+  .le .chl-place :is(textarea, input) { font-size: 16px; }
+  .le .chl-tabs a { padding-inline: 10px; }
+}

@@ -1,12 +1,13 @@
 """Веб-админка: FastAPI + Jinja2, серверные сессии в PostgreSQL, CSRF-токен на каждой изменяющей форме.
 
 Точка запуска: `natrium-admin` (natrium/admin/main.py). Фабрика create_app принимает зависимости для тестов.
-Страницы разнесены по роутерам: ученики (routes_students), каталог (routes_catalog), демо-панель (demo).
+Страницы разнесены по роутерам: ученики (routes_students), каталог (routes_catalog), тексты (routes_texts), демо-панель (demo).
 """
 
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -16,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from natrium.admin import demo, routes_catalog, routes_students
+from natrium.admin import demo, routes_catalog, routes_challenges, routes_editor, routes_materials, routes_students, routes_surveys, routes_texts
 from natrium.admin.common import (
     BASE_DIR,
     DB,
@@ -41,10 +42,17 @@ from natrium.services.access import format_access_end
 
 # ---------------------------------------------------------------- приложение
 
+MINIAPP_DIST = Path("/app/diary_dist")  # та же сборка, что у diary (см. natrium/diary_api.py)
+CSP = "default-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'"
+# Только сборку предпросмотра можно встроить в кадр своей же админки. data: — шрифты, которые Vite вшивает в CSS.
+PREVIEW_CSP = ("default-src 'self'; style-src 'self'; script-src 'self'; font-src 'self' data:; "
+               "form-action 'self'; frame-ancestors 'self'")
+
 def create_app(
     settings: Settings | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
     clock: Clock | None = None,
+    miniapp_dist: Path = MINIAPP_DIST,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -54,6 +62,7 @@ def create_app(
         if app.state.session_factory is None:
             engine = make_engine(settings.database_url)
             app.state.session_factory = make_session_factory(engine)
+            app.state.engine = engine
         async with app.state.session_factory() as session:
             pwd = settings.bootstrap_admin_password
             await admin_svc.bootstrap_admin(
@@ -67,8 +76,14 @@ def create_app(
     app = FastAPI(title="Натриум · админка", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.session_factory = session_factory
+    # Предпросмотру на ученике-образце нужно своё соединение с откатываемой транзакцией (services/screen_preview).
+    app.state.engine = session_factory.kw["bind"] if session_factory else None
     app.state.clock = clock or SystemClock()
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+    app.state.miniapp_dist = miniapp_dist
+    preview_assets = miniapp_dist / "assets"
+    if preview_assets.is_dir() and not preview_assets.is_symlink():
+        app.mount("/miniapp-preview/assets", StaticFiles(directory=preview_assets), name="miniapp-preview-assets")
 
     tz = ZoneInfo(settings.default_timezone)
 
@@ -81,14 +96,14 @@ def create_app(
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response: Response = await call_next(request)
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        preview = request.url.path.startswith("/miniapp-preview/")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN" if preview else "DENY")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        response.headers.setdefault(
-            "Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'"
-        )
-        if not request.url.path.startswith("/static"):
-            response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Content-Security-Policy", PREVIEW_CSP if preview else CSP)
+        # Стили и скрипты сверяем по ETag: после обновления админки браузер не должен показывать старые.
+        static = request.url.path.startswith("/static")
+        response.headers.setdefault("Cache-Control", "no-cache" if static else "no-store")
         return response
 
     @app.exception_handler(NotAuthenticated)
@@ -215,6 +230,12 @@ def create_app(
         return response
 
     app.include_router(routes_students.router)
+    app.include_router(routes_surveys.router)
+    app.include_router(routes_editor.router)
+    app.include_router(routes_editor.preview_router)
+    app.include_router(routes_texts.router)
+    app.include_router(routes_materials.router)
+    app.include_router(routes_challenges.router)
     app.include_router(routes_catalog.router)
     if settings.demo_mode:  # демо-слот этапа 06 подключается только при DEMO_MODE
         app.include_router(demo.router)

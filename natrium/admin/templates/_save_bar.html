@@ -1,0 +1,20 @@
+{# Полоса сохранения (NatriumPhone.saveBar). Внутри form[data-catalog-editor]: защиту от потери правок и Ctrl+S
+   даёт catalog.js. Ставится внутрь контейнера .le. #}
+{% macro save_bar(reset_url, submit, always=false) %}
+{# Область объявлений вне полосы: скрытая полоса не озвучила бы первое изменение. #}
+<p class="le-sr" aria-live="polite" data-change-live></p>
+<div class="catalog-save le-save{% if always %} is-always{% endif %}" id="catalog-save" tabindex="-1" data-save-bar>
+  <div class="le-save-text">
+    <div class="catalog-editor-status" data-catalog-editor-status hidden>
+      <span data-catalog-dirty role="status"></span>
+      <span class="catalog-save-hint" data-catalog-save-hint hidden aria-hidden="true">Ctrl+S / ⌘+S</span>
+    </div>
+    <p data-change-summary></p>
+  </div>
+  <div class="le-actions">
+    <a class="le-reset" href="{{ reset_url }}" data-reset>Отменить правки</a>
+    <button type="button" class="secondary le-look" data-preview-open data-js-only hidden>Посмотреть</button>
+    <button type="submit">{{ submit }}</button>
+  </div>
+</div>
+{% endmacro %}

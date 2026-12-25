@@ -7,6 +7,8 @@
     Поля без прежнего снимка считаем редакторскими.
     Затем seed_snapshot обновляется до нового сида.
 Записи, которых нет в сиде, не удаляются. Материалы, удалённые в админке (deleted_content_items), не создаются заново. Повторная загрузка не меняет количество строк.
+
+После загрузки показ у назначений всех активных уровней приводится к каталогу (`level_sync.sync_level`).
 """
 
 from dataclasses import dataclass, field
@@ -15,10 +17,12 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from natrium.models import BotText, ContentItem, DeletedContentItem, Direction, Level, MiniChallenge, PraisePhrase
-from natrium.seed.catalog_data import DIRECTIONS, LEVELS, LIBRARY, MAIN_LEVEL_COUNTS, MINI_CHALLENGES
+from natrium.models import BotText, ContentItem, DeletedContentItem, Direction, Level, LevelChallenge, PraisePhrase
+from natrium.seed.catalog_data import DIRECTIONS, LEVELS, LIBRARY, MAIN_LEVEL_COUNTS
 from natrium.seed.praise_data import PRAISE
 from natrium.seed.texts_data import BOT_TEXTS
+from natrium.services.challenges import DEFAULT_POINTS, WEEKS
+from natrium.services.level_sync import sync_level
 
 DIRECTION_FIELDS = ("title", "emoji", "position", "description")
 LEVEL_FIELDS = (
@@ -29,7 +33,7 @@ LEVEL_FIELDS = (
 )
 CONTENT_FIELDS = ("level_id", "topic", "role", "source_type", "title", "url", "status", "position")
 TEXT_FIELDS = ("description", "body")
-CHALLENGE_FIELDS = ("position", "text")
+CHALLENGE_FIELDS = ("text", "points")
 PRAISE_FIELDS = ("text", "is_active")
 
 # Retired seed entries retain their IDs, snapshots and linked content.
@@ -46,19 +50,21 @@ class SeedReport:
     created: dict[str, int] = field(default_factory=dict)
     updated_fields: dict[str, int] = field(default_factory=dict)
     kept_admin_edits: dict[str, int] = field(default_factory=dict)
+    assignments_updated: int = 0  # незакрытые задания учеников, у которых изменился показ
 
     def bump(self, bucket: dict[str, int], name: str, n: int = 1) -> None:
         bucket[name] = bucket.get(name, 0) + n
 
     def summary(self) -> str:
         names = sorted(set(self.created) | set(self.updated_fields) | set(self.kept_admin_edits))
-        if not names:
-            return "изменений нет"
-        return "; ".join(
+        parts = [
             f"{n}: создано {self.created.get(n, 0)}, обновлено полей {self.updated_fields.get(n, 0)}, "
             f"сохранено правок {self.kept_admin_edits.get(n, 0)}"
             for n in names
-        )
+        ]
+        if self.assignments_updated:
+            parts.append(f"обновлено заданий учеников: {self.assignments_updated}")
+        return "; ".join(parts) or "изменений нет"
 
 
 def _apply(obj: Any, record: dict[str, Any], fields: tuple[str, ...], report: SeedReport, name: str) -> None:
@@ -96,7 +102,7 @@ async def _upsert(session: AsyncSession, model: type, key_attr: str, records: li
 
 
 def _level_record(raw: dict[str, Any]) -> dict[str, Any]:
-    rec = {k: v for k, v in raw.items() if k != "materials"}
+    rec = {k: v for k, v in raw.items() if k not in ("materials", "challenges")}
     rec.setdefault("report_scope", "day")
     rec.setdefault("required_params", [])
     rec.setdefault("rules", {})
@@ -105,15 +111,11 @@ def _level_record(raw: dict[str, Any]) -> dict[str, Any]:
     return rec
 
 
-async def _prepare_catalog_positions(session: AsyncSession, model: type, records: list[dict[str, Any]],
-                                     report: SeedReport, name: str) -> list[dict[str, Any]]:
-    """Reserve editor positions first, resolve seed collisions, and move retired rows out of the path.
-
-    MiniChallenge has an immediate unique constraint; temporarily move changing rows
-    to unused positive positions before applying their final positions.
-    """
+async def _prepare_level_positions(session: AsyncSession, records: list[dict[str, Any]],
+                                   report: SeedReport) -> list[dict[str, Any]]:
+    """Reserve editor positions first, resolve seed collisions, and move retired rows out of the path."""
     existing = {obj.key: obj for obj in (await session.scalars(
-        select(model).order_by(model.key).with_for_update()
+        select(Level).order_by(Level.key).with_for_update()
     )).all()}
     groups = sorted({rec.get("direction_code") for rec in records}, key=str)
     result = [dict(rec) for rec in records]
@@ -132,7 +134,7 @@ async def _prepare_catalog_positions(session: AsyncSession, model: type, records
         # slots already outside the seed path.
         for obj in rows:
             snapshot = obj.seed_snapshot or {}
-            if model is Level and (
+            if (
                 (obj.key in keys and obj.position != snapshot.get("position"))
                 or ".custom_" in obj.key
                 or (obj.key not in keys and obj.key in RETIRED_LEVEL_KEYS and not obj.is_active
@@ -155,15 +157,13 @@ async def _prepare_catalog_positions(session: AsyncSession, model: type, records
                         pos += 1
                 positions[rec["key"]] = pos
                 occupied.add(pos)
-        if model is not Level:
-            last_seed_position = max(occupied, default=0)
         for obj in rows:
             if obj.key in positions:
                 continue
             if obj.key not in keys:
-                if model is Level and obj.key in RETIRED_LEVEL_KEYS and obj.is_active:
+                if obj.key in RETIRED_LEVEL_KEYS and obj.is_active:
                     obj.is_active = False
-                    report.bump(report.updated_fields, name)
+                    report.bump(report.updated_fields, "levels")
                 if obj.position > last_seed_position and obj.position not in occupied:
                     pos = obj.position
                 else:
@@ -173,16 +173,10 @@ async def _prepare_catalog_positions(session: AsyncSession, model: type, records
                 positions[obj.key] = pos
                 occupied.add(pos)
 
-        changed = [obj for obj in rows if obj.position != positions[obj.key]]
-        if model is MiniChallenge and changed:
-            high = max(occupied | {obj.position for obj in rows})
-            for offset, obj in enumerate(changed, start=1):
-                obj.position = high + offset
-            await session.flush()
-        for obj in changed:
+        for obj in [obj for obj in rows if obj.position != positions[obj.key]]:
             old_snapshot = obj.seed_snapshot
             obj.position = positions[obj.key]
-            report.bump(report.updated_fields, name)
+            report.bump(report.updated_fields, "levels")
             if old_snapshot is not None:
                 # _upsert must see the resolved position as the existing seed position.
                 obj.seed_snapshot = {**old_snapshot, "position": obj.position}
@@ -197,9 +191,7 @@ async def seed_catalog(session: AsyncSession) -> SeedReport:
     report = SeedReport()
     await _upsert(session, Direction, "code", DIRECTIONS, DIRECTION_FIELDS, report, "directions")
 
-    level_records = await _prepare_catalog_positions(
-        session, Level, [_level_record(raw) for raw in LEVELS], report, "levels",
-    )
+    level_records = await _prepare_level_positions(session, [_level_record(raw) for raw in LEVELS], report)
     levels = await _upsert(session, Level, "key", level_records, LEVEL_FIELDS, report, "levels")
 
     for raw in LEVELS:
@@ -225,16 +217,31 @@ async def seed_catalog(session: AsyncSession) -> SeedReport:
     deleted = set((await session.scalars(select(DeletedContentItem.key))).all())
     content_records = [rec for rec in content_records if rec["key"] not in deleted]
     await _upsert(session, ContentItem, "key", content_records, CONTENT_FIELDS, report, "content_items")
-    challenge_records = await _prepare_catalog_positions(
-        session, MiniChallenge, MINI_CHALLENGES, report, "mini_challenges",
-    )
-    challenges = await _upsert(session, MiniChallenge, "key", challenge_records, CHALLENGE_FIELDS, report, "mini_challenges")
-    for rec in MINI_CHALLENGES:
-        obj = challenges[rec["key"]]
-        obj.seed_snapshot = {**obj.seed_snapshot, "position": rec["position"]}
+    await _upsert_challenges(session, levels, report)
     await _upsert(session, BotText, "key", BOT_TEXTS, TEXT_FIELDS, report, "bot_texts")
     await _upsert_praise(session, report)
+    active = select(Level).where(Level.is_active.is_(True)).order_by(Level.id).execution_options(populate_existing=True)
+    for level in (await session.scalars(active)).all():
+        report.assignments_updated += await sync_level(session, level)
     return report
+
+
+async def _upsert_challenges(session: AsyncSession, levels: dict[str, Level], report: SeedReport) -> None:
+    """Оба места каждого уровня каталога, включая пропуски; ключ — (уровень, неделя), правки админа сохраняются."""
+    existing = {(c.level_id, c.week): c for c in (await session.scalars(
+        select(LevelChallenge).order_by(LevelChallenge.id).with_for_update().execution_options(populate_existing=True)
+    )).all()}
+    for raw in LEVELS:
+        level_id = levels[raw["key"]].id
+        for week, text in zip(WEEKS, raw["challenges"]):
+            record = {"text": text, "points": DEFAULT_POINTS}
+            obj = existing.get((level_id, week))
+            if obj is None:
+                session.add(LevelChallenge(level_id=level_id, week=week, seed_snapshot=dict(record), **record))
+                report.bump(report.created, "level_challenges")
+            else:
+                _apply(obj, record, CHALLENGE_FIELDS, report, "level_challenges")
+    await session.flush()
 
 
 async def _upsert_praise(session: AsyncSession, report: SeedReport) -> None:
@@ -262,7 +269,7 @@ async def catalog_counts(session: AsyncSession) -> dict[str, int]:
         "directions": await count(Direction),
         "levels": await count(Level),
         "content_items": await count(ContentItem),
-        "mini_challenges": await count(MiniChallenge),
+        "level_challenges": await count(LevelChallenge),
         "bot_texts": await count(BotText),
         "praise_phrases": await count(PraisePhrase),
     }

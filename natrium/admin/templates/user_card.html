@@ -322,9 +322,9 @@
   {% else %}
   {% for s in surveys %}
   <article id="survey-stage-{{ s.survey.stage }}">
-    <h3>Этап {{ s.survey.stage }} <span class="muted">· {% if s.survey.status == 'completed' %}пройден{% else %}не завершён · ответов {{ s.answered }} из {{ question_total }}{% endif %}</span></h3>
+    <h3>Этап {{ s.survey.stage }} <span class="muted">· {% if s.survey.status == 'completed' %}пройден{% else %}не завершён · ответов {{ s.answered }} из {{ s.total }}{% endif %}</span></h3>
     <dl class="kv wide">
-      {% for question, a in s.answers %}<div><dt>{{ question }}</dt><dd>{% if a is none %}<span class="muted">не ответил(а)</span>{% else %}{{ a }}{% endif %}</dd></div>{% endfor %}
+      {% for question, a in s['items'] %}<div><dt>{{ question }}</dt><dd>{% if a is none %}<span class="muted">нет ответа</span>{% else %}{{ a }}{% endif %}</dd></div>{% endfor %}
     </dl>
   </article>
   {% endfor %}

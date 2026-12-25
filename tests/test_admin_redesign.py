@@ -101,54 +101,52 @@ async def test_admin_static_assets_are_served(client):
         assert response.status_code == 200, path.name
         assert response.content, path.name
         assert response.headers.get("x-content-type-options") == "nosniff", path.name
+        assert response.headers.get("cache-control") == "no-cache", path.name  # после обновления браузер сверит версию
 
 
 async def test_catalog_filter_query_edges_are_bounded_and_safe(world, client):
     await login(client)
     oversized_level = "9" * 50
 
+    # старый адрес списка с фильтрами ведёт на полку; мусор в фильтрах страницу не ломает
     page = await client.get(
         "/catalog/content?topic=unknown&status=unknown&role=unknown"
-        f"&level={oversized_level}&page=1"
+        f"&level={oversized_level}&page=1", follow_redirects=True,
     )
-    assert page.status_code == 200
-    assert "Материалов по такому фильтру нет." not in page.text
-
-    invalid_page = await client.get("/catalog/content?page=0")
-    assert invalid_page.status_code == 422
+    assert page.status_code == 404
+    assert (await client.get("/catalog/content?topic=unknown&page=0", follow_redirects=True)).status_code == 200
+    assert (await client.get(f"/catalog/content?shelf=sleep&item={oversized_level}")).status_code == 200
 
 
-async def test_catalog_readiness_filter_falls_back_for_unknown_value(world, client):
+async def test_old_readiness_address_shows_the_whole_list(world, client):
     await login(client)
     page = await client.get("/catalog/levels?readiness=unknown&direction=unknown")
 
     assert page.status_code == 200
-    assert page.text.count('class="catalog-direction-card"') == 0
-    assert 'id="level-' in page.text
-    assert 'name="readiness"' in page.text and '<option value="all" selected>Все</option>' in page.text
-    assert 'aria-current="page"' in page.text
+    assert page.text == (await client.get("/catalog/levels?direction=nutrition")).text
+    assert (await client.get("/catalog/levels?direction=nutrition&readiness=ready")).text == page.text
+    assert 'id="level-' in page.text and 'aria-current="page"' in page.text
     for title in ("Питание", "Сон", "Активность"):
         assert title in page.text
 
 
-async def test_catalog_levels_require_a_selected_direction_and_render_closed_cards(world, client):
+async def test_catalog_levels_default_to_first_direction_and_open_editor(world, client, session_factory):
     await login(client)
     for path in ("/catalog/levels", "/catalog/levels?direction=unknown"):
         response = await client.get(path)
         assert response.status_code == 200
-        assert 'class="catalog-direction-card"' not in response.text
         assert 'id="level-' in response.text
         assert "Выбери направление" not in response.text
 
+    async with session_factory() as session:
+        level = await session.scalar(select(Level).where(Level.key == "nutrition.vegetables"))
     response = await client.get("/catalog/levels?direction=nutrition")
     assert response.status_code == 200
-    assert 'id="level-' in response.text
+    assert f'class="lv-title" href="/catalog/levels/{level.id}?direction=nutrition"' in response.text
+    assert f'href="/catalog/content?shelf=level-{level.id}"' in response.text
     assert 'href="/catalog/levels/new?direction=nutrition"' in response.text
     assert 'name="target_position"' not in response.text
     assert 'name="expected_position"' not in response.text
-    for card in response.text.split('<details id="level-')[1:]:
-        heading = card.split(">", 1)[0]
-        assert " open" not in heading
 
 
 async def test_catalog_level_students_are_active_only_and_require_students_read(world, client, session_factory, settings):
@@ -178,12 +176,13 @@ async def test_catalog_level_students_are_active_only_and_require_students_read(
         active_id = active.id
     await login(client)
     page = (await client.get("/catalog/levels?direction=nutrition")).text
-    start = page.index(f'<details id="level-{level.id}"')
+    start = page.index(f'id="level-{level.id}"')
     students_start = page.index('<details class="catalog-students">', start)
     end = page.index("</details>", students_start) + len("</details>")
     card = page[students_start:end]
     assert '<details class="catalog-students">' in card
     assert f'href="/users/{active_id}">Текущий Ученик <span class="muted">@current_level_qa</span>' in card
+    assert "<summary>1 ученик</summary>" in card
     for name in ("Закрытый Ученик", "Черновик Ученик", "Запланированный Ученик", "Отложенный Ученик"):
         assert name not in card
     for username in ("closed_level_qa", "setup_level_qa", "scheduled_level_qa", "deferred_level_qa"):

@@ -1,0 +1,163 @@
+/* Редактор уровня: путь слева, правка в центре, экран ученика справа. Токены из admin.css. */
+/* Полоса сохранения прилипает снизу: поле с ошибкой и фокус с клавиатуры не должны уходить под неё. */
+html:has(.editor-page) { scroll-padding-bottom: 190px; }
+.editor-page main { padding: 20px; }
+.le.catalog-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start;
+  grid-template-areas: "head" "rail" "center"; }
+.le-head { grid-area: head; }
+.le-rail { grid-area: rail; min-width: 0; }
+.le-center { grid-area: center; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.le-preview { grid-area: preview; }
+.le-head h1 { margin: 2px 0 0; }
+.le-head p { margin: 4px 0 0; color: var(--mu); }
+.le-head .alert { color: var(--ink); margin-top: 10px; }
+.le-head .alert.error { color: var(--err); }
+.le-back { display: inline-flex; min-height: 32px; align-items: center; font-weight: 750; text-decoration: none; }
+
+/* ---- путь уровней ---- */
+.le-rail > details { background: var(--p); border-radius: 18px; padding: 0 12px; }
+.le-rail > details[open] { padding-bottom: 12px; }
+.le-directions { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.le-directions a { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 4px 11px; border-radius: 99px;
+  background: var(--tile); color: var(--ink); text-decoration: none; font-weight: 700; font-size: 13px; }
+.le-directions a[aria-current] { background: var(--rs); color: var(--ri); }
+.le-path { list-style: none; margin: 0; padding: 0; }
+.le-path li { position: relative; }
+.le-path li:not(:last-child)::before { content: ""; position: absolute; left: 19px; top: 34px; bottom: -8px; width: 2px; background: var(--line); }
+.le-path a { display: flex; gap: 10px; padding: 8px 6px; border-radius: 14px; color: var(--ink); text-decoration: none; }
+.le-path a:hover { background: var(--tile); }
+.le-path a[aria-current] { background: var(--rs); }
+.le-node { position: relative; flex: 0 0 28px; height: 28px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--tile); font: 650 12px "Unbounded Variable", Unbounded, sans-serif; }
+[aria-current] > .le-node { background: var(--primary); color: #fff; }
+.le-node-body { display: grid; min-width: 0; line-height: 1.35; }
+.le-node-body strong { font-size: 13.5px; }
+.le-node-body span { font-size: 12px; color: var(--mu); }
+.le-node-body .le-preparing { color: var(--warn); font-weight: 700; }
+.le-add { display: flex; min-height: 44px; align-items: center; justify-content: center; margin-top: 8px; border-radius: 99px;
+  background: var(--tile); color: var(--ink); font-weight: 750; text-decoration: none; }
+
+/* ---- центр ---- */
+.le fieldset.le-sections { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.le-section { background: var(--p); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.le-section h2 { margin: 0; font: 620 15px/1.35 "Unbounded Variable", Unbounded, sans-serif; letter-spacing: -.02em; }
+.le-section h2 small { font: 650 12px "Manrope Variable", Manrope, sans-serif; color: var(--mu); margin-left: 6px; letter-spacing: 0; }
+.le [id] { scroll-margin-top: 16px; }
+.le input, .le textarea, .le select { background: var(--bg); }
+.le input, .le select { padding-block: 7px; }
+.le textarea { resize: vertical; line-height: 1.45; }
+.le label { font-size: 14px; }
+.le .label small.le-where, .le-where { font-size: 12px; font-weight: 600; color: var(--mu); }
+.le .label small.le-where { margin-left: 4px; }
+p.le-where, .le-facts, .le-section > .hint, .le-stack > .hint { margin: -6px 0 0; }
+.le-facts { font-weight: 700; margin: 0; }
+.le-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.le-row > * { flex: 1 1 140px; min-width: 0; }
+.le-row > .le-grow { flex-basis: 100%; }
+.le-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); align-items: end; }
+.le-numbers:has(.field-error) { align-items: start; }
+.le-numbers .label { display: grid; }
+.le-numbers .label small.le-where { margin: 0; }
+.le-stack { display: flex; flex-direction: column; gap: 12px; }
+.le-section summary { padding: 0; }
+.le-section details > summary + * { margin-top: 12px; }
+.le-section summary h2 { display: inline; }
+.le-note { border-top: 1px solid var(--line); padding-top: 10px; }
+.le-note summary { font-size: 13px; color: var(--mu); min-height: 28px; }
+.le-empty { margin: 0; color: var(--mu); }
+.le-challenge { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.le-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+
+/* ---- полоса сохранения ---- */
+.le .catalog-save.le-save { position: sticky; bottom: 10px; z-index: 3; margin-top: 12px; flex-wrap: wrap; justify-content: space-between; gap: 10px 16px;
+  box-shadow: 0 10px 30px #17131426; }
+.le.is-js .le-save:not(.is-visible):not(.is-always) { display: none; }
+.le-save-text { flex: 1 1 260px; min-width: 0; }
+.le-save-text p { margin: 0; font-size: 13.5px; font-weight: 650; line-height: 1.45; }
+.le-save .catalog-editor-status { justify-content: flex-start; font-size: 12px; }
+.le .catalog-save.le-save .le-actions button { margin: 0; flex: 0 0 auto; }
+.le-reset { display: inline-flex; min-height: 44px; align-items: center; padding: 0 6px; font-weight: 750; }
+.le .le-look { display: none; }
+.le-service { padding: 0 18px; }
+.le-service > summary { color: var(--mu); }
+.le-rules { margin: 6px 0 0; padding-left: 20px; font-weight: 500; }
+.le-service .catalog-technical { overflow-wrap: anywhere; }
+
+/* ---- экран ученика (phone.js; общий для страниц с .le) ---- */
+.le-preview { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.le-preview-top { display: flex; gap: 8px; align-items: center; }
+.le-tabs, .le-switches > div { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--tile); }
+.le-tabs { flex: 1; }
+.le-switches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.le .le-preview [role="tab"], .le .le-switches button { min-height: 34px; padding: 4px 10px; background: transparent; color: var(--mu); font-size: 13px; }
+.le .le-preview [role="tab"] { flex: 1; }
+.le .le-preview [role="tab"][aria-selected="true"], .le .le-switches button[aria-pressed="true"] { background: var(--p); color: var(--ink); box-shadow: 0 1px 4px #17131422; }
+.le-close { display: none; }
+.le-preview-note { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--warn-bg); font-size: 13px; font-weight: 650; }
+.le-preview-note.is-info { background: var(--p); color: var(--mu); }
+.le-phone { flex: 1 1 auto; min-height: 420px; overflow: hidden; border: 8px solid #2b2527; border-radius: 38px; background: var(--tile);
+  display: flex; flex-direction: column; justify-content: center; }
+.le-phone iframe { width: 100%; height: 100%; flex: 1; border: 0; }
+.le-phone p { margin: 0; padding: 24px; text-align: center; color: var(--mu); }
+.le-chat { margin: 0; padding: 9px 14px; border-radius: 4px 16px 16px 16px; background: var(--p); font-size: 13px; white-space: pre-line; max-height: 88px; overflow-y: auto; flex-shrink: 0; }
+.le-chat span:first-child { font-weight: 800; color: var(--mu); }
+
+/* Средняя ширина: путь в выпадающем списке, правка и экран рядом. */
+@media (min-width: 760px) {
+  .le.catalog-page { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    grid-template-areas: "head head" "rail preview" "center preview"; grid-template-rows: auto auto 1fr; }
+  .le-preview { position: sticky; top: 12px; height: calc(100dvh - 24px); }
+}
+@media (min-width: 1200px) {
+  .admin-shell.editor-page { grid-template-columns: 190px minmax(0, 1fr); }
+  .le.catalog-page { grid-template-columns: 226px minmax(0, 1fr) minmax(330px, 390px);
+    grid-template-areas: "head head preview" "rail center preview"; grid-template-rows: auto 1fr; }
+  .le-rail { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .le-rail > details { padding-top: 12px; }
+  .le-rail > details > summary { display: none; }
+}
+@media (min-width: 1500px) {
+  .admin-shell.editor-page { grid-template-columns: 246px minmax(0, 1fr); }
+  .le.catalog-page { grid-template-columns: 260px minmax(0, 1fr) 400px; }
+}
+
+/* Телефон: одна колонка, экран ученика открывается поверх. */
+@media (max-width: 759px) {
+  .editor-page main { padding: 14px 12px; }
+  .le-preview { display: none; }
+  .le-preview.is-open { display: flex; position: fixed; inset: 0; z-index: 30; padding: 10px; background: var(--bg); overflow-y: auto; }
+  .le-preview-open { overflow: hidden; }
+  .le .le-look { display: inline-block; }
+  .le-close { display: inline-block; }
+  .le .le-close { min-height: 40px; padding: 4px 12px; }
+  .le-section { padding: 14px; }
+  .le .catalog-save.le-save { bottom: 6px; padding: 10px; }
+  .le-save-text p { max-height: 22dvh; overflow-y: auto; }
+  .le-save .le-actions { width: 100%; justify-content: space-between; }
+  .le .le-preview [role="tab"] { padding-inline: 4px; }
+  /* Без изменений полоса скрыта, а открыть экран всё равно нужно. */
+  .le.is-js .le-save:not(.is-visible):not(.is-always) { display: flex; }
+  .le.is-js .le-save:not(.is-visible):not(.is-always) :is(.le-save-text, .le-reset, [type="submit"]) { display: none; }
+  .le.is-js .le-save:not(.is-visible):not(.is-always) .le-actions { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .le * { transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* Узкий сайдбар редактора: подпись рядом с логотипом не помещается. */
+@media (min-width: 1200px) and (max-width: 1499px) {
+  .editor-page .brand span { display: none; }
+}
+
+.le .le-preview [role="tab"] { white-space: nowrap; }
+@media (max-width: 759px) {
+  .le .le-preview [role="tab"] { font-size: 12px; }
+  .le .le-close { padding-inline: 9px; font-size: 13px; }
+  .le-save .le-actions { flex-wrap: nowrap; gap: 6px; }
+  .le .catalog-save.le-save .le-actions button { padding-inline: 13px; }
+  .le-reset { font-size: 13px; line-height: 1.2; }
+}
+.le.is-js .le-save:not(.is-visible) .le-reset { display: none; }
+
+.le-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

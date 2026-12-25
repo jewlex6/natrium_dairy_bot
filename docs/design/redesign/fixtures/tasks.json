@@ -9,20 +9,39 @@
   },
   "cards": [
     {
-      "title": "Мини-челлендж",
-      "text": "Попробовать новый вид физической активности.",
-      "metrics": [
-        {
-          "label": "Статус",
-          "value": "Отметка в Telegram"
-        }
-      ],
+      "title": "Мини-челленджи недели 3",
+      "text": "🥦 Добавить в один приём пищи новый овощ.\n😴 Убрать телефон за 30 минут до сна. · выполнено\n🚶 На этой неделе нет челленджа",
       "view": {
-        "type": "challenge",
-        "title": "Попробовать новый вид физической активности.",
-        "text": "Бонус вне основных заданий: отметить выполнение можно в Telegram.",
-        "points": 50,
-        "completed": false
+        "type": "challenges",
+        "week": 3,
+        "rows": [
+          {
+            "code": "nutrition",
+            "emoji": "🥦",
+            "title": "Питание",
+            "text": "Добавить в один приём пищи новый овощ.",
+            "points": 50,
+            "completed": false,
+            "mark": {
+              "label": "Отметить",
+              "action": "challenge-nutrition"
+            }
+          },
+          {
+            "code": "sleep",
+            "emoji": "😴",
+            "title": "Сон",
+            "text": "Убрать телефон за 30 минут до сна.",
+            "points": 80,
+            "completed": true
+          },
+          {
+            "code": "activity",
+            "emoji": "🚶",
+            "title": "Активность",
+            "completed": false
+          }
+        ]
       }
     },
     {

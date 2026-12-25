@@ -22,6 +22,15 @@ test('unknown or malformed view falls back to the generic card', () => {
   assert.equal(viewOf({ view: { type: 'time', value: '08:30', from: '05:00', to: '12:00' } }), undefined)
 })
 
+test('survey view needs a question and server actions, the result has no options', () => {
+  const question = { type: 'survey', title: 'Опрос · этап 1', step: 'Вопрос 1 из 4', text: '?', options: [{ label: 'Да', action: 'a' }] }
+  const done = { type: 'survey', title: 'Опрос · этап 1', text: 'Спасибо', options: [] }
+  assert.deepEqual(viewOf({ view: question }), question)
+  assert.deepEqual(viewOf({ view: done }), done)
+  assert.equal(viewOf({ view: { ...question, options: [{ label: 'Да' }] } }), undefined)
+  assert.equal(viewOf({ view: { type: 'survey', title: 't', text: 'x' } }), undefined)
+})
+
 test('parses heroes and ignores unknown ones', () => {
   assert.equal(heroOf({ hero: { type: 'title', title: 'Мои задания' } })?.type, 'title')
   assert.equal(heroOf({ hero: { type: 'streak', days: [] } })?.type, 'streak')
@@ -145,6 +154,22 @@ test('wheel helpers: allowed hours and snapping to the window', () => {
   assert.equal(snapToWindow(2, 30, '22:00', '02:00'), '02:00')
   assert.equal(snapToWindow(3, 0, '22:00', '02:00'), '02:00')
   assert.equal(snapToWindow(20, 0, '22:00', '02:00'), '22:00')
+})
+
+test('challenges view: rows, a skipped direction and broken rows', () => {
+  const mark = { label: 'Отметить', action: 'a' }
+  const open = { code: 'nutrition', emoji: '🥦', title: 'Питание', text: 'x', points: 50, completed: false, mark }
+  const done = { code: 'sleep', emoji: '😴', title: 'Сон', text: 'x', points: 80, completed: true, expanded: true }
+  const skip = { code: 'activity', emoji: '🚶', title: 'Активность', completed: false }
+  const view = { type: 'challenges', week: 3, rows: [open, done, skip] }
+  assert.deepEqual(viewOf({ view }), view)
+  assert.equal(viewOf({ view: { ...view, week: undefined } }), undefined)
+  assert.equal(viewOf({ view: { ...view, rows: undefined } }), undefined)
+  const broken = [null, { ...open, code: 1 }, { ...open, title: undefined }, { ...open, completed: undefined },
+    { ...open, text: 5 }, { ...open, points: undefined }, { ...open, mark: { label: 'x' } }, { ...done, mark },
+    { ...skip, points: 50 }, { ...skip, mark }, { ...skip, completed: true }, { ...open, expanded: 'yes' }]
+  for (const row of broken) assert.equal(viewOf({ view: { ...view, rows: [row] } }), undefined, JSON.stringify(row))
+  assert.equal(viewOf({ view: { type: 'challenge', title: 'x', text: 'x', completed: false } }), undefined)
 })
 
 test('diary views are checked field by field and fall back when broken', () => {

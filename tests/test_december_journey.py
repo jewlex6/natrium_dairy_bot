@@ -10,7 +10,7 @@ from natrium.models import (
     HabitCheck,
     ProgramWeek,
 )
-from natrium.models.program import ChallengeSelection
+from natrium.services.challenges import challenges_for_week
 from natrium.services.demo.history import HistoryPlayer
 from tests.demo_helpers import dworld, make_demo_user  # noqa: F401
 from tests.factories import db_all, events_of
@@ -57,10 +57,14 @@ async def test_december_full_journey(dworld):  # noqa: F811
 
     weeks = await db_all(world, ProgramWeek, ProgramWeek.user_id == uid, order=ProgramWeek.program_week)
     assert [w.program_week for w in weeks if w.summary.get("stage_summary")] == [4, 8, 12, 16, 18]
-    selections = await db_all(world, ChallengeSelection, ChallengeSelection.user_id == uid,
-                              order=ChallengeSelection.program_week)
-    assert [(r.program_week, r.challenge_position) for r in selections if r.program_week <= 19] == [
-        (week, week) for week in range(1, 20)
+    # два места уровня идут по очереди: уровень здесь длится две недели
+    async with world.session_factory() as s:
+        nutrition = [(await challenges_for_week(s, uid, week))[0].text for week in (1, 2, 3, 4, 10, 18, 19)]
+    assert nutrition == [
+        "Спланировать и купить овощи на неделю",
+        "Есть овощи разных цветов и бобовые хотя бы 2 раза за неделю",
+        "Спланировать и купить белок на неделю", "1 порция молочных продуктов в день", None,
+        "Написать себе, что изменилось с начала программы", None,
     ]
 
     final = [r for r in rows if r.level_key == "activity.combined_training"]

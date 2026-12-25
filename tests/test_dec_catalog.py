@@ -1,6 +1,6 @@
 from collections import Counter
 
-from natrium.seed.catalog_data import LEVELS, MINI_CHALLENGES, NUTRITION_CHALLENGES
+from natrium.seed.catalog_data import CHALLENGES, LEVELS
 
 
 def test_december_level_counts_and_frequency():
@@ -41,15 +41,10 @@ def test_december_level_counts_and_frequency():
             assert track in {other["rules"]["track"] for other in LEVELS}
 
 
-def test_challenge_queue_and_reserve():
-    assert [c["position"] for c in MINI_CHALLENGES] == list(range(1, 27))
-    positions = {c["key"]: c["position"] for c in MINI_CHALLENGES}
-    assert len(positions) == 26
-    assert all(len(key) <= 32 for key in positions)
-    assert {key: tuple(positions[c] for c in choices) for key, choices in NUTRITION_CHALLENGES.items()} == {
-        "nutrition.vegetables": (1, 2), "nutrition.protein": (3, 4), "nutrition.fats": (5, 6),
-        "nutrition.plate": (7,), "nutrition.water": (9,), "nutrition.meal_prep": (11,),
-        "nutrition.food_diary": (13,),
-    }
-    assert positions["challenge.07"] == 19
-    assert positions["challenge.16"] == 26
+def test_challenges_belong_to_levels():
+    assert set(CHALLENGES) <= {lv["key"] for lv in LEVELS}
+    texts = [text for lv in LEVELS for text in lv["challenges"] if text]
+    assert len(texts) == len(set(texts)) == 26
+    assert all(len(lv["challenges"]) == 2 for lv in LEVELS)
+    # второй недели без первой нет
+    assert all(first for first, second in CHALLENGES.values())
