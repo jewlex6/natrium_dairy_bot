@@ -4,6 +4,6 @@
 <section class="card error-page">
   <h1>{{ title }}</h1>
   <p class="alert error" role="alert">{{ message }}</p>
-  <p class="error-actions">{% if request.url.path.startswith("/catalog/levels") %}<a href="{{ levels_url | default('/catalog/levels') }}">К уровням</a>{% else %}<a href="/users">К списку учеников</a>{% endif %} · <a href="/login">Вход</a></p>
+  <p class="error-actions">{% if request.url.path.startswith("/catalog/levels") %}<a href="{{ levels_url | default('/catalog/levels') }}">К уровням</a>{% else %}<a href="/users">К пользователям</a>{% endif %} · <a href="/login">Вход</a></p>
 </section>
 {% endblock %}

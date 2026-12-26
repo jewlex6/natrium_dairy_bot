@@ -7,8 +7,8 @@ from sqlalchemy import func, select, update
 
 from natrium.admin.app import create_app
 from natrium.models import AccessPeriod, AdminAiCall, AdminAuditEvent, AdminUser, BotText, ContentItem, DiaryAnalysisUsage
-from natrium.services.admin_students import grant_student_access
 from natrium.services.admins import create_admin
+from natrium.services.students import make_student
 from natrium.services.delete_data import request_deletion, resolve_deletion
 from natrium.services.users import TelegramIdentity, register_user
 from tests.test_admin import CSRF_RE, PASSWORD
@@ -98,13 +98,14 @@ async def test_permissions_for_existing_session(stage17, session_factory, role, 
     token = CSRF_RE.search(original.text).group(1)
     await set_role(session_factory, role)
     for permission, path in [
-        ("students", "/users"), ("students", f"/users/{students[0]}"), ("students", "/surveys"),
+        ("students", "/users"), ("students", "/users?tab=students"), ("students", "/surveys"),
         ("catalog", "/catalog/levels"), ("catalog", "/catalog/texts?section=other"),
     ]:
         assert (await client.get(path)).status_code == (200 if permission in allowed else 403), path
     for student in students:
-        for path in (f"/users/{student}/access", f"/users/{student}/demo-flag", f"/users/{student}/demo/next_day"):
-            response = await client.post(path, data={"csrf_token": token, "request_key": "synthetic-key-0001"})
+        for path in (f"/users/{student}/student", f"/users/{student}/term", f"/users/{student}/remove",
+                     f"/users/{student}/demo-flag", f"/users/{student}/demo/next_day"):
+            response = await client.post(path, data={"csrf_token": token})
             assert response.status_code == 403
     catalog_write = await client.post("/catalog/levels/1", data={"csrf_token": token})
     assert catalog_write.status_code == (422 if "catalog" in allowed else 403)
@@ -113,22 +114,17 @@ async def test_permissions_for_existing_session(stage17, session_factory, role, 
         assert await session.scalar(select(func.count()).select_from(AccessPeriod)) == 0
 
 
-async def test_access_audit_rolls_back_and_deletion_keeps_only_technical_data(stage17, session_factory, clock):
+async def test_access_audit_rolls_back_and_deletion_keeps_only_technical_data(stage17, session_factory, clock, settings):
     _, client, admin_id, (student, another) = stage17
     async with session_factory() as session:
-        await grant_student_access(
-            session, user_id=another, request_key="synthetic-rollback-001", now=clock.now(), days=28, admin_id=admin_id,
-        )
+        await make_student(session, another, now=clock.now(), ends_at=None, admin_id=admin_id, settings=settings)
         assert await session.scalar(select(func.count()).select_from(AdminAuditEvent)) == 1
         await session.rollback()
     assert (await sign_in(client)).status_code == 303
-    card = await client.get(f"/users/{student}")
-    csrf = CSRF_RE.search(card.text).group(1)
-    form = {"csrf_token": csrf, "request_key": "synthetic-access-key-001", "return_to": "card"}
-    first = await client.post(f"/users/{student}/access", data=form)
-    assert "done=" in first.headers["location"]
-    assert "dup=1" in (await client.post(f"/users/{student}/access", data=form)).headers["location"]
-    assert "error=" in (await client.post(f"/users/{another}/access", data=form)).headers["location"]
+    csrf = CSRF_RE.search((await client.get("/users")).text).group(1)
+    form = {"csrf_token": csrf, "mode": "forever"}
+    assert "done=student" in (await client.post(f"/users/{student}/student", data=form)).headers["location"]
+    assert "done=already" in (await client.post(f"/users/{student}/student", data=form)).headers["location"]
 
     page = await client.get("/catalog/texts?section=other")
     before = re.search(r'name="orig:test.audit" value="([^"]*)"', page.text).group(1)
@@ -159,8 +155,8 @@ async def test_access_audit_rolls_back_and_deletion_keeps_only_technical_data(st
         assert await session.scalar(select(func.count()).select_from(AccessPeriod)) == 1
         assert await session.scalar(select(func.count()).select_from(AdminAiCall)) == 1
         assert await session.scalar(select(DiaryAnalysisUsage.count)) == 3
-    assert "Синтетический профиль" not in (await client.get(f"/users/{student}")).text
-    assert "Синтетический профиль" in (await client.get(f"/users/{another}")).text
+    found = (await client.get("/users?q=Синтетический")).text
+    assert f'id="user-{student}"' not in found and f'id="user-{another}"' in found
 
 
 async def test_ai_usage_section_is_gone_and_student_diary_stays_private(stage17):

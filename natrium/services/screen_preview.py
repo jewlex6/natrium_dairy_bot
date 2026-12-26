@@ -14,11 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from natrium.models import (
-    AccessPeriod, Assignment, Checklist, ChecklistLine, ContentItem, ContentProgress, Direction, DirectionWeek,
+    Assignment, Checklist, ChecklistLine, ContentItem, ContentProgress, Direction, DirectionWeek,
     FoodJournalEntry, Level, StreakDay, TelegramUser, UserAchievement, UserProfile, UserRewards,
 )
 from natrium.services import assignments as asg
 from natrium.services import content, food_journal, schedule
+from natrium.services.access import open_period
 from natrium.services.checklists import compose_line
 from natrium.services.habit_actions import Card, HabitContext, HabitError, Page, Screen
 from natrium.services.habit_screens import habit_screen
@@ -121,11 +122,7 @@ async def _student(session: AsyncSession, now: datetime, **profile) -> UserProfi
     await session.flush()
     row = UserProfile(user_id=user.id, timezone=TIMEZONE, **profile)
     session.add(row)
-    session.add(AccessPeriod(
-        user_id=user.id, starts_at=now - timedelta(days=30), ends_at=now + timedelta(days=30), days=60, kind="grant",
-        request_key=f"preview:{secrets.token_hex(16)}",
-    ))
-    await session.flush()
+    await open_period(session, user.id, starts_at=now - timedelta(days=30), ends_at=now + timedelta(days=30))
     return row
 
 

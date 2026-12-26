@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 
 from natrium.bot.app import build_dispatcher
 from natrium.models import BotText, TelegramUser, UserProfile
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.catalog import seed_catalog
 from tests.telegram import callback_update, command_update, make_bot, tg_user
 
@@ -24,7 +24,7 @@ async def _setup(session_factory, clock, settings, seed=True):
 async def _grant(session_factory, telegram_id, clock, key="k" * 20):
     async with session_factory() as s:
         uid = await s.scalar(select(TelegramUser.id).where(TelegramUser.telegram_id == telegram_id))
-        await grant_access(s, user_id=uid, request_key=key, now=clock.now())
+        await renew_access(s, uid, now=clock.now())
         await s.commit()
 
 
@@ -65,17 +65,15 @@ async def test_start_shows_active_and_expired_status(session_factory, clock, set
     settings = settings.model_copy(update={"support_contact": support_contact})
     bot, rec, dp = await _setup(session_factory, clock, settings)
     await dp.feed_update(bot, command_update("/start", tg_user()))
-    contact_hint = "Напиши @synthetic_support." if support_contact else "через организатора"
-    assert ("@synthetic_support" if support_contact else contact_hint) in rec.sent(SendMessage)[-1].text
-    await _grant(session_factory, 777, clock)  # 8 дек 09:00 UTC + 28 дн = 5 янв 12:00 МСК
-    ends_on = "05.01.2027 12:00:00 (Europe/Moscow, UTC+0300)"
+    contact_hint = "напиши @synthetic_support." if support_contact else "напиши администратору программы."
+    assert contact_hint in rec.sent(SendMessage)[-1].text
+    await _grant(session_factory, 777, clock)  # 8 дек 09:00 UTC + 28 дн = 5 янв 12:00 МСК, последний день — 5 января
+    ends_on = "5 января 2027"
 
-    edited_status = "✅ Доступ открыт до {ends_on}.\n<b>Инструкция редактора</b>{contact_line}"
+    edited_status = "✅ Доступ открыт до {ends_on}.\n<b>Инструкция редактора</b>"
     async with session_factory.begin() as session:
-        active = await session.get(BotText, "access.active")
+        active = await session.get(BotText, "access.until")
         active.body = edited_status
-        contact = await session.get(BotText, "access.contact_line")
-        contact.body = "Напиши {contact}."
         if onboarded:
             profile = await session.scalar(select(UserProfile))
             profile.onboarding_completed_at = clock.now()
@@ -87,14 +85,14 @@ async def test_start_shows_active_and_expired_status(session_factory, clock, set
         assert "<b>Инструкция редактора</b>" in active_message
     else:
         assert "Настрой программу в приложении" in active_message
-    assert "{contact_line}" not in active_message
+    assert "UTC" not in active_message
     async with session_factory() as session:
-        assert (await session.get(BotText, "access.active")).body == edited_status
+        assert (await session.get(BotText, "access.until")).body == edited_status
 
     clock.advance(days=29)
     await dp.feed_update(bot, command_update("/start", tg_user()))
     text = rec.sent(SendMessage)[-1].text
-    assert f"Доступ закончился {ends_on}" in text and "прогресс сохранён" in text
+    assert "Доступ на паузе" in text and "Прогресс сохранён" in text and ends_on not in text
     assert contact_hint in text
     [[button]] = rec.sent(SendMessage)[-1].reply_markup.inline_keyboard
     assert button.text == "Проверить доступ"

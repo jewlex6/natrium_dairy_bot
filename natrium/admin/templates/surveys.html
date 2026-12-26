@@ -42,7 +42,7 @@
   <li>
     <details class="student-item">
       <summary>
-        {{ m.student_avatar(name) }}
+        {{ m.avatar(name) }}
         <span class="students-person-details">
           <strong>{{ name }}</strong>{% if r.username and r.first_name %} <span class="muted">@{{ r.username }}</span>{% endif %}
           <span class="muted">{{ r.stage }} · {{ stage_titles.get(r.stage, "") }}{% if r.status != 'completed' %} · ответов {{ r.answered }} из {{ r.total }}{% endif %}</span>

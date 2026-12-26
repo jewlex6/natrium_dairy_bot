@@ -1,87 +1,109 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
-{% block title %}Ученики · Натриум{% endblock %}
-{% block content %}
-<div class="students-page students-list">
-<header class="students-hero">
-  <h1>Ученики</h1>
-  <nav class="students-access-metrics" aria-label="Фильтр по доступу{{ ' · результаты поиска' if q }}">
-    {% for code, title in tabs %}
-      <a href="/users?{{ ('q=' ~ (q | urlencode) ~ '&') if q }}access={{ code }}"{% if code == access %} class="on" aria-current="page"{% endif %}>
-        <strong>{{ counts[code] }}</strong>
-        <span>{{ title }}</span>
-      </a>
-    {% endfor %}
-  </nav>
-  <svg class="students-hero-art" viewBox="0 0 300 180" aria-hidden="true">
-    <g fill="none" stroke="#77636a" stroke-width="1.5"><circle cx="205" cy="91" r="82"/><circle cx="205" cy="91" r="64"/><path d="M12 150 260 28M45 176 292 55"/></g>
-    <g transform="translate(153 95) rotate(-26)">
-      <rect x="-126" y="-6" width="252" height="12" rx="6" fill="#f1dce2"/>
-      <rect x="-100" y="-37" width="20" height="74" rx="7" fill="#ef7d98"/><rect x="-76" y="-49" width="27" height="98" rx="9" fill="#e3194b"/>
-      <rect x="49" y="-49" width="27" height="98" rx="9" fill="#e3194b"/><rect x="80" y="-37" width="20" height="74" rx="7" fill="#ef7d98"/>
-      <path d="M-42 -2H42" stroke="#a88d95" stroke-width="2" stroke-dasharray="3 5"/>
-    </g>
-    <path d="m255 12 3 10 10 3-10 3-3 10-3-10-10-3 10-3z" fill="#ef7d98"/>
-  </svg>
-</header>
-<section class="students-filter-panel" aria-label="Поиск учеников">
-  <form method="get" action="/users" class="search students-search" role="search">
-    <label for="student-query">Имя, @username или Telegram ID</label>
-    <input id="student-query" name="q" type="search" value="{{ q }}" placeholder="Найти ученика">
-    {% if access != "all" %}<input type="hidden" name="access" value="{{ access }}">{% endif %}
-    <button type="submit">Найти</button>
-    {% if q %}<a class="students-reset" href="/users{% if access != 'all' %}?access={{ access }}{% endif %}">Сбросить</a>{% endif %}
-  </form>
-  {{ m.access_explanation() }}
-</section>
-{{ m.notices(notice, error) }}
+{% block title %}{{ tab_titles[tab] }} · Пользователи · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/lists.css"><link rel="stylesheet" href="/static/people.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
 
-{% if not rows %}
-  <p class="empty">{% if q %}Никого не нашли по запросу «{{ q }}».{% elif access != "all" %}В этой группе пока никого нет.{% else %}Пока никто не написал боту /start. Ученик появится здесь после первого входа.{% endif %}</p>
-{% else %}
-<ul class="students-items" role="list" aria-label="Список учеников">
-  {% for row in rows %}
-    {% set u = row.user %}{% set st = row.status %}
-    <li>
-      <details id="user-{{ u.id }}" class="student-item{% if notice and notice.user_id == u.id %} highlight{% endif %}">
-        <summary>
-          {{ m.student_avatar(u.display_name) }}
-          <span class="students-person-details">
-            <strong>{{ u.display_name }}</strong>{% if row.is_demo %} <span class="badge demo">демо</span>{% endif %}{% if row.is_trainer %} <span class="badge">тренер</span>{% endif %}
-            {% if u.username %}<span class="muted">@{{ u.username }}</span>{% endif %}
-          </span>
-          {{ m.access_badge(st) }}
-          <span class="student-toggle" aria-hidden="true">
-            <span class="student-expand">Развернуть</span>
-            <span class="student-collapse">Свернуть</span>
-            <span class="student-chevron"></span>
-          </span>
-        </summary>
-        <div class="student-body">
-          <dl class="student-facts">
-            <div><dt>Telegram ID</dt><dd><code>{{ u.telegram_id }}</code></dd></div>
-            <div><dt>Доступ</dt><dd>{{ m.access_status(st, row.timezone) }}</dd></div>
-            <div><dt>Последняя отметка</dt><dd>{% if row.last_answer_at %}{{ row.last_answer_at | dt }}{% else %}<span class="muted">ещё не отмечал</span>{% endif %}</dd></div>
-            <div><dt>Неделя</dt><dd>{{ row.week }}</dd></div>
-            <div><dt>Тренер</dt><dd>{% if row.trainer %}@{{ row.trainer }}{% else %}<span class="muted">не назначен</span>{% endif %}</dd></div>
-          </dl>
-          <div class="student-actions">
-            <a class="student-profile-link" href="/users/{{ u.id }}{% if list_query %}?{{ list_query }}{% endif %}">Открыть профиль</a>
-            {% if "access.write" in permissions %}
-            <form method="post" action="/users/{{ u.id }}/access" class="grant" data-confirm="Изменить доступ ученика {{ u.display_name }} на {{ period_days }} дн.?">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="request_key" value="{{ row.request_key }}">
-              {{ m.list_context(q, access, page) }}
-              <button class="secondary" type="submit">{{ m.access_action(st, period_days) }}</button>
-            </form>
+{% set can_write = "access.write" in permissions %}
+
+{% block content %}
+<div class="catalog-page le lv pp" data-people>
+  <header class="le-head">
+    <h1>Пользователи</h1>
+    <p>Все пользователи бота: кому открыт доступ и у кого он закончился</p>
+  </header>
+
+  <div class="le-center">
+    {% if notice %}
+    <p class="alert ok pp-notice" role="status">{{ notice.text }}
+      {% if notice.href %}<a href="{{ notice.href }}">{{ notice.link }}</a>{% endif %}</p>
+    {% endif %}
+    {% if error and not dialog %}<p class="alert error pp-notice" role="alert">{{ error }}</p>{% endif %}
+
+    <section class="le-section pp-contact" aria-labelledby="pp-contact-title">
+      <div class="pp-contact-edit">
+        <h2 id="pp-contact-title">Кому писать за доступом</h2>
+        {% if can_write %}
+        <form method="post" action="/users/contact" class="pp-contact-form">
+          {{ m.list_state(csrf_token, q, tab, page) }}
+          <label class="le-sr" for="pp-contact-input">@username администратора</label>
+          <input id="pp-contact-input" name="contact" type="text" value="{{ contact_value }}" placeholder="@username"
+                 maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" data-contact-input
+                 {% if contact_error %}aria-invalid="true" aria-describedby="pp-contact-error"{% endif %}>
+          <button type="submit">Сохранить</button>
+        </form>
+        {% else %}
+        <div class="pp-contact-form"><input type="text" value="{{ contact_value }}" placeholder="не задан" readonly aria-label="@username администратора"></div>
+        {% endif %}
+        {% if contact_error %}<p class="field-error" id="pp-contact-error" role="alert">{{ contact_error }}</p>{% endif %}
+        {% if not contact %}
+        <p class="pp-warn" data-contact-warning>Контакт не задан: бот отвечает без ссылки.</p>
+        {% endif %}
+      </div>
+      <div class="pp-sample">
+        <span>Бот ответит тому, у кого нет доступа:</span>
+        <p data-sample data-fallback="{{ contact_fallback }}">{{ sample_before }}{% if sample_has_contact %}<strong data-sample-contact>{{ ('@' ~ contact) if contact else contact_fallback }}</strong>{% endif %}{{ sample_after }}</p>
+      </div>
+    </section>
+
+    <nav class="le-directions pp-tabs" aria-label="Вкладки">
+      {% for code, title in tab_titles.items() %}
+      <a href="{{ tab_url(code) }}"{% if code == tab %} aria-current="page"{% endif %}>{{ title }} <b>{{ found.counts[code] }}</b></a>
+      {% endfor %}
+    </nav>
+
+    <form method="get" action="/users" class="tx-search pp-search" role="search">
+      {% if tab != "users" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+      <label class="le-sr" for="pp-q">Имя, @username или Telegram ID</label>
+      <input id="pp-q" type="search" name="q" value="{{ q }}" placeholder="Имя, @username или ID">
+      <button type="submit" class="secondary">Найти</button>
+      {% if q %}<a class="pp-reset" href="/users{% if tab != 'users' %}?tab={{ tab }}{% endif %}">Сбросить</a>{% endif %}
+    </form>
+
+    {% if not found.rows %}
+    <p class="pp-empty">{% if q %}В этой вкладке никого не нашли по запросу «{{ q }}».{% else %}{{ empty_text }}{% endif %}</p>
+    {% else %}
+    <ul class="lv-list pp-list" role="list" aria-label="{{ tab_titles[tab] }}">
+      {% for row in found.rows %}
+      {% set u = row.user %}
+      <li class="pp-item" id="user-{{ u.id }}">
+        <div class="lv-row pp-row">
+          {{ m.avatar(row.name or u.username or "", "pp-avatar") }}
+          <div class="lv-body">
+            <span class="lv-title">{{ row.name or "Без имени" }}
+              {% if row.is_demo %}<span class="badge demo">демо</span>{% endif %}
+              {% if row.is_trainer %}<span class="badge">тренер</span>{% endif %}</span>
+            <span class="pp-sub">{% if u.username %}@{{ u.username }}{% else %}без username{% endif %}</span>
+            {% if tab == "expired" %}<span class="pp-sub">доступ закончился {{ term_date(row) }}</span>{% endif %}
+          </div>
+          <div class="pp-actions">
+            {% if tab == "users" and row.is_demo and demo_links %}
+            <a class="pp-button" href="/users/{{ u.id }}/demo">Демо-панель</a>
+            {% endif %}
+            {% if can_write and tab != "students" %}
+            <a class="pp-button{{ ' is-primary' if tab == 'users' else '' }}" href="{{ form_url(u.id) }}" data-term
+               data-action="/users/{{ u.id }}/student" data-name="{{ u.display_name }}" data-title="Сделать учеником"
+               data-progress="{{ 1 if row.has_progress else 0 }}">{{ "Сделать учеником" if tab == "users" else "Вернуть в ученики" }}</a>
+            {% endif %}
+            {% if tab != "users" %}
+            <a class="pp-button pp-profile-link" href="{{ profile_url(u.id) }}">Профиль</a>
             {% endif %}
           </div>
         </div>
-      </details>
-    </li>
-  {% endfor %}
-</ul>
-{{ m.pager("/users", (("q=" ~ (q | urlencode)) if q else "") ~ ("&" if q and access != "all" else "") ~ (("access=" ~ access) if access != "all" else ""), page, pages) }}
-{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if found.pages > 1 %}
+    <nav class="pager" aria-label="Страницы">
+      {% if page > 1 %}<a href="{{ page_url(page - 1) }}">← Назад</a>{% endif %}
+      <span>Страница {{ page }} из {{ found.pages }}</span>
+      {% if page < found.pages %}<a href="{{ page_url(page + 1) }}">Дальше →</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% endif %}
+  </div>
+
+  {% include "_term_dialog.html" %}
 </div>
+<script src="/static/people.js" defer></script>
 {% endblock %}

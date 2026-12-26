@@ -49,7 +49,7 @@ def permissions_for(role: str) -> frozenset[Permission]:
 
 
 def record_change(
-    session: AsyncSession, *, actor_id: int, action: str, object_key: int | str,
+    session: AsyncSession, *, actor_id: int | None, action: str, object_key: int | str,
     now: datetime, user_id: int | None = None,
 ) -> None:
     session.add(AdminAuditEvent(

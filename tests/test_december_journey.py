@@ -29,7 +29,7 @@ async def test_december_full_journey(dworld):  # noqa: F811
         calendar = player.calendar(19 * 7)
         at = player.slot(calendar.first) - timedelta(days=1)
         await player.onboard(at, start_date=calendar.first)
-        await player.grant_covering(at, through=world.clock.now())
+        await player.grant(at)
         for week in range(1, 20):
             level = (week - 1) // 2
             done = {direction: goals[level] for direction, goals in targets.items() if level < len(goals)}

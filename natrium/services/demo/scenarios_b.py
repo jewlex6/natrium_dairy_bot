@@ -9,7 +9,7 @@
 from datetime import datetime, timedelta
 
 from natrium.services.demo.history import HistoryPlayer
-from natrium.services.demo.scenarios import Scenario, _access_through, begin, conclude, register
+from natrium.services.demo.scenarios import Scenario, begin, conclude, register
 
 ACTIVITY_LEVELS = ("walk_20", "strength_mini", "walk_30", "walk_45", "additional_training",
                    "strength_twice", "walk_60", "walk_75", "combined_training")
@@ -38,7 +38,7 @@ async def _start(session, user, now, settings, days: int, levels: dict):
     cal = p.calendar(days)
     at = p.slot(cal.first) - timedelta(days=1)
     await p.onboard(at, levels=levels, start_date=cal.first)
-    await p.grant_covering(at, through=_access_through(now))
+    await p.grant(at)
     return p, cal
 
 

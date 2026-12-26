@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.config import Settings
 from natrium.models import BotOutbox, Survey, SurveyAnswer, SurveyOption, SurveyQuestion, SurveySettings, UserProfile
-from natrium.services.access import format_access_end, get_access_status
+from natrium.services.access import format_access_day, get_access_status
 from natrium.services.catalog_admin import EditConflict, ValidationFailed
 from natrium.services.events import record_event
 from natrium.services.habit_actions import Card, HabitContext, HabitError, STALE, SurveyView
@@ -182,23 +182,15 @@ async def done_text(
 ) -> str:
     """Спасибо, статус доступа, как продлить; после варианта offers_trainer — строка про сопровождение с тренером."""
     t = await load_texts(session, [
-        "survey.done", "survey.done.active", "survey.done.expired", "survey.done.none", "survey.done.contact",
-        "survey.done.no_contact", "survey.done.coach", "trainer.survey_contact",
+        "survey.done", "survey.done.active", "survey.done.until", "survey.done.expired", "survey.done.none",
+        "survey.done.contact", "survey.done.coach", "trainer.survey_contact",
     ])
     status = await get_access_status(session, user_id, now=now)
-    tz = (await session.scalar(select(UserProfile.timezone).where(UserProfile.user_id == user_id))) or settings.default_timezone
-    ends_on = format_access_end(status.ends_at, tz) if status.ends_at else ""
-    access = render(t[f"survey.done.{status.state}"], ends_on=ends_on)
-    if ends_on and escape(ends_on) not in access:
-        label = "Доступ открыт до" if status.is_active else "Доступ закончился"
-        access += f"\n{label} {escape(ends_on)}."
+    ends_on = format_access_day(status.ends_at, settings.default_timezone) if status.ends_at else ""
+    key = "until" if status.is_active and status.ends_at else status.text_state
+    access = render(t[f"survey.done.{key}"], ends_on=ends_on)
     who, is_trainer = await student_contact(session, user_id, settings)
-    contact = (
-        render(t["trainer.survey_contact" if is_trainer else "survey.done.contact"], contact=who)
-        if who else t["survey.done.no_contact"]
-    )
-    if not who:
-        contact += "\nСвяжись с администратором через организатора, который пригласил тебя в бот."
+    contact = render(t["trainer.survey_contact" if is_trainer else "survey.done.contact"], contact=who)
     offers = (await session.execute(
         select(SurveyQuestion.key, SurveyOption.key).join(SurveyOption, SurveyOption.question_id == SurveyQuestion.id)
         .where(SurveyOption.offers_trainer)

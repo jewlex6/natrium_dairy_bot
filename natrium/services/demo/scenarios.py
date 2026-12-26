@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.config import Settings
 from natrium.models import TelegramUser
-from natrium.services.demo.constants import DEMO_ACCESS_DAYS, DEMO_FUTURE_ACCESS_DAYS
 from natrium.services.demo.guard import ensure_demo
 from natrium.services.demo.history import HistoryPlayer
 from natrium.services.demo.reset import reset_student
@@ -72,22 +71,18 @@ DIRECTIONS = ("nutrition", "sleep", "activity")
 STAGE_PATTERN = {"nutrition": (5, 6, 5, 6), "sleep": (6, 5, 6, 5), "activity": (4, 6, 5, 7)}
 
 
-def _access_through(now: datetime) -> datetime:
-    return now + timedelta(days=DEMO_FUTURE_ACCESS_DAYS)
-
-
 # --- 1. Новый ученик ----------------------------------------------------------------------------------------------
 
 async def prepare_new_student(session, user, now, settings) -> str:
     p = await begin(session, user, now, settings)
-    await p.grant(now, DEMO_ACCESS_DAYS)
+    await p.grant(now)
     return await conclude(session, user, NEW_STUDENT, p, now,
-                          f"Ученик сброшен до состояния «до /start», доступ выдан на {DEMO_ACCESS_DAYS} дн.", history=False)
+                          "Ученик сброшен до состояния «до /start», доступ открыт бессрочно.", history=False)
 
 
 NEW_STUDENT = register(Scenario(
     "new_student", "Новый ученик",
-    "Сброс до состояния «до /start» и доступ на 28 дней: можно пройти приветствие и три карточки заданий.",
+    "Сброс до состояния «до /start», доступ открыт: можно пройти приветствие и три карточки заданий.",
     "Отправьте боту /start: приветствие с кнопками «Начать» и «Как работает бот», затем настройка и три карточки.",
     prepare_new_student,
 ))
@@ -100,7 +95,7 @@ async def prepare_week_close(session, user, now, settings) -> str:
     cal = p.calendar(14)
     at = p.slot(cal.first) - timedelta(days=1)
     await p.onboard(at, start_date=cal.first)
-    await p.grant_covering(at, through=_access_through(now))
+    await p.grant(at)
     # неделя 1: все направления на цели (6 из 7), последний день — «не сегодня»
     await p.play_week(cal.first, {d: 6 for d in DIRECTIONS})
     # неделя 2: активность 7 из 7 (вторая успешная неделя подряд → чек-поинт), остальные чуть ниже цели;
@@ -125,9 +120,10 @@ async def prepare_expired(session, user, now, settings) -> str:
     days = 14
     cal = p.calendar(days)
     # один период ровно на историю: заканчивается через час после слота последнего дня, то есть до `now`
-    at = p.slot(cal.last) + timedelta(hours=1) - timedelta(days=days)
+    until = p.slot(cal.last) + timedelta(hours=1)
+    at = until - timedelta(days=days)
     await p.onboard(at, start_date=cal.first)
-    await p.grant(at, days)
+    await p.grant(at, until=until)
     await p.play_week(cal.first, {"nutrition": 6, "sleep": 5, "activity": 6})
     await p.play_week(cal.first + timedelta(days=7), {"nutrition": 5, "sleep": 6, "activity": 5})
     return await conclude(session, user, EXPIRED, p, now, "История: 2 недели, доступ закончился после последнего дня.")
@@ -135,8 +131,8 @@ async def prepare_expired(session, user, now, settings) -> str:
 
 EXPIRED = register(Scenario(
     "expired", "Истёкший доступ",
-    "Две закрытые недели истории, доступ уже закончился. Новых чек-листов нет, пока доступ не продлён.",
-    "Новых чек-листов нет; /start показывает, что доступ закончился. После продления доступа (кнопка в карточке "
+    "Две закрытые недели истории, доступ уже закончился. Новых чек-листов нет, пока доступ не вернут.",
+    "Новых чек-листов нет; /start показывает, что доступ на паузе. После возврата доступа (кнопка в карточке "
     "ученика) и «Следующего дня» придёт чек-лист: день, очки, серия и уровни сохранены.",
     prepare_expired,
 ))
@@ -149,7 +145,7 @@ async def prepare_stage_end(session, user, now, settings) -> str:
     cal = p.calendar(28)
     at = p.slot(cal.first) - timedelta(days=1)
     await p.onboard(at, start_date=cal.first)
-    await p.grant_covering(at, through=_access_through(now))
+    await p.grant(at)
     for week in range(4):
         done = {d: STAGE_PATTERN[d][week] for d in DIRECTIONS}
         await p.play_week(cal.first + timedelta(days=7 * week), done, close_last=week < 3)

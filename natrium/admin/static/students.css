@@ -1,4 +1,4 @@
-/* Students and surveys */
+/* Страница «Опросы». */
 .students-page { min-width: 0; color: var(--ink); }
 .students-page .students-hero {
   position: relative; overflow: hidden; isolation: isolate;
@@ -14,56 +14,17 @@
 .students-page .students-hero-metrics strong { font: 600 1.6rem/1.2 "Unbounded Variable", sans-serif; color: #fff; }
 .students-page .students-hero-metrics span { font-size: .79rem; color: #e2d8da; }
 .students-page .students-filter-panel { background: var(--p); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin-bottom: 22px; display: grid; gap: 14px; }
-.students-page .students-search { max-width: 640px; grid-template-columns: minmax(0, 1fr) auto auto; }
-.students-page .students-reset { display: flex; align-items: center; padding-inline: 8px; color: var(--ri); }
 .students-page .students-tabs { margin: 0; gap: 6px; }
 .students-page .students-tabs a { gap: 8px; border: 1px solid var(--line); color: var(--ink); background: var(--tile); font-weight: 700; }
 .students-page .students-tabs a.on { background: var(--rs); color: var(--ri); border-color: var(--ri); }
 .students-page .students-tabs a span { background: var(--p); border-radius: 999px; padding: 1px 8px; font-size: .78rem; color: var(--mu); }
 .students-page .students-tabs a.on span { color: var(--ri); }
-.students-page .students-person { display: flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; min-height: 44px; }
-.students-page .students-person:hover strong, .students-page .students-person:hover > span:last-child { text-decoration: underline; }
 .students-page .students-avatar { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 15px; flex: 0 0 auto; background: var(--rs); color: var(--ri); font-weight: 800; }
-.students-page .student-profile { border-radius: 22px; }
-.students-page .students-profile-heading { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
-.students-page .students-profile-heading .students-avatar { width: 64px; height: 64px; border-radius: 21px; font-size: 1.5rem; }
-.students-page .students-profile-heading h1 { margin: 0; }
-.students-page .students-profile-heading p { margin: 5px 0 0; color: var(--mu); }
-.students-page .students-copy { min-height: 32px; padding: 3px 9px; font-size: .8rem; }
-.students-page .students-copy[hidden] { display: none; }
-.students-page .students-copy-status { color: var(--ri); font-size: .8rem; }
-.students-page .students-section-nav { position: sticky; top: 0; z-index: 4; display: flex; gap: 5px; overflow-x: auto; background: var(--p); border: 1px solid var(--line); border-radius: 15px; padding: 6px; margin-bottom: 16px; scrollbar-width: thin; }
-.students-page .students-section-nav a { display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 40px; padding: 5px 12px; border-radius: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: .86rem; }
-.students-page .students-section-nav a:hover, .students-page .students-section-nav a[aria-current] { color: var(--ri); background: var(--rs); }
-.students-page section[id], .students-page tr[id], .students-page article[id] { scroll-margin-top: 72px; }
-.students-page .students-progress { background: #2b2527; color: #fff; padding: 20px; border-radius: 20px; margin-bottom: 20px; }
-.students-page .students-progress-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.students-page .students-progress-heading span { color: #e2d8da; font-size: .85rem; }
-.students-page .students-progress-heading h3 { font: 600 1.25rem/1.3 "Unbounded Variable", sans-serif; margin: 3px 0; color: #fff; }
-.students-page .students-barbell { display: block; width: min(100%, 400px); height: auto; margin: 8px auto; }
-.students-page .students-plate.done { fill: #e3194b; }
-.students-page .students-plate.current { fill: #ef7d98; stroke: #fff; stroke-width: 1.5; }
-.students-page .students-plate.future { fill: #51464a; stroke: #8b787e; stroke-width: 1; }
-.students-page .students-stage-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; align-items: start; }
-.students-page .students-stage { background: #ffffff0e; border-radius: 12px; padding: 8px; color: #e2d8da; }
-.students-page .students-stage.done { background: #e3194b29; }
-.students-page .students-stage.current { background: #ef7d9830; outline: 1px solid #ef7d98; }
-.students-page .students-stage summary { display: grid; gap: 4px; min-height: 44px; padding: 0; list-style: none; font-size: .82rem; }
-.students-page .students-stage summary::-webkit-details-marker { display: none; }
-.students-page .students-stage summary > span { display: grid; place-items: center; width: 26px; height: 26px; background: #ffffff17; border-radius: 8px; color: #fff; }
-.students-page .students-stage.done summary > span { background: #b80f3a; }
-.students-page .students-stage.current summary > span { background: #ef7d98; color: #2b2527; }
-.students-page .students-stage small { font-size: .74rem; font-weight: 500; }
-.students-page .students-stage a { display: block; }
-.students-page .students-stage summary small::after { content: " +"; }
-.students-page .students-stage[open] summary small::after { content: " −"; }
-.students-page .students-stage p, .students-page .students-stage a { font-size: .8rem; margin: 8px 0 0; color: #f7ced9; }
 .students-page .students-survey-answer { padding: 7px 0; display: grid; gap: 2px; }
 .students-page .students-survey-answer + .students-survey-answer { border-top: 1px solid var(--line); }
 .students-page .students-survey-answer strong { font-weight: 650; }
 @media (max-width: 1000px) {
   .students-page .students-hero-art { opacity: .38; }
-  .students-page .students-stage-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .students-page .students-hero { padding: 19px; }
@@ -71,85 +32,13 @@
   .students-page .students-hero-metrics { gap: 5px; }
   .students-page .students-hero-metrics div { flex: 1 1 90px; min-width: 0; padding: 9px; }
   .students-page .students-hero-metrics strong { font-size: 1.25rem; }
-  .students-page .students-search { grid-template-columns: minmax(0, 1fr) auto; }
-  .students-page .students-reset { grid-column: 1 / -1; min-height: 36px; }
-  .students-page .students-stage-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .students-page .students-progress { padding: 14px; }
-  .students-page .students-progress-heading { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .students-page *, .students-page *::before, .students-page *::after { scroll-behavior: auto; }
 }
-
-.students-page .students-progress :focus-visible { outline-color: #fff; }
 .students-page .students-hero-art { pointer-events: none; }
 .students-page .students-survey-answers { margin-top: 12px; border-top: 1px solid var(--line); }
-
-/* Students overview: the metrics are the access filters. */
-.students-list .students-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(100px, 23%);
-  grid-template-areas: "heading art" "metrics art";
-  gap: 14px 18px;
-  align-items: center;
-  padding: 20px 24px;
-  margin-bottom: 12px;
-}
-.students-list .students-hero h1 { grid-area: heading; margin: 0; }
-.students-list .students-hero-art {
-  grid-area: art;
-  position: static;
-  width: 100%;
-  height: auto;
-  max-height: 132px;
-  opacity: 1;
-}
-.students-list .students-access-metrics {
-  grid-area: metrics;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-.students-list .students-access-metrics a {
-  display: grid;
-  gap: 3px;
-  align-content: center;
-  min-width: 0;
-  min-height: 66px;
-  padding: 9px 12px;
-  border: 1px solid #ffffff24;
-  border-radius: 13px;
-  color: #e2d8da;
-  background: #ffffff10;
-  text-decoration: none;
-}
-.students-list .students-access-metrics a strong {
-  color: #fff;
-  font: 600 clamp(1.2rem, 2vw, 1.55rem)/1.2 "Unbounded Variable", sans-serif;
-}
-.students-list .students-access-metrics a span { font-size: .8rem; font-weight: 700; }
-.students-list .students-access-metrics a:hover { color: #fff; background: #ffffff25; border-color: #ffffff70; }
-.students-list .students-access-metrics a[aria-current="page"] {
-  background: #653244;
-  border-color: #ef7d98;
-  color: #fff;
-}
-.students-list .students-access-metrics a[aria-current="page"]:hover { background: #79374d; }
-.students-list .students-access-metrics a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.students-list .students-filter-panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px 16px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-}
-.students-list .students-search { flex: 1 1 320px; max-width: 640px; gap: 3px 8px; }
-.students-list .students-search button { padding-block: 8px; }
-.students-list .students-filter-panel .access-help { margin: 0; flex: 0 1 auto; max-width: 100%; }
-.students-list .students-filter-panel .access-help[open] { flex: 1 0 100%; }
-.students-list .students-filter-panel .access-help summary { min-height: 44px; padding-block: 10px; font-size: .85rem; }
-/* Independent expandable student cards. */
+/* Раскрывающиеся карточки ответов. */
 .students-list .students-items { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .students-list .student-item {
   background: var(--p);
@@ -158,7 +47,6 @@
   scroll-margin-top: 72px;
   overflow-wrap: anywhere;
 }
-.students-list .student-item.highlight { background: var(--hl); border-color: var(--ri); }
 .students-list .student-item > summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -209,17 +97,6 @@
 .students-list .student-facts dd { margin: 3px 0 0; font-size: .9rem; }
 .students-list .student-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
 .students-list .student-profile-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
-.students-list .student-actions .grant button.secondary {
-  max-width: 100%;
-  min-height: 44px;
-  padding: 7px 12px;
-  border: 1px solid transparent;
-  background: var(--rs);
-  color: var(--ri);
-  line-height: 1.35;
-  font-size: .8rem;
-}
-.students-list .student-actions .grant button.secondary:hover { border-color: var(--ri); filter: none; }
 @media (max-width: 1000px) {
   .students-list .student-item .student-toggle > .student-expand,
   .students-list .student-item[open] .student-toggle > .student-collapse { display: none; }
@@ -227,22 +104,7 @@
 @media (prefers-reduced-motion: reduce) {
   .students-list .student-chevron { transition: none; }
 }
-@media (max-width: 1100px) {
-  .students-list .students-access-metrics a { padding-inline: 9px; }
-}
 @media (max-width: 760px) {
-  .students-list .students-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(75px, 28%);
-    grid-template-areas: "heading art" "metrics metrics";
-    gap: 8px;
-    padding: 14px 16px;
-  }
-  .students-list .students-hero-art { max-height: 54px; }
-  .students-list .students-access-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .students-list .students-access-metrics a { padding: 8px 10px; min-height: 58px; }
-  .students-list .students-filter-panel { padding: 10px; gap: 8px; }
-  .students-list .students-search { flex-basis: 100%; }
-  .students-list .students-filter-panel .access-help { flex-basis: 100%; }
   .students-list .student-item > summary { gap: 8px; padding: 9px 10px; }
   .students-list .student-body { padding: 10px; }
 }
@@ -252,17 +114,4 @@
   .students-list .student-item > summary > .students-person-details { grid-column: 2; grid-row: 1; }
   .students-list .student-item > summary > .badge { grid-column: 2; grid-row: 2; justify-self: start; }
   .students-list .student-toggle { grid-column: 3; grid-row: 1 / span 2; }
-  .students-list .student-actions .grant { flex-basis: 100%; }
 }
-@media (min-width: 801px) and (max-width: 1020px) {
-  .students-list .students-hero { grid-template-columns: minmax(0, 1fr) minmax(90px, 22%); grid-template-areas: "heading art" "metrics metrics"; }
-  .students-list .students-hero-art { max-height: 63px; }
-}
-
-/* Очки демо-ученика: число редактируется прямо на месте. */
-.students-points { display: grid; gap: 6px; margin-bottom: 18px; }
-.students-points label { font-weight: 700; }
-.students-points p { margin: 0; }
-.students-points-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.students-points-row input { width: 9ch; box-sizing: content-box; padding: 6px 14px; font: 600 28px/1.3 "Unbounded Variable", Unbounded, sans-serif; appearance: textfield; }
-.students-points-row input::-webkit-inner-spin-button, .students-points-row input::-webkit-outer-spin-button { appearance: none; margin: 0; }

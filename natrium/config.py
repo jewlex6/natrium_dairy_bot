@@ -32,7 +32,6 @@ class Settings(BaseSettings):
 
     support_contact: str | None = None
     default_timezone: str = "Europe/Moscow"
-    access_period_days: int = Field(default=28, ge=1, le=365)
 
     # Канал с постами для карточек «Глубже» (номер поста берётся из url https://t.me/<канал>/<номер>).
     content_channel: str = "@natriumcf"

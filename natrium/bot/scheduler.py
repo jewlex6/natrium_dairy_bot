@@ -11,12 +11,14 @@
   1б. demo   — только при settings.demo_mode: фаза 2 «Следующего дня» (выдача чек-листа демо-ученику в слот
               следующей отчётной даты) и «ночное окно» (сообщения демо-учеников не ждут 08:00); см.
               services/demo/next_day.py. Других учеников шаг не касается;
-  1в. outbox — сообщения прогрессии (итог недели, предложения, чек-поинт, привычки) из bot_outbox: захват
+  1в. access — доступ, закончившийся по дате: сообщение «Доступ на паузе» в очередь, один раз на период
+              (services/students.notify_expired); ночью оно ждёт до 08:00;
+  1г. outbox — сообщения прогрессии (итог недели, предложения, чек-поинт, привычки) из bot_outbox: захват
               условным UPDATE pending → sending, commit, отправка, sent / uncertain / failed; at-most-once.
               Итоги и предложения уходят и при истёкшем доступе: это результат уже прошедшей недели;
-  1г. trainers — уведомления тренерам из trainer_notifications (bot/trainer_sender.py): только тем, у кого
+  1д. trainers — уведомления тренерам из trainer_notifications (bot/trainer_sender.py): только тем, у кого
               есть диалог с ботом и он не заблокирован; остальные ждут без срока;
-  1д. early  — запросы «Отправить сейчас» из Mini App (services/early_checklist.py), каждый ученик в своей
+  1е. early  — запросы «Отправить сейчас» из Mini App (services/early_checklist.py), каждый ученик в своей
               транзакции: ждёт, пока закрыты прежние чек-листы и неделя, затем выдаёт следующий раньше слота;
               если условия пропали, снимает запрос и возвращает дневную попытку;
   2. issue  — для пользователей с активным доступом: алгоритм следующей отчётной даты
@@ -68,6 +70,7 @@ from natrium.services.checklists import close_checklist, continuous_access_start
 from natrium.services.progression import close_due_weeks_detailed
 from natrium.services.rewards import rebuild_rewards
 from natrium.services.schedule import reminder_action
+from natrium.services.students import notify_expired
 from natrium.services.texts import format_report_date, text
 
 from natrium.runtime_health import record_tick_error
@@ -136,7 +139,7 @@ class ChecklistScheduler:
         steps = [self._close, self._weeks]
         if self.settings.demo_mode:
             steps.append(self._demo)
-        steps += [self._outbox, self._trainers, self._early, self._issue, self._deliver, self._remind]
+        steps += [self._access, self._outbox, self._trainers, self._early, self._issue, self._deliver, self._remind]
         for step in steps:
             try:
                 await step()
@@ -218,6 +221,9 @@ class ChecklistScheduler:
         return await send_outbox_message(
             self.bot, self.session_factory, self.clock, outbox_id, settings=self.settings, habits_only=True,
         )
+
+    async def _access(self) -> None:
+        await notify_expired(self.session_factory, now=self.clock.now(), settings=self.settings)
 
     async def _trainers(self) -> None:
         await flush_notifications(self.bot, self.session_factory, self.clock)

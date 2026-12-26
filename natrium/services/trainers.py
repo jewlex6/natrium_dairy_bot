@@ -1,9 +1,8 @@
-"""Тренеры: назначение ученику, опознание по диалогу, контакт для продления и постановка уведомлений.
+"""Тренеры: назначение ученику, опознание по диалогу, контакт ученика и постановка уведомлений.
 
 Сервис не вызывает Telegram и не коммитит.
 """
 
-import re
 from datetime import datetime
 
 from sqlalchemy import delete, func, select, update
@@ -11,22 +10,19 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from natrium.config import Settings
+from natrium.config import Settings, get_settings
 from natrium.models import TelegramUser, Trainer, TrainerNotification
-from natrium.services.access import format_access_end, get_access_status
+from natrium.services.access import format_access_day, get_access_status
+from natrium.services.admin_contact import PREFIX_RE, USERNAME_RE, contact_text
 from natrium.services.admins import record_change
 from natrium.services.texts import load_texts, render
-
-USERNAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{3,31}")
-_PREFIX_RE = re.compile(r"^(?:(?:https?://)?t\.me/|@)", re.IGNORECASE)
-
 
 class TrainerError(ValueError):
     """Текст понятен администратору."""
 
 
 def normalize_username(value: str) -> str:
-    name = _PREFIX_RE.sub("", (value or "").strip(), count=1).rstrip("/")
+    name = PREFIX_RE.sub("", (value or "").strip(), count=1).rstrip("/")
     if not USERNAME_RE.fullmatch(name):
         raise TrainerError(
             "Некорректный username тренера: нужны 4–32 символа (латиница, цифры, _), первый символ — буква. "
@@ -140,15 +136,15 @@ async def resolve_trainer(
     return trainer
 
 
-async def student_contact(session: AsyncSession, user_id: int, settings: Settings) -> tuple[str | None, bool]:
-    """(контакт для продления, это тренер ученика). Без тренера — SUPPORT_CONTACT или None."""
+async def student_contact(session: AsyncSession, user_id: int, settings: Settings) -> tuple[str, bool]:
+    """(кому писать ученику, это его тренер). Без тренера — контакт администратора."""
     username = await session.scalar(
         select(Trainer.username).join(TelegramUser, TelegramUser.trainer_id == Trainer.id)
         .where(TelegramUser.id == user_id)
     )
     if username:
         return f"@{username}", True
-    return settings.support_contact or None, False
+    return await contact_text(session, settings), False
 
 
 async def enqueue_notification(
@@ -163,7 +159,7 @@ async def enqueue_notification(
 
 
 async def notify_stage_completed(
-    session: AsyncSession, user_id: int, stage_data: dict, *, now: datetime, tz: str, not_before: datetime,
+    session: AsyncSession, user_id: int, stage_data: dict, *, now: datetime, not_before: datetime,
 ) -> None:
     """Ставит тренеру ученика уведомление о пройденном этапе. Без тренера ничего не делает."""
     student = await session.scalar(
@@ -172,9 +168,9 @@ async def notify_stage_completed(
     if student is None or student.trainer_id is None:
         return
     status = await get_access_status(session, user_id, now=now)
-    access_key = f"trainer.access_{status.state}"
+    access_key = "trainer.access_until" if status.is_active and status.ends_at else f"trainer.access_{status.text_state}"
     texts = await load_texts(session, ["trainer.stage_completed", access_key])
-    ends_on = format_access_end(status.ends_at, tz) if status.ends_at else ""
+    ends_on = format_access_day(status.ends_at, get_settings().default_timezone) if status.ends_at else ""
     stage = stage_data["stage"]
     body = render(
         texts["trainer.stage_completed"], student=student.display_name,

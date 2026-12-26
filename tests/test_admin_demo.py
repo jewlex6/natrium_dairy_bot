@@ -9,6 +9,7 @@ from sqlalchemy import update
 from natrium.admin import demo
 from natrium.admin.app import create_app
 from natrium.models import TelegramUser
+from natrium.services.access import open_period
 from natrium.services.admins import create_admin
 from natrium.services.users import TelegramIdentity, register_user
 
@@ -26,6 +27,8 @@ async def ids(session_factory, clock):
             user, _ = await register_user(s, TelegramIdentity(telegram_id=2000 + i, first_name=name),
                                           now=clock.now(), default_timezone="Europe/Moscow")
             out.append(user.id)
+        for uid in out:  # профиль с демо-панелью есть только у учеников
+            await open_period(s, uid, starts_at=clock.now())
         await s.commit()
     return out
 
@@ -63,7 +66,7 @@ async def test_demo_mode_off_hides_panel_and_route_even_for_demo_student(session
     await mark_demo(session_factory, ids[0])
     client, _ = await make_client(session_factory, settings, clock, demo_mode=False)
     async with client:
-        card = await client.get(f"/users/{ids[0]}")
+        card = await client.get(f"/users/{ids[0]}?section=demo", follow_redirects=True)
         assert card.status_code == 200 and PANEL not in card.text and "Демо-панель" not in card.text
         assert 'class="badge demo"' in card.text  # метка — данные ученика, видна всегда
         assert (await client.get(f"/users/{ids[0]}/demo")).status_code == 404
@@ -74,11 +77,11 @@ async def test_demo_mode_on_requires_student_flag(session_factory, settings, clo
     await mark_demo(session_factory, ids[0])
     client, csrf = await make_client(session_factory, settings, clock, demo_mode=True)
     async with client:
-        plain = await client.get(f"/users/{ids[1]}")
+        plain = await client.get(f"/users/{ids[1]}?section=demo", follow_redirects=True)
         assert PANEL not in plain.text and "Демо-панель" not in plain.text
         assert (await client.get(f"/users/{ids[1]}/demo")).status_code == 404
         assert (await client.post(f"/users/{ids[1]}/demo/x", data={"csrf_token": csrf})).status_code == 404
-        flagged = await client.get(f"/users/{ids[0]}")
+        flagged = await client.get(f"/users/{ids[0]}?section=demo", follow_redirects=True)
         assert "Демо-панель" in flagged.text and PANEL in flagged.text
         page = await client.get(f"/users/{ids[0]}/demo")
         assert page.status_code == 200 and PANEL in page.text
@@ -119,14 +122,31 @@ async def test_demo_flag_toggle_is_saved_idempotent_and_needs_csrf(session_facto
             r = await client.post(f"/users/{uid}/demo-flag", data={"value": "1", "csrf_token": csrf})
             assert r.status_code == 303 and r.headers["location"].startswith(f"/users/{uid}?demo=1")
             assert await is_demo(session_factory, uid) is True
-        assert "Пометка «демо» поставлена" in (await client.get(r.headers["location"].split("#")[0])).text
-        card = (await client.get(f"/users/{uid}")).text
+        assert "Пометка «демо» поставлена" in (await client.get(r.headers["location"].split("#")[0], follow_redirects=True)).text
+        card = (await client.get(f"/users/{uid}?section=more", follow_redirects=True)).text
         assert "Снять пометку «демо»" in card and 'data-confirm="Снять пометку' in card
         for _ in range(2):
             r = await client.post(f"/users/{uid}/demo-flag", data={"value": "0", "csrf_token": csrf})
             assert await is_demo(session_factory, uid) is False
-        assert "Пометка «демо» снята" in (await client.get(r.headers["location"].split("#")[0])).text
+        assert "Пометка «демо» снята" in (await client.get(r.headers["location"].split("#")[0], follow_redirects=True)).text
         assert (await client.post("/users/987654/demo-flag", data={"value": "1", "csrf_token": csrf})).status_code == 404
         # список показывает метку
         await client.post(f"/users/{uid}/demo-flag", data={"value": "1", "csrf_token": csrf})
-        assert 'class="badge demo"' in (await client.get("/users")).text
+        assert 'class="badge demo"' in (await client.get("/users?tab=students")).text
+
+
+async def test_demo_user_without_access_reaches_panel_from_the_row(session_factory, settings, clock):
+    async with session_factory() as s:
+        await create_admin(s, "anton", PASSWORD)
+        user, _ = await register_user(s, TelegramIdentity(telegram_id=2009, first_name="Вика"),
+                                      now=clock.now(), default_timezone="Europe/Moscow")
+        uid = user.id
+        await s.commit()
+    await mark_demo(session_factory, uid)
+    client, _ = await make_client(session_factory, settings, clock, demo_mode=True)
+    async with client:
+        assert f'href="/users/{uid}/demo"' in (await client.get("/users")).text
+        assert PANEL in (await client.get(f"/users/{uid}/demo")).text
+    client, _ = await make_client(session_factory, settings, clock, demo_mode=False)
+    async with client:
+        assert f'href="/users/{uid}/demo"' not in (await client.get("/users")).text

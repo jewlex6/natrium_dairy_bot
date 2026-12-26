@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from natrium.admin.app import create_app
 from natrium.models import Checklist, DemoState
 from natrium.services.admins import create_admin
+from tests.factories import give_access
 from tests.demo_helpers import dworld, make_demo_user  # noqa: F401
 from tests.test_admin_demo import make_client, mark_demo
 
@@ -15,6 +16,9 @@ async def setup_student(world, demo: bool = True) -> int:
         await create_admin(s, "anton", "correct horse battery")
         await s.commit()
     uid = await make_demo_user(world, is_demo=demo)
+    async with world.session_factory() as s:  # профиль с демо-панелью есть только у учеников
+        await give_access(s, uid, now=world.clock.now())
+        await s.commit()
     return uid
 
 
@@ -31,7 +35,7 @@ async def test_demo_mode_off_gives_404_for_every_demo_route(dworld):
         for key in ("week_close", "next_day"):
             assert (await client.post(f"/users/{uid}/demo/{key}", data={"csrf_token": csrf})).status_code == 404
         assert (await client.get(f"/users/{uid}/demo")).status_code == 404
-        assert "Состояние" not in (await client.get(f"/users/{uid}")).text
+        assert "Состояние" not in (await client.get(f"/users/{uid}?section=demo", follow_redirects=True)).text
     assert await n_checklists(w, uid) == 0
 
 
@@ -41,7 +45,7 @@ async def test_student_without_flag_gives_404(dworld):
     client, csrf = await make_client(w.session_factory, w.settings, w.clock, demo_mode=True)
     async with client:
         assert (await client.post(f"/users/{uid}/demo/week_close", data={"csrf_token": csrf})).status_code == 404
-        assert "Демо-панель" not in (await client.get(f"/users/{uid}")).text
+        assert "Демо-панель" not in (await client.get(f"/users/{uid}?section=demo", follow_redirects=True)).text
     assert await n_checklists(w, uid) == 0
 
 
@@ -65,7 +69,7 @@ async def test_panel_shows_scenarios_expectations_and_state(dworld):
     uid = await setup_student(w)
     client, csrf = await make_client(w.session_factory, w.settings, w.clock, demo_mode=True)
     async with client:
-        card = (await client.get(f"/users/{uid}")).text
+        card = (await client.get(f"/users/{uid}?section=demo", follow_redirects=True)).text
         for title in ("Новый ученик", "Неделя готова к закрытию", "Истёкший доступ", "Конец 4-й недели",
                       "Следующий день"):
             assert f">{title}</button>" in card
@@ -84,18 +88,18 @@ async def test_scenario_and_next_day_over_http(dworld):
     async with client:
         r = await client.post(f"/users/{uid}/demo/week_close", data={"csrf_token": csrf})
         assert r.status_code == 303 and r.headers["location"].startswith(f"/users/{uid}?demo_done=")
-        assert r.headers["location"].endswith("#demo")
+        assert r.headers["location"].endswith("#section")
         assert await n_checklists(w, uid) == 14
         async with w.session_factory() as s:
             state = await s.get(DemoState, uid)
         assert state.scenario == "week_close" and state.prepared_at is not None
-        card = (await client.get(r.headers["location"].split("#")[0])).text
-        assert "Подготовлен сценарий" in card and "week_close, подготовлен" in card and "неделя 2, день 7" in card
+        card = (await client.get(r.headers["location"].split("#")[0], follow_redirects=True)).text
+        assert "Подготовлен сценарий" in card and "Неделя готова к закрытию, подготовлен" in card and "неделя 2, день 7" in card
         r = await client.post(f"/users/{uid}/demo/next_day", data={"csrf_token": csrf})
         assert r.status_code == 303
         again = await client.post(f"/users/{uid}/demo/next_day", data={"csrf_token": csrf})
         assert "%D1%83%D0%B6%D0%B5" in again.headers["location"]  # «уже запрошен»
-        card = (await client.get(f"/users/{uid}")).text
+        card = (await client.get(f"/users/{uid}?section=demo", follow_redirects=True)).text
         assert "придёт при ближайшем тике" in card
         # повторная подготовка повторяет то же состояние и снимает запрос
         await client.post(f"/users/{uid}/demo/week_close", data={"csrf_token": csrf})
@@ -112,4 +116,4 @@ async def test_next_day_before_onboarding_is_a_notice_not_an_error(dworld):
         await client.post(f"/users/{uid}/demo/new_student", data={"csrf_token": csrf})
         r = await client.post(f"/users/{uid}/demo/next_day", data={"csrf_token": csrf})
         assert r.status_code == 303
-        assert "Онбординг не завершён" in (await client.get(r.headers["location"].split("#")[0])).text
+        assert "Онбординг не завершён" in (await client.get(r.headers["location"].split("#")[0], follow_redirects=True)).text

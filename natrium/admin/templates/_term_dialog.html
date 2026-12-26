@@ -1,0 +1,32 @@
+{# Окно «Сделать учеником» / «Изменить срок»: общее для списка и профиля, заполняет people.js. #}
+{% import "_macros.html" as m %}
+{% if can_write %}
+{% set d = dialog %}
+<dialog class="pp-dialog" id="pp-term" aria-labelledby="pp-term-title"{% if d %} open data-open{% endif %}>
+  <form method="post" data-term-form action="{% if d %}/users/{{ d.user_id }}/{{ 'term' if d.active else 'student' }}{% endif %}">
+    {{ m.list_state(csrf_token, q, tab, page) }}
+    {% if from_profile %}<input type="hidden" name="from_profile" value="1">{% endif %}
+    <h2 id="pp-term-title" data-term-title>{{ "Изменить срок" if d and d.active else "Сделать учеником" }}</h2>
+    <p class="pp-dialog-name" data-term-name>{{ d.name if d else "" }}</p>
+    <fieldset class="pp-modes">
+      <legend class="le-sr">Срок доступа</legend>
+      <label class="pp-mode"><input type="radio" name="mode" value="forever"{% if not (d and d.until) %} checked{% endif %}>
+        <span><strong>Бессрочно</strong><small>пока не уберёшь</small></span></label>
+      <label class="pp-mode"><input type="radio" name="mode" value="date"{% if d and d.until %} checked{% endif %}>
+        <span><strong>До даты</strong><small>закончится сам</small></span></label>
+    </fieldset>
+    <div class="pp-date" data-term-date>
+      <label for="pp-until">Доступ открыт до</label>
+      <input id="pp-until" type="date" name="until" min="{{ today_iso }}" value="{{ d.until if d else '' }}">
+      <span class="hint">Последний день включительно, по Москве</span>
+    </div>
+    {% if error and d %}<p class="field-error" role="alert" data-term-error>{{ error }}</p>{% endif %}
+    <p class="pp-dialog-note" data-term-progress{% if not (d and d.progress) %} hidden{% endif %}>Прогресс сохранён, программа продолжится с того же места.</p>
+    <p class="pp-dialog-note" data-term-message{% if d and d.active %} hidden{% endif %}>Бот сразу пришлёт сообщение.</p>
+    <div class="confirm-actions">
+      <a class="pp-button" href="{{ cancel_url }}" data-term-cancel>Отмена</a>
+      <button type="submit" data-term-submit>{{ "Сохранить срок" if d and d.active else "Сделать учеником" }}</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}

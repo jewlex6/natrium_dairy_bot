@@ -5,8 +5,6 @@ from datetime import time
 DEMO_TELEGRAM_ID_BASE = 990_000_001  # вымышленные Telegram ID профилей без реального аккаунта
 DEMO_TIMEZONE = "Europe/Moscow"
 DEMO_CHECKLIST_TIME = time(8, 30)
-DEMO_ACCESS_DAYS = 28
-DEMO_FUTURE_ACCESS_DAYS = 14  # на реальный «сейчас» доступ активен ещё не меньше стольких дней
 NEXT_DAY_STALE_AFTER_MINUTES = 10  # маркер «Следующего дня», не обработанный за это время, снимается
 
 HISTORY_NOTE = "demo: история, в чат не отправлялось"

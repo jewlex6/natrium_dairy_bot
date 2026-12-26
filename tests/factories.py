@@ -23,7 +23,7 @@ from natrium.clock import FixedClock
 from natrium.config import Settings
 from natrium.models import Checklist, ChecklistLine, Level, UserProfile
 from natrium.services import assignments as asg
-from natrium.services.access import grant_access
+from natrium.services.access import active_period, open_period
 from natrium.services.catalog import seed_catalog
 from natrium.services.events import record_event
 from natrium.services.level_variants import MAIN_VARIANT
@@ -122,6 +122,22 @@ async def add_assignment(session, user_id: int, level_key: str, *, now: datetime
     return a
 
 
+async def give_access(session, user_id: int, *, now: datetime, days: int | None = 28):
+    """Доступ без сообщений и журнала: период с now на days суток, days=None — бессрочно."""
+    return await open_period(session, user_id, starts_at=now, ends_at=None if days is None else now + timedelta(days=days))
+
+
+async def renew_access(session, user_id: int, *, now: datetime, days: int = 28):
+    """Действующий срок отодвигается на days суток, а без доступа открывается новый период с now."""
+    period = await active_period(session, user_id, now)
+    if period is None:
+        return await give_access(session, user_id, now=now, days=days)
+    if period.ends_at is not None:
+        period.ends_at += timedelta(days=days)
+        await session.flush()
+    return period
+
+
 async def create_user(
     world: World,
     *,
@@ -148,8 +164,7 @@ async def create_user(
         profile.checklist_time = checklist_time
         profile.reminders_enabled = reminders
         if access_days:
-            await grant_access(s, user_id=user.id, request_key=f"factory-{telegram_id}".ljust(20, "x"), now=now,
-                               days=access_days)
+            await give_access(s, user.id, now=now, days=access_days)
         for key, opts in (DEFAULT_LEVELS if levels is None else levels).items():
             await add_assignment(s, user.id, key, now=now, **opts)
         if onboarded:

@@ -118,7 +118,7 @@ async def send_early(ctx: HabitContext, report_date: date, _value: str | None) -
 async def next_slot(ctx: HabitContext) -> Card:
     plan = await checklists.next_checklist_plan(ctx.session, ctx.user_id, now=ctx.now)
     status = await get_access_status(ctx.session, ctx.user_id, now=ctx.now)
-    if plan is None or status.ends_at is None or plan.slot >= status.ends_at:
+    if plan is None or not status.is_active or (status.ends_at is not None and plan.slot >= status.ends_at):
         return Card(title=ctx.t("app.home.next_title"), text=ctx.t("app.home.next_none"))
     when = plan.slot.astimezone(schedule.zone(ctx.profile.timezone))
     early = await early_checklist.availability(ctx.session, ctx.user_id, now=ctx.now)

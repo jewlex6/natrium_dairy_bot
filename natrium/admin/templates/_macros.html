@@ -1,48 +1,7 @@
-{% macro pager(path, query, page, pages, param="page", anchor="") %}
-{% if pages > 1 %}
-<nav class="pager" aria-label="Страницы">
-  {% if page > 1 %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page - 1 }}{{ anchor }}">← Назад</a>{% endif %}
-  <span>Страница {{ page }} из {{ pages }}</span>
-  {% if page < pages %}<a href="{{ path }}?{{ query ~ '&' if query }}{{ param }}={{ page + 1 }}{{ anchor }}">Дальше →</a>{% endif %}
-</nav>
-{% endif %}
-{% endmacro %}
-
 {% macro notices(notice, error) %}
 {% if notice %}<p class="alert ok" role="status">{{ notice.text if notice is mapping else notice }}</p>{% endif %}
 {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
 {% endmacro %}
-
-{% macro access_badge(status) -%}
-{% if status.state == "active" %}<span class="badge active">активен</span>
-{%- elif status.state == "expired" %}<span class="badge expired">истёк</span>
-{%- else %}<span class="badge none">не выдан</span>{% endif %}
-{%- endmacro %}
-
-{% macro access_status(status, timezone) %}
-{{ access_badge(status) }}{% if status.state == "active" %} до {{ status.ends_at | access_time(timezone) }}
-{% elif status.state == "expired" %} {{ status.ends_at | access_time(timezone) }}{% endif %}
-{% endmacro %}
-
-{% macro access_action(status, days) %}
-{% if status.state == "active" %}Продлить{% elif status.state == "expired" %}Возобновить{% else %}Выдать{% endif %} на {{ days }} дн.
-{% endmacro %}
-
-{% macro access_explanation() %}
-<details class="access-help">
-<summary>Как работает доступ</summary>
-<p>Срок доступа считают сутками по UTC, время окончания показывают в часовом поясе ученика.
-  При сохранении операции учитывается текущий статус доступа. При продлении срок добавляется к действующему доступу,
-  при возобновлении начинается новый срок с момента операции.</p>
-<p>Программные дни идут по выданным чек-листам. После окончания доступа новые чек-листы
-  не выдаются, выданные можно заполнить до их дедлайна. После возобновления программа продолжится
-  со следующего программного дня в ближайший допустимый слот. Итог четырёх недель и опрос идут после закрытия 28-го дня.</p>
-</details>
-{% endmacro %}
-
-{% macro mobile_label(label) -%}
-<span class="mobile-label" aria-hidden="true">{{ label }}</span>
-{%- endmacro %}
 
 {% macro field(name, label, values, errors, kind="text", rows=4, hint=None, readonly=False) %}
 <label class="field{% if errors.get(name) %} invalid{% endif %}">
@@ -57,12 +16,15 @@
 </label>
 {% endmacro %}
 
-{% macro student_avatar(name) -%}
+{% macro avatar(name, class="students-avatar") -%}
 {% set parts = name.lstrip('@').split() %}
-<span class="students-avatar" aria-hidden="true">{{ (parts[0][:1] ~ (parts[-1][:1] if parts | length > 1 else '')) | upper if parts else '?' }}</span>
+<span class="{{ class }}" aria-hidden="true">{{ (parts[0][:1] ~ (parts[-1][:1] if parts | length > 1 else '')) | upper if parts else '?' }}</span>
 {%- endmacro %}
-{% macro list_context(q, access, page) -%}
+
+{# Скрытые поля форм страницы «Пользователи»: куда вернуться после действия. #}
+{% macro list_state(csrf_token, q, tab, page) -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <input type="hidden" name="q" value="{{ q }}">
-<input type="hidden" name="access" value="{{ access }}">
+<input type="hidden" name="tab" value="{{ tab }}">
 <input type="hidden" name="page" value="{{ page }}">
 {%- endmacro %}

@@ -1,5 +1,4 @@
 import re
-from datetime import timedelta
 
 import httpx
 import pytest
@@ -12,7 +11,6 @@ from natrium.services.users import TelegramIdentity, register_user
 
 PASSWORD = "correct horse battery"
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
-KEY_RE = re.compile(r'name="request_key" value="([^"]+)"')
 
 
 @pytest.fixture
@@ -46,7 +44,7 @@ async def periods(session_factory) -> int:
 async def test_unauthenticated_is_refused(client, session_factory):
     r = await client.get("/users")
     assert r.status_code == 303 and r.headers["location"].startswith("/login?next=/users")
-    r = await client.post("/users/1/access", data={"csrf_token": "x", "request_key": "k" * 20})
+    r = await client.post("/users/1/student", data={"csrf_token": "x"})
     assert r.status_code == 401
     assert await periods(session_factory) == 0
     client.cookies.set("natrium_admin", "forged-token")
@@ -76,67 +74,12 @@ async def test_open_redirect_is_blocked(client):
     assert r.headers["location"] == "/users"
 
 
-def _row(html: str, user_id: int) -> str:
-    start = html.index(f'id="user-{user_id}"')
-    return html[start:html.index("</details>", start) + len("</details>")]
-
-
-async def test_grant_extend_renew_via_site(client, session_factory, clock):
-    await login(client)
-    page = (await client.get("/users")).text
-    csrf = CSRF_RE.search(page).group(1)
-    key = KEY_RE.search(_row(page, 1)).group(1)
-
-    # без CSRF и с чужим токеном — отказ
-    assert (await client.post("/users/1/access", data={"request_key": key})).status_code == 403
-    assert (await client.post("/users/1/access", data={"request_key": key, "csrf_token": "bad"})).status_code == 403
-    assert await periods(session_factory) == 0
-
-    # выдача
-    r = await client.post("/users/1/access", data={"request_key": key, "csrf_token": csrf})
-    assert r.status_code == 303 and "done=" in r.headers["location"]
-    page = (await client.get(r.headers["location"])).text
-    assert "Доступ выдан на 28 дн." in page and "активен" in _row(page, 1)
-
-    # повтор той же формы (двойной клик / повторная отправка) — второго периода нет
-    r = await client.post("/users/1/access", data={"request_key": key, "csrf_token": csrf})
-    assert "dup=1" in r.headers["location"]
-    assert "Повторный запрос" in (await client.get(r.headers["location"])).text
-    assert await periods(session_factory) == 1
-
-    # продление активного новой формой
-    page = (await client.get("/users")).text
-    assert "Продлить на 28 дн." in _row(page, 1)
-    key2 = KEY_RE.search(_row(page, 1)).group(1)
-    await client.post("/users/1/access", data={"request_key": key2, "csrf_token": csrf})
-    async with session_factory() as s:
-        ps = (await s.scalars(select(AccessPeriod).order_by(AccessPeriod.id))).all()
-        assert [p.kind for p in ps] == ["grant", "extend"]
-        assert ps[1].starts_at == ps[0].ends_at and ps[1].ends_at == clock.now() + timedelta(days=56)
-        admin_id = await s.scalar(select(AdminUser.id))
-        assert all(p.granted_by_admin_id == admin_id for p in ps)
-
-    # истёк → возобновление (админская сессия за 60 дней тоже истекла — входим заново)
-    clock.advance(days=60)
-    assert (await client.get("/users")).status_code == 303
-    await login(client)
-    page = (await client.get("/users")).text
-    csrf = CSRF_RE.search(page).group(1)
-    assert "истёк" in _row(page, 1) and "Возобновить" in _row(page, 1)
-    key3 = KEY_RE.search(_row(page, 1)).group(1)
-    r = await client.post("/users/1/access", data={"request_key": key3, "csrf_token": csrf})
-    assert "Доступ возобновлён" in (await client.get(r.headers["location"])).text
-    async with session_factory() as s:
-        last = await s.scalar(select(AccessPeriod).order_by(AccessPeriod.id.desc()))
-        assert last.kind == "renew" and last.starts_at == clock.now()
-
-
 async def test_search(client):
     await login(client)
     assert "Аня" in (await client.get("/users?q=anya")).text
     page = (await client.get("/users?q=1002")).text
     assert "Боря" in page and "Аня" not in page
-    assert "Никого не нашли" in (await client.get("/users?q=nobody")).text
+    assert "никого не нашли" in (await client.get("/users?q=nobody")).text
 
 
 async def test_logout_invalidates_session(client):

@@ -10,7 +10,7 @@ from tests.demo_helpers import dworld  # noqa: F401
 from tests.test_admin_demo import make_client
 from tests.test_demo_web import setup_student
 
-FIELD = 'class="students-points"'
+FIELD = 'class="pp-points-form"'
 
 
 async def state(w, uid):
@@ -31,12 +31,12 @@ async def test_points_are_edited_grow_and_keep_status_after_purchase(dworld):
         return await client.post(url, data={"csrf_token": csrf, "points": value})
 
     async with client:
-        card = (await client.get(f"/users/{uid}")).text
+        card = (await client.get(f"/users/{uid}/profile?section=points")).text
         assert FIELD in card and 'name="points" value="0"' in card
         r = await put("500")
-        assert r.status_code == 303 and r.headers["location"] == f"/users/{uid}#points"
+        assert r.status_code == 303 and r.headers["location"] == f"/users/{uid}?section=points#section"
         assert await state(w, uid) == (500, 0, "rhythm")
-        card = (await client.get(f"/users/{uid}")).text
+        card = (await client.get(f"/users/{uid}/profile?section=points")).text
         assert 'name="points" value="500"' in card and "изменено в демо-режиме" in card
 
         async with w.session_factory.begin() as s:
@@ -78,7 +78,7 @@ async def test_points_need_demo_mode_flag_and_csrf(dworld):
     async with client:
         assert (await client.post(url, data={"csrf_token": csrf, "points": "5"})).status_code == 404
         assert (await client.get(url)).status_code == 404
-        assert FIELD not in (await client.get(f"/users/{uid}")).text
+        assert FIELD not in (await client.get(f"/users/{uid}/profile?section=points")).text
     client, _ = await make_client(w.session_factory, w.settings, w.clock, demo_mode=True)
     async with client:
         assert (await client.post(url, data={"points": "5"})).status_code == 403

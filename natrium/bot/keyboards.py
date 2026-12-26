@@ -84,12 +84,6 @@ def no_access_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
-def onboarding_entry_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Настроить", callback_data=CB_ONBOARDING_START)],
-    ])
-
-
 CB_TZ_ONBOARDING = "ob:tz:"
 CB_TZ_SETTINGS = "st:tz:"
 

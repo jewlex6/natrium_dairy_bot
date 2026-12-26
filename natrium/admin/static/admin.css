@@ -380,3 +380,9 @@ button.link { border-radius: 6px; }
   .top .brand span { font-size: .72rem; }
   .brand img { width: 70px; }
 }
+
+/* Узкое меню редактора: «Пользователи» должно помещаться в одну строку. */
+@media (min-width: 1200px) and (max-width: 1499px) {
+  .admin-shell.editor-page > .top { padding-inline: 12px; }
+  .editor-page .desktop-nav a { padding-inline: 8px; gap: 8px; }
+}

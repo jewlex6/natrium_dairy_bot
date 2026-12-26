@@ -26,7 +26,7 @@ from natrium.models import (
 from natrium.seed.praise_data import PRAISE
 from natrium.services import progression as prog
 from natrium.services import rewards as rw
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.rewards_rules import EFFECT_PARTY, status_for_points
 from natrium.services.schedule import MORNING
 from tests.factories import db_all, events_of, mark, msk, outbox_of, play_week, slot_of
@@ -343,7 +343,7 @@ async def test_comeback_after_access_gap_of_three_days_or_more(world):
     assert (await rewards_of(world, uid)).streak == 3
     world.clock.set(msk(2026, 12, 10, 9, 0))  # доступа не было неделю
     async with world.session_factory() as s:
-        await grant_access(s, user_id=uid, request_key="renew-after-gap-0000", now=world.clock.now(), days=28)
+        await renew_access(s, uid, now=world.clock.now(), days=28)
         await s.commit()
     reports = []
     for n in range(4):

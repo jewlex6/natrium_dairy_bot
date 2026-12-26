@@ -1,5 +1,5 @@
-"""Ученики для админки (этап 05): список с поиском и фильтром доступа, история доступа, недельные результаты,
-демо-метка. Только SQLAlchemy, без aiogram. Данные те же, что видит бот (`display_week`, `week_done_counts`).
+"""Люди для админки: три вкладки «Пользователи», «Ученики», «Истёк доступ», недельные результаты, демо-метка.
+Только SQLAlchemy, без aiogram. Данные те же, что видит бот (`display_week`, `week_done_counts`).
 """
 
 from dataclasses import dataclass
@@ -8,25 +8,13 @@ from datetime import datetime
 from sqlalchemy import BigInteger, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from natrium.models import (
-    AccessPeriod,
-    AdminUser,
-    Assignment,
-    Checklist,
-    ChecklistLine,
-    Direction,
-    DirectionWeek,
-    Level,
-    TelegramUser,
-    Trainer,
-    UserProfile,
-)
-from natrium.services.access import AccessStatus, GrantResult, access_status_columns, grant_access
-from natrium.services.admins import record_change
+from natrium.models import Assignment, Checklist, Direction, DirectionWeek, Level, TelegramUser, Trainer
+from natrium.services.access import access_states
 from natrium.services.path import AssignmentBasis, assignment_basis, current_week_progress
-from natrium.services.stats import display_week
 
-ACCESS_FILTERS = ("all", "active", "expired", "none")
+# «Пользователи» — открыли бота и не ученики (в том числе убранные вручную), «Ученики» — доступ есть,
+# «Истёк доступ» — только вышедшая дата.
+TABS = ("users", "students", "expired")
 DEFAULT_PAGE_SIZE = 50
 PROGRAM_WEEK_DAYS = 7
 
@@ -35,36 +23,40 @@ class StudentNotFound(LookupError):
     pass
 
 
-# --- список учеников ------------------------------------------------------------------------------------------
+# --- списки --------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class StudentRow:
+class PersonRow:
     user: TelegramUser
-    access: AccessStatus  # state none|active|expired; ends_at — дата окончания (для active/expired)
-    last_answer_at: datetime | None  # последняя отметка ученика (answered_by = 'user')
-    week: int  # display_week — неделя из шапки бота
-    timezone: str | None = None
-    trainer_username: str | None = None
+    state: str  # none | active | expired | removed
+    since: datetime | None  # начало последнего периода
+    ends_at: datetime | None  # None у действующего доступа — бессрочно
     is_trainer: bool = False  # сам подключён к боту как тренер
+    has_progress: bool = False  # получал хотя бы один чек-лист
 
     @property
     def is_demo(self) -> bool:
         return bool(self.user.is_demo)
 
+    @property
+    def name(self) -> str | None:
+        """Имя без username: у человека без имени строка говорит об этом сама."""
+        return " ".join(part for part in (self.user.first_name, self.user.last_name) if part) or None
+
 
 @dataclass(frozen=True)
-class StudentList:
-    rows: list[StudentRow]
+class PeopleList:
+    rows: list[PersonRow]
+    counts: dict[str, int]  # по вкладкам, с учётом поиска
     total: int
     page: int  # после зажатия в допустимые границы
     pages: int
-    page_size: int
     q: str
-    access: str  # нормализованный фильтр
+    tab: str
 
 
-def normalize_access_filter(access: str | None) -> str:
-    return access if access in ACCESS_FILTERS else "all"
+def normalize_tab(tab: str | None) -> str:
+    return tab if tab in TABS else "users"
 
 
 def _like_escape(value: str) -> str:
@@ -88,70 +80,76 @@ def search_conditions(q: str) -> list:
     return [or_(*conds)]
 
 
-async def list_students(
-    session: AsyncSession, now: datetime, *, q: str = "", access: str = "all", page: int = 1,
+def _tab_condition(states, tab: str):
+    if tab == "students":
+        return states.c.state == "active"
+    if tab == "expired":
+        return states.c.state == "expired"
+    return or_(states.c.user_id.is_(None), states.c.state == "removed")
+
+
+def _order(states, tab: str) -> list:
+    first = states.c.ends_at.desc() if tab == "expired" else TelegramUser.created_at.desc()
+    return [first, TelegramUser.id.desc()]
+
+
+async def list_people(
+    session: AsyncSession, now: datetime, *, q: str = "", tab: str = "users", page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
-) -> StudentList:
-    q = (q or "").strip()
-    access = normalize_access_filter(access)
-    page_size = max(1, page_size)
-    periods = (
-        select(AccessPeriod.user_id, *access_status_columns(now))
-        .group_by(AccessPeriod.user_id).subquery()
-    )
-    base = select(TelegramUser).outerjoin(periods, periods.c.user_id == TelegramUser.id)
-    for cond in search_conditions(q):
-        base = base.where(cond)
-    if access == "active":
-        base = base.where(periods.c.active_now.is_(True))
-    elif access == "expired":
-        base = base.where(periods.c.user_id.is_not(None), periods.c.active_now.is_(False))
-    elif access == "none":
-        base = base.where(periods.c.user_id.is_(None))
-    total = int(await session.scalar(select(func.count()).select_from(base.subquery())) or 0)
+) -> PeopleList:
+    """Страница вкладки и счётчики всех трёх. Число запросов не зависит от числа строк."""
+    q, tab, page_size = (q or "").strip(), normalize_tab(tab), max(1, page_size)
+    states = access_states(now)
+    joined = select(TelegramUser).outerjoin(states, states.c.user_id == TelegramUser.id).where(*search_conditions(q))
+    counts = {}
+    for name in TABS:
+        stmt = joined.where(_tab_condition(states, name))
+        counts[name] = int(await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    total = counts[tab]
     pages = max(1, -(-total // page_size))
     page = min(max(1, page), pages)
     found = (await session.execute(
-        base.add_columns(periods.c.active_now, periods.c.last_end, UserProfile.timezone)
-        .outerjoin(UserProfile, UserProfile.user_id == TelegramUser.id)
-        .order_by(TelegramUser.created_at.desc(), TelegramUser.id.desc())
-        .limit(page_size).offset((page - 1) * page_size)
+        joined.where(_tab_condition(states, tab))
+        .add_columns(states.c.state, states.c.starts_at, states.c.ends_at)
+        .order_by(*_order(states, tab)).limit(page_size).offset((page - 1) * page_size)
         .execution_options(populate_existing=True)
     )).all()
-    user_ids = [row[0].id for row in found]
-    last_answers = await last_user_answers(session, user_ids)
-    trainer_ids = {row[0].trainer_id for row in found if row[0].trainer_id is not None}
-    trainers = dict((await session.execute(
-        select(Trainer.id, Trainer.username).where(Trainer.id.in_(trainer_ids))
-    )).all()) if trainer_ids else {}
-    trainer_telegram_ids = set((await session.scalars(
+    ids = [row[0].id for row in found]
+    trainers = set((await session.scalars(
         select(Trainer.telegram_id).where(Trainer.telegram_id.in_([row[0].telegram_id for row in found]))
     )).all()) if found else set()
-    rows = []
-    for user, active_now, last_end, timezone in found:
-        if last_end is None:
-            status = AccessStatus("none", None)
-        else:
-            status = AccessStatus("active" if active_now else "expired", last_end)
-        rows.append(StudentRow(
-            user, status, last_answers.get(user.id), await display_week(session, user.id), timezone,
-            trainers.get(user.trainer_id), user.telegram_id in trainer_telegram_ids,
-        ))
-    return StudentList(rows, total, page, pages, page_size, q, access)
+    progress = set((await session.scalars(
+        select(Checklist.user_id).where(Checklist.user_id.in_(ids)).distinct()
+    )).all()) if found else set()
+    rows = [
+        PersonRow(user, state or "none", since, ends_at, user.telegram_id in trainers, user.id in progress)
+        for user, state, since, ends_at in found
+    ]
+    return PeopleList(rows, counts, total, page, pages, q, tab)
 
 
-async def last_user_answers(session: AsyncSession, user_ids: list[int]) -> dict[int, datetime]:
-    """Последняя отметка ученика: max(answered_at) только answered_by='user' (системные `missed` не считаются)."""
-    if not user_ids:
-        return {}
-    rows = (await session.execute(
-        select(Checklist.user_id, func.max(ChecklistLine.answered_at))
-        .join(Checklist, Checklist.id == ChecklistLine.checklist_id)
-        .where(Checklist.user_id.in_(user_ids), ChecklistLine.answered_by == "user",
-               ChecklistLine.answered_at.is_not(None))
-        .group_by(Checklist.user_id)
-    )).all()
-    return {uid: at for uid, at in rows}
+async def locate_person(
+    session: AsyncSession, now: datetime, user_id: int, *, q: str = "", page_size: int = DEFAULT_PAGE_SIZE,
+) -> tuple[str, int, str] | None:
+    """(вкладка, страница, поиск) строки человека; поиск отбрасывается, если человек в него не попадает."""
+    states = access_states(now)
+    row = (await session.execute(
+        select(TelegramUser.id, states.c.state).outerjoin(states, states.c.user_id == TelegramUser.id)
+        .where(TelegramUser.id == user_id)
+    )).first()
+    if row is None:
+        return None
+    tab = {"active": "students", "expired": "expired"}.get(row.state, "users")
+    for query in ([q.strip()] if q.strip() else []) + [""]:
+        ranked = select(
+            TelegramUser.id, func.row_number().over(order_by=_order(states, tab)).label("place"),
+        ).outerjoin(states, states.c.user_id == TelegramUser.id).where(
+            _tab_condition(states, tab), *search_conditions(query),
+        ).subquery()
+        place = await session.scalar(select(ranked.c.place).where(ranked.c.id == user_id))
+        if place is not None:
+            return tab, (place - 1) // max(1, page_size) + 1, query
+    return tab, 1, ""
 
 
 # --- демо-метка ---------------------------------------------------------------------------------------------
@@ -164,46 +162,6 @@ async def set_demo_flag(session: AsyncSession, user_id: int, value: bool) -> boo
     if result.scalar_one_or_none() is None:
         raise StudentNotFound(f"Ученик {user_id} не найден")
     return bool(value)
-
-
-# --- история доступа ----------------------------------------------------------------------------------------
-
-async def grant_student_access(
-    session: AsyncSession, *, user_id: int, request_key: str, now: datetime, days: int, admin_id: int,
-) -> GrantResult:
-    result = await grant_access(
-        session, user_id=user_id, request_key=request_key, now=now, days=days, admin_id=admin_id,
-    )
-    if result.created:
-        record_change(
-            session, actor_id=admin_id, action=f"access.{result.period.kind}",
-            object_key=result.period.id, now=now, user_id=user_id,
-        )
-    return result
-
-
-@dataclass(frozen=True)
-class AccessLogRow:
-    period_id: int
-    created_at: datetime  # когда выдали
-    admin_username: str | None  # кто; None — «система / CLI»
-    kind: str  # grant | extend | renew
-    days: int
-    starts_at: datetime
-    ends_at: datetime
-
-
-async def access_log(session: AsyncSession, user_id: int) -> list[AccessLogRow]:
-    """Периоды доступа ученика с именем админа, новые сверху."""
-    rows = (await session.execute(
-        select(AccessPeriod, AdminUser.username)
-        .outerjoin(AdminUser, AdminUser.id == AccessPeriod.granted_by_admin_id)
-        .where(AccessPeriod.user_id == user_id)
-        .order_by(AccessPeriod.created_at.desc(), AccessPeriod.id.desc())
-    )).all()
-    return [
-        AccessLogRow(p.id, p.created_at, name, p.kind, p.days, p.starts_at, p.ends_at) for p, name in rows
-    ]
 
 
 # --- недельные результаты по направлениям ------------------------------------------------------------------

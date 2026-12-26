@@ -101,7 +101,7 @@ async def _process_marker(session: AsyncSession, state: DemoState, now: datetime
     if cl is None:
         await set_state(session, user_id, now, next_day_requested_at=None,
                         last_note=f"Следующий день не выдан: нет доступа в момент слота за {plan.report_date:%d.%m}. "
-                                  "Продлите доступ и повторите.")
+                                  "Откройте доступ и повторите.")
         return "dropped"
     await set_state(session, user_id, now, next_day_requested_at=None,
                     last_note=f"Выдан чек-лист за {cl.report_date:%d.%m} (день {cl.program_day_index}, "

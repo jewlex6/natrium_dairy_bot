@@ -51,6 +51,12 @@ def format_date(moment: datetime, tz: str) -> str:
     return f"{local.day} {MONTHS_GENITIVE[local.month - 1]} {local.year}"
 
 
+def format_moment(moment: datetime, tz: str) -> str:
+    """Дата и время в поясе ученика, обычным текстом."""
+    local = moment.astimezone(ZoneInfo(tz))
+    return f"{local:%d.%m.%Y %H:%M:%S} ({tz}, UTC{local:%z})"
+
+
 def format_report_date(day: date) -> str:
     """«ср, 11 ноября» — дата отчётного дня."""
     return f"{WEEKDAYS_SHORT[day.weekday()]}, {day.day} {MONTHS_GENITIVE[day.month - 1]}"

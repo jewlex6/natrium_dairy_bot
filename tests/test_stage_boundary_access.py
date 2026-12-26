@@ -4,7 +4,7 @@ import pytest
 from aiogram.methods import SendPhoto
 
 from natrium.models import ProgramWeek, StreakDay, Survey, SurveyAnswer, UserRewards
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.schedule import EVENING, MORNING, slot_for
 from tests.factories import create_user, db_all, events_of, mark, outbox_of
 from tests.test_stage_survey import survey_message
@@ -45,10 +45,8 @@ async def test_stage_waits_for_day_28_after_a_short_access_gap(world, mode, at):
     renewed_at = missed_slot + timedelta(minutes=2)
     world.clock.set(renewed_at)
     async with world.session_factory.begin() as session:
-        renewal = await grant_access(
-            session, user_id=uid, request_key="boundary-renewal-stage", now=renewed_at, days=1,
-        )
-        assert renewal.period.kind == "renew" and renewal.period.starts_at == renewed_at
+        renewal = await renew_access(session, uid, now=renewed_at, days=1)
+        assert renewal.starts_at == renewed_at
     await world.tick()
     assert len(await world.checklists(uid)) == 27
     assert not await db_all(world, Survey)
@@ -66,7 +64,7 @@ async def test_stage_waits_for_day_28_after_a_short_access_gap(world, mode, at):
     assert not await db_all(world, Survey)
 
     # Доступ уже истёк, однако день 28 можно открыть и заполнить до сохранённого дедлайна.
-    await world.tick(renewal.period.ends_at)
+    await world.tick(renewal.ends_at)
     await world.press(f"cl:open:{day_28.id}", message_id=day_28.message_id)
     reopened = await world.checklist(uid, resumed_date)
     assert reopened.message_id != day_28.message_id

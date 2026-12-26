@@ -38,7 +38,6 @@ from natrium.clock import Clock, SystemClock
 from natrium.config import Settings, get_settings
 from natrium.db import make_engine, make_session_factory
 from natrium.services import admins as admin_svc
-from natrium.services.access import format_access_end
 
 # ---------------------------------------------------------------- приложение
 
@@ -91,7 +90,6 @@ def create_app(
         return value.astimezone(tz).strftime("%d.%m.%Y %H:%M") if value else "—"
 
     templates.env.filters["dt"] = fmt_dt
-    templates.env.filters["access_time"] = format_access_end
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

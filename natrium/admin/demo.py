@@ -12,9 +12,10 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -23,13 +24,49 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from natrium.admin.common import DB, DemoOperator, PageNotFound, check_csrf, get_clock, page_context, templates
 from natrium.config import Settings
 from natrium.models import TelegramUser
+from natrium.services.access import access_last_day
 from natrium.services.demo import (
     MAX_POINTS, SCENARIOS, DemoError, open_food_diary, parse_points, request_next_day, set_points,
 )
 from natrium.services.demo.state import panel_state
 from natrium.services.rewards import rewards_overview
+from natrium.services.schedule import format_time
+from natrium.services.texts import MONTHS_GENITIVE
 
 ActionFn = Callable[[AsyncSession, TelegramUser, datetime, Settings], Awaitable[str]]
+
+
+WEEKDAY_NAMES = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
+
+
+class Dates:
+    """Даты словами по-русски, в общем часовом поясе админки; год пишется, только если не текущий."""
+
+    def __init__(self, now: datetime, tz: str) -> None:
+        self.tz = ZoneInfo(tz)
+        self.today = now.astimezone(self.tz).date()
+
+    def day(self, value: date | datetime | None, *, year: bool = False) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, datetime):
+            value = value.astimezone(self.tz).date()
+        text = f"{value.day} {MONTHS_GENITIVE[value.month - 1]}"
+        return f"{text} {value.year}" if year or value.year != self.today.year else text
+
+    def moment(self, value: datetime) -> str:
+        local = value.astimezone(self.tz)
+        return f"{self.day(local.date())}, {format_time(local.time())}"
+
+    def weekday(self, value: date) -> str:
+        return WEEKDAY_NAMES[value.weekday()]
+
+    def period(self, start: datetime, end: datetime) -> str:
+        """«26 ноября — 24 декабря 2026»; конец — последний день доступа."""
+        first, last = start.astimezone(self.tz).date(), access_last_day(end, str(self.tz))
+        last = max(first, last)
+        head = self.day(first, year=first.year != last.year)
+        return f"{head} — {self.day(last, year=True)}" if first != last else self.day(last, year=True)
 
 
 @dataclass(frozen=True)
@@ -100,10 +137,11 @@ router = APIRouter(prefix="/users/{user_id}/demo")
 
 @router.get("", response_class=HTMLResponse)
 async def demo_page(request: Request, user: DemoStudent, session: DB, admin: DemoOperator):
-    ctx = await panel_context(session, user, get_clock(request).now())
+    now = get_clock(request).now()
+    ctx = await panel_context(session, user, now)
     return templates.TemplateResponse(
         request, "demo.html", page_context(admin, user=user, actions=ctx["demo_actions"], demo_state=ctx["demo_state"],
-                                           notice=None),
+                                           dates=Dates(now, request.app.state.settings.default_timezone), notice=None),
     )
 
 
@@ -126,9 +164,9 @@ async def demo_set_points(
         await set_points(session, user, parse_points(points), get_clock(request).now(), request.app.state.settings)
     except DemoError as exc:
         await session.rollback()
-        return RedirectResponse(f"/users/{user_id}?demo_done={quote(str(exc))}", status_code=303)
+        return RedirectResponse(f"/users/{user_id}?demo_done={quote(str(exc))}#section", status_code=303)
     await session.commit()
-    return RedirectResponse(f"/users/{user_id}#points", status_code=303)
+    return RedirectResponse(f"/users/{user_id}?section=points#section", status_code=303)
 
 
 @router.post("/{action}")
@@ -148,4 +186,4 @@ async def demo_run(
         message = str(exc)
     else:
         await session.commit()
-    return RedirectResponse(f"/users/{user_id}?demo_done={quote(message)}#demo", status_code=303)
+    return RedirectResponse(f"/users/{user_id}?demo_done={quote(message)}#section", status_code=303)

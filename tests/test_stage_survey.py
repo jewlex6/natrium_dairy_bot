@@ -134,7 +134,8 @@ async def test_four_answers_saved_repeat_does_not_duplicate_and_renewal_message_
     await answer_current(world, "Пока думаю")
     final = edits(world, first.id)[-1]
     assert final.reply_markup is None and "Спасибо за ответы" in final.text
-    assert "Доступ открыт до" in final.text and "Продление делает администратор: напиши @natrium_test" in final.text
+    assert "Доступ открыт до" in final.text and "По вопросам о доступе напиши @natrium_test" in final.text
+    assert "UTC" not in final.text
     assert "Поддержка тренера" in final.text  # coach = yes
     answers = {a.question_key: a.answer for a in await db_all(world, SurveyAnswer)}
     assert answers == {"mood": "great", "hardest": "nutrition", "coach": "yes", "renew": "think"}
@@ -204,7 +205,7 @@ async def test_survey_and_image_arrive_after_access_has_expired(world):
     assert world.rec.sent(SendPhoto) and any("Опрос по итогам" in t.text for t in world.sends())
     for label in ("Отлично", "Ничего, всё шло легко", "Нет", "Да, продолжаю"):
         msg = await answer_current(world, label)
-    assert "Доступ закончился" in edits(world, msg.id)[-1].text and uid
+    assert "Доступ на паузе" in edits(world, msg.id)[-1].text and uid
 
 
 # --- отправка: эффекты и ошибки -------------------------------------------------------------------------------------

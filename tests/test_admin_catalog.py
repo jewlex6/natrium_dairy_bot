@@ -340,7 +340,7 @@ async def test_levels_count_preparing_materials(world):
 
 async def test_bot_text_validation_and_visibility(world):
     async with world.session_factory() as s:
-        row = await s.get(BotText, "access.active")
+        row = await s.get(BotText, "access.until")
         stamp = row.updated_at
     bad = {
         "{nope} открыто": "{nope}", "Привет { мир": "скоб", "<script>alert(1)</script>": "script",
@@ -351,17 +351,17 @@ async def test_bot_text_validation_and_visibility(world):
     for body, hint in bad.items():
         async with world.session_factory() as s:
             with pytest.raises(ValidationFailed) as exc:
-                await update_bot_text(s, "access.active", body, stamp)
+                await update_bot_text(s, "access.until", body, stamp)
         assert hint in exc.value.errors["body"], body
     async with world.session_factory() as s:
-        assert (await s.get(BotText, "access.active")).body == "✅ Доступ открыт до {ends_on}."
+        assert (await s.get(BotText, "access.until")).body == "✅ Доступ открыт до {ends_on}."
     async with world.session_factory() as s:
         res = await update_bot_text(
-            s, "access.active", '<b>Открыто</b> до {ends_on} · <a href="https://t.me/x">чат</a> &lt;3', stamp)
+            s, "access.until", '<b>Открыто</b> до {ends_on} · <a href="https://t.me/x">чат</a> &lt;3', stamp)
         await s.commit()
     assert res.changed
     async with world.session_factory() as s:  # бот читает БД на каждый вызов
-        shown = await text(s, "access.active", ends_on="1 января")
+        shown = await text(s, "access.until", ends_on="1 января")
     assert shown == '<b>Открыто</b> до 1 января · <a href="https://t.me/x">чат</a> &lt;3'
     # ключ вне сида: допустимые плейсхолдеры — из текущего тела
     async with world.session_factory() as s:
@@ -422,9 +422,9 @@ async def test_stale_edit_conflicts_but_resubmit_succeeds(world):
 
     async with world.session_factory() as s:
         old = (await s.get(BotText, "access.none")).updated_at
-        await update_bot_text(s, "access.none", "Первая {contact_line}", old)
+        await update_bot_text(s, "access.none", "Первая {contact}", old)
         await s.commit()
     async with world.session_factory() as s:
         with pytest.raises(EditConflict):
-            await update_bot_text(s, "access.none", "Вторая {contact_line}", old)
-        assert not (await update_bot_text(s, "access.none", "Первая {contact_line}", old)).changed
+            await update_bot_text(s, "access.none", "Вторая {contact}", old)
+        assert not (await update_bot_text(s, "access.none", "Первая {contact}", old)).changed

@@ -1,6 +1,6 @@
 """Все модели импортируются здесь, чтобы Alembic видел полную метаданную."""
 
-from natrium.models.access import AccessPeriod
+from natrium.models.access import AccessPeriod, ContactSettings
 from natrium.models.admin import AdminAiCall, AdminAuditEvent, AdminLoginLimit, AdminSession, AdminUser
 from natrium.models.catalog import ContentItem, ContentProgress, DeletedContentItem, Direction, Level, LevelChallenge
 from natrium.models.demo import DemoState
@@ -53,6 +53,7 @@ __all__ = [
     "ChallengeCompletion",
     "Checklist",
     "ChecklistLine",
+    "ContactSettings",
     "ContentDelivery",
     "ContentItem",
     "DeletedContentItem",

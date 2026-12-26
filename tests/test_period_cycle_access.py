@@ -5,7 +5,7 @@ from aiogram.methods import SendMessage
 
 from natrium.bot.outbox_sender import send_outbox_message
 from natrium.models import BotOutbox
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.checklists import issue_checklist, open_checklists
 from natrium.services.nutrition import report_delivery
 from natrium.services.progression_outbox import enqueue_message
@@ -27,11 +27,8 @@ async def test_late_issue_survives_multiple_adjacent_periods(world, mode, at):
     world.clock.set(first_end - timedelta(minutes=1))
     async with world.session_factory.begin() as session:
         for n in range(2):
-            extended = await grant_access(
-                session, user_id=uid, request_key=f"period-cycle-extension-{n}", now=world.clock.now(), days=1,
-            )
-            assert extended.period.kind == "extend"
-            assert extended.period.starts_at == first_end + timedelta(days=n)
+            extended = await renew_access(session, uid, now=world.clock.now(), days=1)
+            assert extended.ends_at == first_end + timedelta(days=n + 1)
 
     await world.tick(first_end)
     await world.tick()
@@ -57,7 +54,8 @@ async def test_expiry_stops_pending_or_uncertain_retry_but_allows_manual_open(wo
         assert [cl.id for cl in await open_checklists(session, uid, now=expires)] == [issued.id]
 
     await world.tick(slot + timedelta(minutes=10))
-    assert len(world.sends()) == sent_count
+    [paused] = world.sends()[sent_count:]  # только сообщение об окончании доступа, чек-лист не повторяется
+    assert paused.text.startswith("⏸ Доступ на паузе")
     (blocked,) = await world.checklists(uid)
     assert blocked.delivery_state == "failed"
     assert blocked.deadline_at == issued.deadline_at
@@ -80,7 +78,7 @@ async def test_checklist_created_before_gap_is_not_auto_delivered_after_renewal(
         assert issued.delivery_state == "pending"
     world.clock.set(expires + timedelta(seconds=1))
     async with world.session_factory.begin() as session:
-        await grant_access(session, user_id=uid, request_key="cycle-short-gap-resume", now=world.clock.now(), days=1)
+        await renew_access(session, uid, now=world.clock.now(), days=1)
     await world.tick()
     (checklist,) = await world.checklists(uid)
     assert checklist.id == issued.id and checklist.delivery_state == "failed"
@@ -102,7 +100,7 @@ async def test_pending_checklist_is_openable_after_renewal_before_retry(world):
     renewed_at = expires + timedelta(seconds=1)
     world.clock.set(renewed_at)
     async with world.session_factory.begin() as session:
-        await grant_access(session, user_id=uid, request_key="cycle-pending-gap-reopen", now=renewed_at, days=1)
+        await renew_access(session, uid, now=renewed_at, days=1)
     assert renewed_at < issued.next_attempt_at
     async with world.session_factory() as session:
         assert [cl.id for cl in await open_checklists(session, uid, now=renewed_at)] == [issued.id]
@@ -127,7 +125,7 @@ async def test_reminder_for_old_delivery_does_not_resume_with_access(world):
     await world.tick(slot)
     world.clock.set(expires + timedelta(seconds=1))
     async with world.session_factory.begin() as session:
-        await grant_access(session, user_id=uid, request_key="cycle-reminder-renewal", now=world.clock.now(), days=1)
+        await renew_access(session, uid, now=world.clock.now(), days=1)
     await world.tick(slot + timedelta(hours=2))
     assert not any("ещё ждёт отметок" in msg.text for msg in world.sends())
     (checklist,) = await world.checklists(uid)

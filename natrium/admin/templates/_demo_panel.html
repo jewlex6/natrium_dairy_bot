@@ -1,14 +1,14 @@
-<section class="card block" id="demo">
-  <h2>Демо-панель</h2>
+<section class="le-section pp-demo" id="demo">
+  <h3>Демо-панель</h3>
   {% if demo_state %}
   <section class="demo-state" aria-label="Состояние демо">
-    <h3>Состояние</h3>
-    <dl class="kv">
-      <dt>Сценарий</dt><dd>{% if demo_state.scenario %}{{ demo_state.scenario }}, подготовлен {{ demo_state.prepared_at|dt }}{% else %}не подготовлен{% endif %}</dd>
-      <dt>Программа</dt><dd>{% if demo_state.program_week %}неделя {{ demo_state.program_week }}, день {{ demo_state.program_day }}{% else %}чек-листов ещё не было{% endif %}</dd>
-      <dt>Открытый чек-лист</dt><dd>{% if demo_state.open_report_date %}за {{ demo_state.open_report_date.strftime("%d.%m.%Y") }}{% else %}нет{% endif %}</dd>
-      {% if demo_state.next_day_requested_at %}<dt>Следующий день</dt><dd>запрошен {{ demo_state.next_day_requested_at|dt }}, придёт при ближайшем тике</dd>{% endif %}
-      {% if demo_state.last_note %}<dt>Последняя заметка</dt><dd>{{ demo_state.last_note }}</dd>{% endif %}
+    <h4>Состояние</h4>
+    <dl class="pp-facts">
+      <div><dt>Сценарий</dt><dd>{% if demo_state.scenario %}{% set found = demo_actions | selectattr("key", "equalto", demo_state.scenario) | list %}{{ found[0].title if found else demo_state.scenario }}, подготовлен {{ dates.moment(demo_state.prepared_at) }}{% else %}не подготовлен{% endif %}</dd></div>
+      <div><dt>Программа</dt><dd>{% if demo_state.program_week %}неделя {{ demo_state.program_week }}, день {{ demo_state.program_day }}{% else %}чек-листов ещё не было{% endif %}</dd></div>
+      <div><dt>Открытый чек-лист</dt><dd>{% if demo_state.open_report_date %}за {{ dates.day(demo_state.open_report_date) }}{% else %}нет{% endif %}</dd></div>
+      {% if demo_state.next_day_requested_at %}<div><dt>Следующий день</dt><dd>запрошен {{ dates.moment(demo_state.next_day_requested_at) }}, придёт при ближайшем тике</dd></div>{% endif %}
+      {% if demo_state.last_note %}<div><dt>Последняя заметка</dt><dd>{{ demo_state.last_note }}</dd></div>{% endif %}
     </dl>
   </section>
   {% endif %}

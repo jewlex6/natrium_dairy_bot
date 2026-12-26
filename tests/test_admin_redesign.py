@@ -2,16 +2,15 @@
 
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from natrium.admin.app import create_app
-from natrium.models import AccessPeriod, Assignment, Checklist, Level, TelegramUser
-from natrium.services.admin_queries import student_access_counts
-from natrium.services.admin_students import list_students
+from natrium.models import Assignment, Checklist, Level
+from natrium.services.access import open_period
 from natrium.services.admins import create_admin
 from tests.test_admin import CSRF_RE, PASSWORD
 from natrium.services.users import TelegramIdentity, register_user
@@ -37,58 +36,11 @@ async def login(client):
     return CSRF_RE.search((await client.get("/users")).text).group(1)
 
 
-async def test_student_list_cards_are_closed_compact_and_role_gated(client, session_factory, settings, clock):
-    async with session_factory() as session:
-        first = await _user(session, clock, 72031, "Карточка Первая", "first_card")
-        second = await _user(session, clock, 72032, "Карточка Вторая", "second_card")
-        ids = (first.id, second.id)
-        await session.commit()
-
-    await login(client)
-    query = urlencode({"q": "Карточка", "access": "none", "page": 1})
-    response = await client.get(f"/users?{query}")
-    assert response.status_code == 200
-    html = response.text
-    for user_id, name in zip(ids, ("Карточка Первая", "Карточка Вторая")):
-        start = html.index(f'<details id="user-{user_id}"')
-        end = html.index("</details>", start) + len("</details>")
-        card = html[start:end]
-        assert " open" not in card[:card.index(">")]
-        assert "open" not in card[:card.index("</summary>")]
-        assert name in card[:card.index("</summary>")]
-        assert 'class="badge none">не выдан</span>' in card[:card.index("</summary>")]
-        assert f'href="/users/{user_id}?q=%D0%9A%D0%B0%D1%80%D1%82%D0%BE%D1%87%D0%BA%D0%B0&amp;access=none"' in card
-        assert f'action="/users/{user_id}/access"' in card
-        assert card.index("</summary>") < card.index(f'action="/users/{user_id}/access"')
-        assert "<button" in card[card.index(f'action="/users/{user_id}/access"'):]
-
-    # A support account can read student lists but cannot change access.
-    async with session_factory() as session:
-        await create_admin(session, "redesign-support", PASSWORD, role="support")
-        await session.commit()
-    support_app = create_app(settings=settings, session_factory=session_factory, clock=clock)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=support_app), base_url="http://testserver") as support:
-        page = await support.get("/login")
-        token = CSRF_RE.search(page.text).group(1)
-        logged = await support.post("/login", data={
-            "username": "redesign-support", "password": PASSWORD, "csrf_token": token,
-        })
-        assert logged.status_code == 303
-        restricted = await support.get("/users")
-        assert restricted.status_code == 200
-        for user_id in ids:
-            start = restricted.text.index(f'<details id="user-{user_id}"')
-            end = restricted.text.index("</details>", start) + len("</details>")
-            card = restricted.text[start:end]
-            assert f'action="/users/{user_id}/access"' not in card
-            assert 'class="student-profile-link"' in card
-
-
 async def test_admin_static_assets_are_served(client):
     static_dir = Path(__file__).resolve().parents[1] / "natrium" / "admin" / "static"
     files = sorted(path for path in static_dir.iterdir() if path.is_file())
     required = {
-        "admin.css", "admin.js", "catalog.css", "catalog.js", "students.css", "students.js",
+        "admin.css", "admin.js", "catalog.css", "catalog.js", "students.css", "people.css", "people.js",
         "logo.svg", "sport.svg", "nav-challenges.svg", "nav-circle.svg", "nav-content.svg",
         "nav-levels.svg", "nav-surveys.svg", "nav-texts.svg", "nav-users.svg",
         "manrope-latin-wght-normal.woff2", "manrope-cyrillic-wght-normal.woff2",
@@ -212,103 +164,39 @@ async def _user(session, clock, telegram_id, first_name, username=None):
     return user
 
 
-async def test_student_access_counts_empty_data(session, clock):
-    assert await student_access_counts(session, clock.now()) == {
-        "active": 0, "expired": 0, "none": 0, "all": 0,
-    }
-
-
-async def test_student_access_counts_states_periods_search_and_pagination(session_factory, clock):
-    now = clock.now()
-    async with session_factory() as session:
-        active = await _user(session, clock, 72001, "Active", "active_qa")
-        expired = await _user(session, clock, 72002, "Expired", "expired_qa")
-        none = await _user(session, clock, 72003, "No Period", "none_qa")
-        multi = await _user(session, clock, 72004, "Multi Period", "multi_qa")
-        session.add_all([
-            AccessPeriod(user_id=active.id, starts_at=now, ends_at=now + timedelta(days=2), days=2,
-                         kind="grant", request_key="qa-count-active-0001"),
-            AccessPeriod(user_id=expired.id, starts_at=now - timedelta(days=3), ends_at=now, days=3,
-                         kind="grant", request_key="qa-count-expired-01"),
-            AccessPeriod(user_id=multi.id, starts_at=now - timedelta(days=8), ends_at=now - timedelta(days=4),
-                         days=4, kind="grant", request_key="qa-count-multi-old01"),
-            AccessPeriod(user_id=multi.id, starts_at=now - timedelta(days=1), ends_at=now + timedelta(days=5),
-                         days=6, kind="renew", request_key="qa-count-multi-new01"),
-        ])
-        await session.commit()
-
-        counts = await student_access_counts(session, now)
-        assert counts == {"active": 2, "expired": 1, "none": 1, "all": 4}
-        # The two periods for one user still represent one active student.
-        assert counts["all"] == await session.scalar(select(func.count()).select_from(TelegramUser))
-
-        by_page = {}
-        for page in range(1, 5):
-            found = await list_students(session, now, page=page, page_size=1)
-            assert found.total == counts["all"]
-            row = found.rows[0]
-            by_page[row.user.id] = row.access.state
-        assert by_page == {
-            active.id: "active", expired.id: "expired", none.id: "none", multi.id: "active",
-        }
-        assert {
-            "active": sum(state == "active" for state in by_page.values()),
-            "expired": sum(state == "expired" for state in by_page.values()),
-            "none": sum(state == "none" for state in by_page.values()),
-            "all": len(by_page),
-        } == counts
-
-        searched = await student_access_counts(session, now, q="multi_qa")
-        first_page = await list_students(session, now, q="multi_qa", page=1, page_size=1)
-        assert searched == {"active": 1, "expired": 0, "none": 0, "all": 1}
-        assert first_page.total == searched["all"] and first_page.rows[0].user.id == multi.id
-
-
-async def test_card_return_preserves_encoded_student_filters(client, session_factory, clock):
+async def test_access_action_keeps_encoded_search_and_page(client, session_factory, clock):
     query = "qa+name &/%"
     async with session_factory() as session:
-        user = await _user(session, clock, 72011, "Return", "return_qa")
-        user_id = user.id
+        user_id = (await _user(session, clock, 72011, query, "return_qa")).id
         await session.commit()
 
     csrf = await login(client)
-    card = await client.get(f"/users/{user_id}?{urlencode({'q': query, 'access': 'expired', 'page': 7})}")
-    assert card.status_code == 200
-    for expected in ('name="access" value="expired"', 'name="page" value="7"',
-                     'name="q" value="qa+name &amp;/%"'):
-        assert expected in card.text
-
-    response = await client.post(f"/users/{user_id}/access", data={
-        "csrf_token": csrf, "request_key": "qa-return-key-0000001", "return_to": "card",
-        "q": query, "access": "expired", "page": "7",
+    response = await client.post(f"/users/{user_id}/student", data={
+        "csrf_token": csrf, "mode": "forever", "q": query, "tab": "users", "page": "7",
     })
     assert response.status_code == 303
-    parsed = urlsplit(response.headers["location"])
-    params = parse_qs(parsed.query)
-    assert params["q"] == [query] and params["access"] == ["expired"] and params["page"] == ["7"]
-    assert "done" in params and parsed.fragment.startswith("period-")
+    params = parse_qs(urlsplit(response.headers["location"]).query)
+    assert params["q"] == [query] and params["page"] == ["7"] and params["done"] == ["student"]
+    page = await client.get(response.headers["location"])
+    assert 'value="qa+name &amp;/%"' in page.text
 
 
-async def test_student_card_barbell_stage_states(client, session_factory, clock):
+async def test_profile_stage_path(client, session_factory, clock):
     async with session_factory() as session:
         user = await _user(session, clock, 72021, "Stage QA", "stage_qa")
-        checklist = Checklist(
+        await open_period(session, user.id, starts_at=clock.now())
+        session.add(Checklist(
             user_id=user.id, report_date=clock.now().date(), mode="evening_today", timezone="UTC",
             scheduled_for=clock.now(), deadline_at=clock.now() + timedelta(days=1), program_day_index=29,
             program_week=5, week_day=1, chat_id=user.telegram_id,
-        )
-        session.add(checklist)
+        ))
         user_id = user.id
         await session.commit()
 
     await login(client)
     middle = (await client.get(f"/users/{user_id}")).text
-    assert 'class="students-stage done"' in middle
-    assert 'class="students-stage current" open' in middle
-    assert middle.count('class="students-stage future"') == 3
-    assert 'class="students-plate done"' in middle
-    assert 'class="students-plate current"' in middle
-    assert 'class="students-plate future"' in middle
+    assert middle.count('<li class="is-done"') == 1 and middle.count('<li class="is-current"') == 1
+    assert middle.count('<li class="is-next"') == 3 and "этап 2 «Баланс»" in middle
 
     async with session_factory() as session:
         checklist = await session.scalar(select(Checklist).where(Checklist.user_id == user_id))
@@ -316,6 +204,4 @@ async def test_student_card_barbell_stage_states(client, session_factory, clock)
         checklist.program_day_index = 127
         await session.commit()
     finished = (await client.get(f"/users/{user_id}")).text
-    assert "Этапы завершены" in finished
-    assert finished.count('class="students-stage done"') == 5
-    assert 'students-stage current' not in finished and 'students-stage future' not in finished
+    assert "этапы завершены" in finished and finished.count('<li class="is-done"') == 5

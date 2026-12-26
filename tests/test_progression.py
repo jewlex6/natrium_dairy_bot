@@ -591,7 +591,7 @@ async def test_week_closes_only_after_every_checklist_is_closed_and_in_order(wor
 
 
 async def test_access_expiry_mid_week_waits_for_renewal_then_closes_with_seven_days(world):
-    from natrium.services.access import grant_access
+    from tests.factories import renew_access
 
     uid = await setup(world, WALK, access_days=3)  # доступ до 3 декабря 09:00: чек-листы за 30 ноября – 2 декабря
     for report in (date(2026, 11, 30), date(2026, 12, 1), date(2026, 12, 2)):
@@ -601,7 +601,7 @@ async def test_access_expiry_mid_week_waits_for_renewal_then_closes_with_seven_d
     assert await db_all(world, ProgramWeek) == [] and await db_all(world, DirectionWeek) != []
     world.clock.set(msk(2026, 12, 12, 13, 0))
     async with world.session_factory() as s:
-        await grant_access(s, user_id=uid, request_key="renewal-key-0000000000", now=world.clock.now())
+        await renew_access(s, uid, now=world.clock.now())
         await s.commit()
     for report in (date(2026, 12, 12), date(2026, 12, 13), date(2026, 12, 14), date(2026, 12, 15)):
         await world.tick(slot_of(report, MORNING, time(8, 30)))

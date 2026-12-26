@@ -1,0 +1,292 @@
+{# Содержимое одного раздела профиля. Ссылки внутри ведут на экран профиля, people.js грузит фрагмент. #}
+{% set can_write = "access.write" in permissions %}
+
+{% if section == "weeks" %}
+{% if has_stats %}
+<div class="pp-windows">
+  {% for w in windows %}
+  <section class="le-section">
+    <h3>{{ w.size }} дней</h3>
+    <div class="pp-meter">
+      <span>Заполнено дней</span>
+      {% if w.valid_days %}<b>{{ w.fill_percent }}%</b><progress class="pp-bar" max="100" value="{{ w.fill_percent }}" aria-label="Заполнено дней"></progress><small>{{ w.filled_days }} из {{ w.valid_days }}</small>
+      {% else %}<small>нет дней для расчёта</small>{% endif %}
+    </div>
+    {% for s in w.directions %}
+    <div class="pp-meter">
+      <span><span aria-hidden="true">{{ s.emoji }}</span> {{ s.title }}</span>
+      {% if s.opportunities %}<b>{{ s.percent }}%</b><progress class="pp-bar" max="100" value="{{ s.percent }}" aria-label="{{ s.title }}"></progress><small>{{ s.done }} из {{ s.opportunities }}</small>
+      {% else %}<small>нет данных</small>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<p class="pp-empty">Статистика появится после первых закрытых дней.</p>
+{% endif %}
+{% if shown_weeks %}
+<div class="lv-list">
+{% for w in shown_weeks %}
+<details class="pp-wk" id="week-{{ w.week }}">
+  <summary>
+    <h3>Неделя {{ w.week }}</h3>
+    {% if w.current %}<span class="badge{{ ' warn' if paused else ' active' }}">{{ "на паузе" if paused else "идёт" }}</span>
+    {% else %}
+      {% set cells = w.cells | select | list %}
+      {% if cells %}<span class="badge">цели: {{ cells | selectattr("success") | list | length }} из {{ cells | length }}</span>{% endif %}
+    {% endif %}
+    <span class="pp-muted"><span class="pp-wide">заполнено</span> {{ w.days_completed }} из {{ w.days_total }}<span class="pp-narrow"> дней</span></span>
+  </summary>
+  <ul class="pp-wk-grid">
+    {% for cell in w.cells %}
+    {% set d = c.week_directions[loop.index0] %}
+    <li>
+      <span class="pp-wk-dir"><span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}</span>
+      {% if not cell %}<span class="pp-muted pp-wk-title">нет задания</span>
+      {% else %}
+      <span class="pp-wk-res {{ 'is-now' if cell.current else ('is-ok' if cell.success else 'is-no') }}">
+        <b>{{ cell.done }} из {{ cell.per_week }}</b>
+        {% if not cell.current %}{% if cell.success %}<span aria-label="выполнено">✓</span>{% else %}<small>{% if cell.per_week > cell.done %}не хватило {{ cell.per_week - cell.done }}{% else %}не засчитано{% endif %}</small>{% endif %}{% endif %}
+      </span>
+      <progress class="pp-bar" max="{{ cell.per_week or 1 }}" value="{{ [cell.done, cell.per_week] | min }}" aria-label="{{ d.title }}: {{ cell.done }} из {{ cell.per_week }}"></progress>
+      <span class="pp-wk-title">{{ cell.level_title }}{% if cell.level_position %} · уровень {{ cell.level_position }}{% endif %}
+        {% if cell.plan_b %}<span class="badge warn">План Б</span>{% endif %}
+        {% if cell.accelerated %}<span class="badge">ускорение</span>{% endif %}
+        {% if cell.is_return %}<span class="badge">возврат</span>{% endif %}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if w.cells | select | selectattr("basis") | list %}
+  <details class="pp-terms">
+    <summary>Условия заданий</summary>
+    <div>
+      {% for cell in w.cells %}
+      {% set d = c.week_directions[loop.index0] %}
+      {% if cell and cell.basis %}
+      <section>
+        <h4><span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}</h4>
+        {% if cell.basis.task %}<p>{{ cell.basis.task }}</p>{% endif %}
+        {% if cell.current and cell.basis.report_text and cell.basis.report_text != cell.basis.task %}<p>{{ cell.basis.report_text }}</p>{% endif %}
+        {% if not cell.current and cell.basis.plan_b_task %}<p>План Б: {{ cell.basis.plan_b_task }}</p>{% endif %}
+        {% if cell.basis.variant_key and cell.basis.variant_key != "main" %}<p>Другой вариант задания</p>{% endif %}
+        <p>Цель уровня — {{ cell.target }} в неделю, на этой неделе — {{ cell.basis.per_week }}</p>
+        {% if cell.basis.report_scope_text %}<p>{{ cell.basis.report_scope_text }}</p>{% endif %}
+        {% if cell.basis.composition_text %}<p>{{ cell.basis.composition_text }}</p>{% endif %}
+        {% if cell.workout_progress_text %}<p>{{ cell.workout_progress_text }}</p>{% endif %}
+      </section>
+      {% endif %}
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</details>
+{% endfor %}
+</div>
+{% endif %}
+{% if weeks < 52 and c.week > weeks %}
+<a class="le-add pp-more" href="{{ link('weeks', weeks=[weeks * 2, 52] | min) }}" data-section="weeks">Показать больше недель</a>
+{% endif %}
+<details class="le-section pp-explain">
+  <summary>Как засчитывается неделя и считаются проценты</summary>
+  {% for paragraph in c.transition_explanation %}<p>{{ paragraph }}</p>{% endfor %}
+  {% for paragraph in c.window_explanation %}<p>{{ paragraph }}</p>{% endfor %}
+</details>
+
+{% elif section == "tasks" %}
+{% if not c.assignments %}
+<p class="pp-empty">Заданий пока нет.</p>
+{% else %}
+{% set live = ("active", "setup", "scheduled", "deferred") %}
+{% for group, rows in [("Сейчас", c.assignments | selectattr("status", "in", live) | list), ("Раньше", c.assignments | rejectattr("status", "in", live) | list | reverse | list)] %}
+{% if rows %}
+<h3 class="pp-group">{{ group }}</h3>
+<div class="lv-list">
+  {% for a in rows %}
+  {% set snap = a.level_snapshot %}{% set d = directions_by_code.get(a.direction_code) %}
+  <article class="pp-task-row">
+    <p class="pp-task-dir">{% if d %}<span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}{% endif %}{% if snap.get("position") %} · уровень {{ snap.position }}{% endif %}
+      <span class="badge{{ (' warn' if paused else ' active') if a.status == 'active' else '' }}">{{ "на паузе" if paused and a.status == "active" else status_titles.get(a.status, a.status) }}</span></p>
+    <h4>{{ snap.get("title", "") }}</h4>
+    {% if snap.get("task_text") %}<p>{{ snap.task_text }}</p>{% endif %}
+    {% set per_week = a.personal_per_week or a.target_per_week or snap.get("target_per_week") %}
+    <p class="pp-muted">{% if per_week %}{{ per_week }} {{ plural(per_week, "раз", "раза", "раз") }} в неделю{% if a.personal_per_week and a.personal_per_week != (a.target_per_week or snap.get("target_per_week")) %} (своя частота){% endif %} · {% endif %}с недели {{ a.starts_program_week }}</p>
+    {% for line in param_lines(a) %}<p class="pp-muted">{{ line }}</p>{% endfor %}
+    {% if a.plan_b or a.accelerated or a.already_doing or (snap.get("variant_key") and snap.variant_key != "main") %}
+    <p class="pp-flags">
+      {% if a.plan_b %}<span class="badge warn">План Б</span>{% endif %}
+      {% if a.accelerated %}<span class="badge">ускорение</span>{% endif %}
+      {% if a.already_doing %}<span class="badge">уже делает</span>{% endif %}
+      {% if snap.get("variant_key") and snap.variant_key != "main" %}<span class="badge">другой вариант</span>{% endif %}
+    </p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endfor %}
+{% endif %}
+
+{% elif section == "checklists" %}
+{% if not c.checklists %}
+<p class="pp-empty">Чек-листов ещё не было.</p>
+{% else %}
+<p class="pp-legend">
+  {% for key in ["done", "not_today", "postponed", "missed"] %}<span><i class="pp-mark is-{{ marks[key][0] }}" aria-hidden="true">{{ marks[key][1] }}</i>{{ marks[key][2] }}</span>{% endfor %}
+</p>
+<div class="lv-list">
+  {% for item in c.checklists %}
+  {% set cl = item.checklist %}
+  <details class="pp-cl">
+    <summary>
+      <span class="pp-cl-date"><strong>{{ dates.day(cl.report_date) }}</strong> <small>{{ dates.weekday(cl.report_date) }} · неделя {{ cl.program_week }} · {% if cl.completed_at %}заполнен{% elif cl.closed_at %}закрыт{% else %}открыт{% endif %}</small></span>
+      <span class="pp-marks">
+        {% for line in item.lines %}
+        {% set mark = marks.get(line.answer, no_mark) %}{% set d = directions_by_code.get(line.direction_code) %}
+        <span><span aria-hidden="true">{{ d.emoji if d else "" }}</span><i class="pp-mark is-{{ mark[0] }}" role="img" aria-label="{{ d.title if d else '' }}: {{ mark[2] }}">{{ mark[1] }}</i></span>
+        {% endfor %}
+      </span>
+    </summary>
+    <ul>
+      {% for line in item.lines %}
+      {% set mark = marks.get(line.answer, no_mark) %}
+      <li><i class="pp-mark is-{{ mark[0] }}" aria-hidden="true">{{ mark[1] }}</i>
+        <span>{{ line.text | replace("&lt;", "<") | replace("&gt;", ">") | replace("&amp;", "&") }}
+          <small>{{ mark[2] }}{% if line.answered_by == "system" %} (отмечено автоматически){% endif %}{% if line.workout_type %} · {{ workout_types.get(line.workout_type, line.workout_type) }}{% endif %}{% if line.postponed_to %} · на {{ dates.day(line.postponed_to) }}{% endif %}</small></span></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+</div>
+{% if cl_pages > 1 %}
+<nav class="pager" aria-label="Страницы чек-листов">
+  {% if cl_page > 1 %}<a href="{{ link('checklists', cl_page=cl_page - 1) }}" data-section="checklists">← Новее</a>{% endif %}
+  <span>Страница {{ cl_page }} из {{ cl_pages }}</span>
+  {% if cl_page < cl_pages %}<a href="{{ link('checklists', cl_page=cl_page + 1) }}" data-section="checklists">Раньше →</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+
+{% elif section == "points" %}
+<div id="points" class="le-section pp-points">
+  {% if show_demo_panel %}
+  <form method="post" action="/users/{{ u.id }}/demo/points" class="pp-points-form" data-points-url="/users/{{ u.id }}/demo/points">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="demo-points">Очки ученика</label>
+    <div class="pp-points-row">
+      <input id="demo-points" type="number" name="points" value="{{ c.points_total }}" min="0" max="{{ demo_max_points }}" step="1"
+             inputmode="numeric" autocomplete="off" required aria-describedby="demo-points-hint">
+      <button type="submit">Сохранить</button>
+    </div>
+    <p>Статус «<span data-points-status>{{ c.stats.status_title }}</span>» · заработано всего <span data-points-earned>{{ c.stats.points }}</span></p>
+    <p class="hint" id="demo-points-hint">Нажми на число, впиши своё и нажми Enter. Статус пересчитается, покупка заморозок его не снижает.</p>
+  </form>
+  {% else %}
+  <p class="pp-points-total"><b>{{ c.points_total }}</b> <span>{{ plural(c.points_total, "очко", "очка", "очков") }} доступно · статус «{{ c.stats.status_title }}» · заработано всего {{ c.stats.points }}</span></p>
+  {% endif %}
+</div>
+<h3 class="pp-group">Достижения</h3>
+{% if not achievements %}
+<p class="pp-empty">Достижений пока нет.</p>
+{% else %}
+<ul class="pp-medals">
+  {% for a in achievements %}<li><span class="pp-medal" aria-hidden="true">{{ a.icon }}</span><strong>{{ a.title }}</strong><small>{{ dates.day(a.unlocked_at) }}</small></li>{% endfor %}
+</ul>
+{% endif %}
+<h3 class="pp-group">Начисления</h3>
+{% if not point_days %}
+<p class="pp-empty">Очков пока нет.</p>
+{% else %}
+<div class="lv-list">
+  {% for d in point_days %}
+  <div class="pp-pday">
+    <strong>{{ dates.day(d.day) }}</strong>
+    <ul>{% for p in d.parts %}<li>{{ p.title }}{% if p.count > 1 %} ×{{ p.count }}{% endif %} <span>{{ "%+d" | format(p.points) }}</span></li>{% endfor %}</ul>
+    <b>{{ "%+d" | format(d.total) }}</b>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% elif section == "surveys" %}
+{% if not c.surveys %}
+<p class="pp-empty">Ответов на опрос пока нет.</p>
+{% else %}
+{% for s in c.surveys %}
+<article class="le-section pp-survey" id="survey-stage-{{ s.survey.stage }}">
+  <h3>Этап {{ s.survey.stage }} <small>{% if s.survey.status == 'completed' %}пройден{% else %}не завершён · ответов {{ s.answered }} из {{ s.total }}{% endif %}</small></h3>
+  <dl>
+    {% for question, a in s['items'] %}<div><dt>{{ question }}</dt><dd>{% if a is none %}<span class="pp-muted">нет ответа</span>{% else %}{{ a }}{% endif %}</dd></div>{% endfor %}
+  </dl>
+</article>
+{% endfor %}
+{% endif %}
+
+{% elif section == "more" %}
+<section class="le-section">
+  <h3>Сведения</h3>
+  <dl class="pp-facts">
+    <div><dt>Telegram ID <span class="pp-copy-status" role="status"></span></dt><dd class="pp-id"><code>{{ u.telegram_id }}</code>
+      <button type="button" class="pp-copy" data-copy-id="{{ u.telegram_id }}" aria-label="Скопировать Telegram ID" title="Скопировать" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="3"/><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1"/></svg>
+      </button></dd></div>
+    <div><dt>Первый запуск бота</dt><dd>{{ dates.moment(u.created_at) }}</dd></div>
+    <div><dt>Последняя отметка</dt><dd>{{ dates.moment(c.last_answer_at) if c.last_answer_at else "отметок ещё не было" }}</dd></div>
+    {% if c.profile %}
+    <div><dt>Часовой пояс</dt><dd>{{ c.profile.timezone }}</dd></div>
+    <div><dt>Чек-лист</dt><dd>{% if c.profile.checklist_mode %}{{ mode_titles.get(c.profile.checklist_mode, c.profile.checklist_mode) }}{% if c.profile.checklist_time %}, {{ c.profile.checklist_time.strftime("%H:%M") }}{% endif %}{% else %}не настроен{% endif %}</dd></div>
+    <div><dt>Настройка</dt><dd>{% if c.profile.onboarding_completed_at %}пройдена {{ dates.day(c.profile.onboarding_completed_at) }}{% else %}не завершена{% endif %}</dd></div>
+    {% endif %}
+  </dl>
+  {% if "demo.manage" in permissions %}
+  <form method="post" action="/users/{{ u.id }}/demo-flag" id="demo-flag"
+        data-confirm="{{ 'Снять пометку «демо» с ученика?' if u.is_demo else 'Пометить ученика как демо?' }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="value" value="{{ 0 if u.is_demo else 1 }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <button type="submit" class="secondary">{{ 'Снять пометку «демо»' if u.is_demo else 'Пометить как демо' }}</button>
+  </form>
+  {% elif u.is_demo %}<p class="pp-muted">Стоит пометка «демо».</p>{% endif %}
+</section>
+<section class="le-section" id="trainer">
+  <h3>Тренер</h3>
+  {% if trainer %}
+  <p><strong>@{{ trainer.username }}</strong> ·
+    {% if trainer.blocked_at %}бот у тренера заблокирован{% elif trainer.telegram_id %}диалог с ботом есть{% else %}сообщений боту ещё не было, уведомления придут после первого{% endif %}</p>
+  <p class="pp-muted">Ожидающих уведомлений об этом ученике: {{ trainer_pending }}</p>
+  {% else %}
+  <p class="pp-muted">Тренер не назначен.</p>
+  {% endif %}
+  {% if can_write %}
+  <form method="post" action="/users/{{ u.id }}/trainer" class="pp-trainer">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <label for="trainer-name">@username тренера</label>
+    <div class="pp-inline">
+      <input id="trainer-name" name="username" type="text" list="known-trainers" value="{{ '@' ~ trainer.username if trainer else '' }}" autocomplete="off" maxlength="64">
+      <button type="submit">Сохранить</button>
+      {% if trainer %}<button type="submit" class="secondary" name="remove" value="1">Снять тренера</button>{% endif %}
+    </div>
+    <datalist id="known-trainers">{% for name in known_trainers %}<option value="@{{ name }}"></option>{% endfor %}</datalist>
+  </form>
+  {% endif %}
+</section>
+<section class="le-section">
+  <h3>История доступа</h3>
+  <ul class="pp-history">
+    {% for r in c.access_log %}
+    {% set p = r.period %}
+    <li>
+      <strong>{% if p.ends_at is none %}с {{ dates.day(p.starts_at, year=True) }}, бессрочно{% else %}{{ dates.period(p.starts_at, p.ends_at) }}{% endif %}</strong>
+      <span>{% if r.granted_by %}выдано администратором {{ r.granted_by }}{% else %}выдано автоматически{% endif %}{% if p.removed_at %}, снят вручную{% if r.removed_by %} ({{ r.removed_by }}){% endif %}{% elif p.ends_at is not none and c.access.state == "active" and loop.first %}, действует{% elif p.ends_at is none %}, действует{% else %}, срок вышел{% endif %}</span>
+    </li>
+    {% else %}
+    <li class="pp-muted">Доступ ещё не выдавали.</li>
+    {% endfor %}
+  </ul>
+</section>
+
+{% elif section == "demo" and show_demo_panel %}
+{% include "_demo_panel.html" %}
+{% endif %}

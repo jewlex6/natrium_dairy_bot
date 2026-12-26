@@ -23,6 +23,7 @@ from natrium.bot.telegram_io import Outcome, copy_message, send_photo, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import AccessPeriod, BotOutbox
+from natrium.services.access import access_is_active
 from natrium.services.content import link
 from natrium.services.content_links import CHANNEL_HANDLE, MAX_POST_ID
 from natrium.services.nutrition.report_delivery import REPORT_KIND, check_report_delivery
@@ -100,10 +101,7 @@ async def send_outbox_message(
         if report_user_id is None:
             now = clock.now()
             pending = pending.where(BotOutbox.kind != REPORT_KIND, BotOutbox.not_before <= now)
-            active = exists().where(
-                AccessPeriod.user_id == BotOutbox.user_id,
-                AccessPeriod.starts_at <= now, AccessPeriod.ends_at > now,
-            )
+            active = exists().where(AccessPeriod.user_id == BotOutbox.user_id, access_is_active(now))
             # Карточки требуют доступа. Итоги и награды за уже выполненные действия уходят как раньше.
             blocked = and_(BotOutbox.kind.in_(CONTENT_KINDS), ~active)
             values = {

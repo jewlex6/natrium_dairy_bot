@@ -739,7 +739,7 @@ async def test_demo_button_over_admin_http(world, session_factory, clock):
     await mark_demo(session_factory, uid)
     client, csrf = await make_client(session_factory, world.settings, clock, demo_mode=True)
     async with client:
-        card = (await client.get(f"/users/{uid}")).text
+        card = (await client.get(f"/users/{uid}/profile?section=demo")).text
         assert "Открыть пищевой дневник" in card and f'action="/users/{uid}/demo/food_diary"' in card
         assert "Перевести ученика на уровень «Пищевой дневник»?" in card
         assert (await client.post(f"/users/{uid}/demo/food_diary", data={})).status_code == 403

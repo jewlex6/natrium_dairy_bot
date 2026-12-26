@@ -9,7 +9,8 @@ from sqlalchemy import select
 from natrium.bot import keyboards as kb
 from natrium.bot.miniapp import web_app
 from natrium.models import DiaryDraft, TelegramUser, UserProfile
-from natrium.services.access import get_access_status, grant_access
+from natrium.services.access import get_access_status
+from tests.factories import renew_access
 from tests.factories import HABITS, authorization, create_user, habit_client, msk
 from tests.telegram import text_update, tg_user
 
@@ -91,7 +92,7 @@ async def test_access_check_link_opens_onboarding_after_admin_grant(world, tmp_p
         params = {"page": page}
         assert (await client.get(HABITS, headers=headers, params=params)).status_code == 403
         async with world.session_factory.begin() as session:
-            await grant_access(session, user_id=uid, request_key="check-access-after-grant", now=world.clock.now())
+            await renew_access(session, uid, now=world.clock.now())
         response = await client.get(HABITS, headers=headers, params=params)
         assert response.status_code == 200 and response.json()["page"] == "onboarding"
     await world.command("/app")
@@ -109,12 +110,12 @@ async def test_expired_onboarding_shows_status_with_access_check(world):
     for command in ("/start", "/app", "/checklist", "/help"):
         await world.command(command)
         message = world.sends()[-1]
-        assert "Доступ закончился" in message.text and "@natrium_test" in message.text
+        assert "Доступ на паузе" in message.text and "@natrium_test" in message.text
         [[button]] = message.reply_markup.inline_keyboard
         assert button.text == "Проверить доступ" and app_pages(message.reply_markup) == {"onboarding"}
     await world.press("ob:skip")
     message = world.sends()[-1]
-    assert "Доступ закончился" in message.text and "@natrium_test" in message.text
+    assert "Доступ на паузе" in message.text and "@natrium_test" in message.text
     [[button]] = message.reply_markup.inline_keyboard
     assert button.text == "Проверить доступ" and app_pages(message.reply_markup) == {"onboarding"}
     async with world.session_factory() as session:

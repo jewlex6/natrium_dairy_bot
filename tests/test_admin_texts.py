@@ -114,15 +114,15 @@ async def test_chat_html_is_validated(world, client, session_factory):
     await login(client)
     data = await form_of(client, "access")
     for bad in ("<script>alert(1)</script>", "<b>не закрыт", "Скобка {"):
-        response = await save(client, "access", data, **{"body:access__active": bad})
+        response = await save(client, "access", data, **{"body:access__until": bad})
         assert response.status_code == 422 and "field-error" in response.text
         assert "<script>alert" not in response.text
-        answer = (await preview(client, "access", data | {"body:access.active": bad})).json()
-        assert "access.active" in answer["errors"] and "access.active" not in answer["chat"]
+        answer = (await preview(client, "access", data | {"body:access.until": bad})).json()
+        assert "access.until" in answer["errors"] and "access.until" not in answer["chat"]
     good = "<b>Открыто</b> до {ends_on} &lt;3"
-    chat = (await preview(client, "access", data | {"body:access.active": good})).json()["chat"]
-    assert chat["access.active"] == "<b>Открыто</b> до 4 января 2027 &lt;3"
-    assert await bodies(session_factory, "access.active") == {"access.active": SEED["access.active"]}
+    chat = (await preview(client, "access", data | {"body:access.until": good})).json()["chat"]
+    assert chat["access.until"] == "<b>Открыто</b> до 4 января 2027 &lt;3"
+    assert await bodies(session_factory, "access.until") == {"access.until": SEED["access.until"]}
 
 
 async def test_conflict_writes_nothing_then_second_save_wins(world, client, session_factory):

@@ -18,7 +18,7 @@ from natrium.models import (
     LevelChallenge,
     Survey,
     SurveyAnswer,
-    TelegramUser,
+    TelegramUser, PointsLedger,
 )
 from natrium.services import assignments as asg
 from natrium.services.admins import create_admin
@@ -137,124 +137,123 @@ class LevelFormValues(HTMLParser):
             self.textarea_name = None
 
 
-# --- 3. выдача и продление из карточки ---------------------------------------------------------------------------
+# --- 2. список и профиль (выдача и снятие доступа — в test_admin_access_stage16) ---------------------------------
 
-async def test_grant_from_card_notice_duplicate_and_history(world, client, session_factory):
-    uid = await setup(world, {}, access_days=None)
-    csrf = await login(client)
-    card = (await client.get(f"/users/{uid}")).text
-    assert "Выдать на 28 дн." in card and "Доступ ещё не выдавали" in card
-    key = KEY_RE.search(card).group(1)
-    r = await client.post(f"/users/{uid}/access", data={"csrf_token": csrf, "request_key": key, "return_to": "card"})
-    assert r.status_code == 303 and r.headers["location"].startswith(f"/users/{uid}?done=")
-    assert r.headers["location"].endswith(tuple("0123456789")) and "#period-" in r.headers["location"]
-    page = (await client.get(r.headers["location"].split("#")[0])).text
-    assert "Доступ выдан на 28 дн." in page and "активен" in page
-    assert ">anton<" in page and "Выдача" in page and "28" in page
-    period_id = r.headers["location"].split("done=")[1].split("#")[0]
-    assert f'id="period-{period_id}" class="highlight"' in page
-    # тот же ключ ещё раз — второго периода нет
-    r2 = await client.post(f"/users/{uid}/access", data={"csrf_token": csrf, "request_key": key, "return_to": "card"})
-    assert "dup=1" in r2.headers["location"]
-    assert "Повторный запрос" in (await client.get(r2.headers["location"].split("#")[0])).text
-    assert await count(session_factory, AccessPeriod) == 1
-    # продление новой формой
-    page = (await client.get(f"/users/{uid}")).text
-    assert "Продлить на 28 дн." in page
-    key2 = KEY_RE.search(page).group(1)
-    r3 = await client.post(f"/users/{uid}/access", data={"csrf_token": csrf, "request_key": key2, "return_to": "card"})
-    assert "Доступ продлён на 28 дн." in (await client.get(r3.headers["location"].split("#")[0])).text
-    page = (await client.get(f"/users/{uid}")).text
-    assert page.count("Продление") == 1 and page.count("Выдача") == 1
-    # CSRF обязателен
-    assert (await client.post(f"/users/{uid}/access", data={"request_key": key2, "return_to": "card"})).status_code == 403
+async def profile(client, uid: int, section: str = "weeks", extra: str = "") -> str:
+    page = await client.get(f"/users/{uid}?section={section}{extra}")
+    assert page.status_code == 200
+    return page.text
 
 
-async def test_list_filters_columns_and_access_form_keeps_filter(world, client):
+async def test_list_tabs_counters_and_search(world, client):
     uid = await setup(world, None)
-    await play(world, uid, 1, {"nutrition": 3})
-    csrf = await login(client)
+    await login(client)
     page = (await client.get("/users")).text
     assert '<details class="mobile-nav">' in page and "<summary>Меню</summary>" in page
-    assert '<a href="/users" aria-current="page">Ученики</a>' in page
-    assert '<label for="student-query">Имя, @username или Telegram ID</label>' in page
-    help_block = re.search(r'<details class="access-help">(.*?)</details>', page, re.DOTALL).group(1)
-    assert "<summary>Как работает доступ</summary>" in help_block
-    assert "Срок доступа считают сутками по UTC" in help_block and "после закрытия 28-го дня" in help_block
-    for title in ("Все", "Активный", "Истёкший", "Без доступа", "Последняя отметка", "Неделя"):
-        assert title in page
-    assert f'href="/users/{uid}"' in page and "ещё не отмечал" not in page
-    active = (await client.get("/users?access=active")).text
-    assert "Аня" in active and 'access=active" class="on" aria-current="page"' in active
-    assert "Никого" not in (await client.get("/users?access=active&q=anya")).text
-    none = (await client.get("/users?access=none")).text
-    assert "Аня" not in none and "В этой группе пока никого нет" in none
-    assert "Аня" not in (await client.get("/users?access=expired")).text
-    assert "Аня" in (await client.get("/users?access=bogus")).text
-    # поиск сохраняется в ссылках фильтров
-    assert "/users?q=anya&amp;access=none" in (await client.get("/users?q=anya")).text.replace("&amp;", "&amp;")
-    # выдача из списка возвращает на тот же фильтр
-    key = KEY_RE.search((await client.get("/users")).text).group(1)
-    r = await client.post(f"/users/{uid}/access", data={"csrf_token": csrf, "request_key": key, "access": "active",
-                                                          "q": "anya"})
-    assert r.headers["location"].startswith("/users?q=anya&access=active&page=1&done=")
+    assert '<a href="/users" aria-current="page">Пользователи</a>' in page
+    assert "Имя, @username или Telegram ID" in page and f'id="user-{uid}"' not in page
+    assert "Пользователи <b>0</b>" in page and "Ученики <b>1</b>" in page and "Истёк доступ <b>0</b>" in page
+    students = (await client.get("/users?tab=students&q=anya")).text
+    assert f'id="user-{uid}"' in students and f'href="/users/{uid}?q=anya">Профиль</a>' in students and "@anya_test" in students
+    assert 'href="/users?tab=expired&amp;q=anya"' in students  # поиск сохраняется между вкладками
+    assert (await client.get("/users?tab=bogus")).status_code == 200
 
 
-async def test_empty_student_list_and_missing_card(client):
+async def test_empty_tabs_and_missing_person(client):
     await login(client)
     for path, message in (
-        ("/users", "Пока никто не написал боту /start"),
-        ("/users?access=expired", "В этой группе пока никого нет."),
-        ("/users?q=synthetic", "Никого не нашли по запросу «synthetic»."),
+        ("/users", "Здесь появятся люди, которые открыли бота"),
+        ("/users?tab=students", "Здесь появятся ученики"),
+        ("/users?tab=expired", "Здесь появятся те, у кого закончился срок"),
+        ("/users?q=synthetic", "В этой вкладке никого не нашли по запросу «synthetic»."),
     ):
         page = await client.get(path)
-        assert page.status_code == 200 and f'<p class="empty">{message}' in page.text
-        assert 'aria-label="Список учеников"' not in page.text
-        assert "<summary>Как работает доступ</summary>" in page.text
+        assert page.status_code == 200 and f'<p class="pp-empty">{message}' in page.text, path
+        assert 'class="lv-list pp-list"' not in page.text
 
     missing = await client.get("/users/987654")
     assert missing.status_code == 404
     assert '<p class="alert error" role="alert">' in missing.text
 
 
-# --- 2. карточка ------------------------------------------------------------------------------------------------
-
-async def test_card_blocks_and_week_results(world, client):
+async def test_profile_blocks_and_week_results(world, client):
     uid = await setup(world, None)
     await play(world, uid, 1, {"nutrition": 6, "sleep": 5, "activity": 3})
     await play(world, uid, 2, {"nutrition": 2}, close=False, days=3)
     await login(client)
-    page = (await client.get(f"/users/{uid}")).text
-    assert '<a href="/users" aria-current="location">Ученики</a>' in page
-    assert 'role="table" aria-label="Недельные результаты"' in page
-    for label in ("Неделя", "🥦 Питание", "Заполнено"):
-        assert f'<span class="mobile-label" aria-hidden="true">{label}</span>' in page
-    for block in ("Сводка", "Доступ", "История доступа", "Текущие задания", "Недельные результаты",
-                  "История чек-листов", "Очки и достижения", "Опросы"):
-        assert block in page
-    assert "неделя 2 · этап 1 «Фундамент»" in page
-    assert "<strong>6 из 6</strong>" in page and "<strong>5 из 6</strong>" in page and "<strong>3 из" in page
-    assert "<strong>2 из 6</strong>" in page and "идёт" in page  # текущая неделя
-    assert "Опрос не проходил" in page and "Демо-панель" not in page and "Сценарии появятся" not in page
-    assert page.count('<article class="cl">') == 10
+    page = await profile(client, uid)
+    for block in ("Уровни по направлениям", "Как в боте", "Ученик с ", "Неделя 2 · этап 1 «Фундамент»",
+                  "Заполнено дней", "Питание", "Условия заданий"):
+        assert block in page, block
+    assert "На этой неделе <strong>2 из 6</strong>" in page and "идёт" in page  # текущая неделя
+    assert "<h3>7 дней</h3>" in page and "<h3>28 дней</h3>" in page and "<h3>30 дней</h3>" not in page
+    weeks = page.split('<details class="pp-wk"')[1:]  # недели свёрнуты, в строке — номер, итог и заполнение
+    assert [w.split(">")[0] for w in weeks] == [' id="week-2"', ' id="week-1"']
+    assert "Неделя 1</h3>" in (line := weeks[1].split("</summary>")[0]) and "цели: " in line and "заполнено</span> 3 из 7" in line
+    assert "pp-wk-grid" not in line
+    assert "<b>6 из 6</b>" in page and "<b>5 из 6</b>" in page and "<b>3 из" in page
+    assert "Демо" not in page and "Сценарии появятся" not in page
+    assert (await profile(client, uid, "checklists")).count('<details class="pp-cl">') == 10
+    assert "Ответов на опрос пока нет." in await profile(client, uid, "surveys")
+    assert "Telegram ID" in await profile(client, uid, "more")
+    assert "Начисления" in await profile(client, uid, "points")
+    assert "Сейчас" in await profile(client, uid, "tasks")
 
 
-async def test_card_checklist_pagination_and_odd_params(world, client):
+async def test_profile_checklist_pagination_and_odd_params(world, client):
     uid = await setup(world, None)
     await play(world, uid, 1, {})
     await play(world, uid, 2, {})
     await play(world, uid, 3, {}, close=False, days=3)  # 17 чек-листов
     await login(client)
-    page = (await client.get(f"/users/{uid}")).text
-    assert page.count('<article class="cl">') == 14 and "Страница 1 из 2" in page
-    page2 = (await client.get(f"/users/{uid}?cl_page=2&weeks=1")).text
-    assert page2.count('<article class="cl">') == 3 and "Страница 2 из 2" in page2
+    page = await profile(client, uid, "checklists")
+    assert page.count('<details class="pp-cl">') == 14 and "Страница 1 из 2" in page
+    page2 = await profile(client, uid, "checklists", "&cl_page=2&weeks=1")
+    assert page2.count('<details class="pp-cl">') == 3 and "Страница 2 из 2" in page2
     for query in ("cl_page=0", "cl_page=999", "weeks=0", "weeks=500", "cl_page=-4&weeks=-1"):
-        assert (await client.get(f"/users/{uid}?{query}")).status_code == 200, query
-    assert (await client.get("/users/987654")).status_code == 404
+        for path in (f"/users/{uid}", f"/users/{uid}/profile"):
+            assert (await client.get(f"{path}?{query}")).status_code == 200, query
+    assert (await client.get("/users/987654/profile")).status_code == 404
 
 
-async def test_card_empty_states_and_surveys(world, client, session_factory):
+async def test_profile_points_keep_whole_days_and_collapse_repeats(world, client, session_factory):
+    uid = await setup(world, None)
+    now = world.clock.now()
+    async with session_factory() as s:
+        for back in range(20):  # 20 дней по 4 начисления — больше прежних 60 записей
+            day = (now - timedelta(days=back)).date()
+            for n, (reason, points) in enumerate([("daily_done", 10)] * 3 + [("checklist_filled", 5)]):
+                s.add(PointsLedger(user_id=uid, event_key=f"t:{back}:{n}", reason=reason, points=points,
+                                   report_date=day, created_at=now - timedelta(days=back)))
+        await s.commit()
+    await login(client)
+    page = await profile(client, uid, "points")
+    days = page.split('<div class="pp-pday">')[1:]
+    assert len(days) == 14  # последние 14 дней с начислениями
+    for day in days:  # и самый старый из них целиком
+        assert "×3 <span>+30</span>" in day and "<b>+35</b>" in day
+
+
+async def test_profile_not_set_up_and_missing_direction_data(world, client, session_factory):
+    uid = await setup(world, {}, onboarded=False)
+    await login(client)
+    page = await profile(client, uid)
+    assert page.count("Настройка ещё не пройдена") == 1
+    assert "Уровни появятся, когда ученик выберет задания в приложении." in page
+    assert "Статистика появится после первых закрытых дней." in page
+    assert "нет возможностей" not in page and "pp-wk-grid" not in page
+
+
+async def test_profile_direction_without_data_after_closed_days(world, client):
+    uid = await setup(world, {"nutrition.vegetables": {}})
+    await play(world, uid, 1, {"nutrition": 6})
+    await login(client)
+    page = await profile(client, uid)
+    assert "нет данных" in page and "нет возможностей" not in page
+    assert "Статистика появится" not in page
+
+
+async def test_profile_empty_states_and_surveys(world, client, session_factory):
     uid = await setup(world, None, onboarded=False)
     async with session_factory() as s:
         survey = Survey(user_id=uid, stage=1, status="completed", completed_at=world.clock.now())
@@ -265,10 +264,11 @@ async def test_card_empty_states_and_surveys(world, client, session_factory):
                                  answered_at=world.clock.now()))
         await s.commit()
     await login(client)
-    page = (await client.get(f"/users/{uid}")).text
-    assert "Чек-листов ещё не было" in page and "ещё не отмечал" in page
+    assert "Чек-листов ещё не было" in await profile(client, uid, "checklists")
+    assert "отметок ещё не было" in await profile(client, uid, "more")
+    page = await profile(client, uid, "surveys")
     assert "Как прошёл этап?" in page and "Отлично" in page and "Что было труднее всего?" in page
-    assert "Опрос не проходил" not in page
+    assert "Ответов на опрос пока нет." not in page
     overview = (await client.get("/surveys")).text
     assert "Отлично" in overview and f'href="/users/{uid}"' in overview
     assert "Отлично" in (await client.get("/surveys?stage=1")).text
@@ -605,7 +605,7 @@ async def test_unauthenticated_pages_redirect_and_leak_nothing(world, client, se
             assert r.headers["location"].startswith("/login"), path
         assert "СекретноеИмя" not in r.text and tg not in r.text
     before = (await get_level(world, "nutrition.vegetables")).title
-    posts = [f"/users/{uid}/access", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
+    posts = [f"/users/{uid}/student", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
              "/catalog/levels/new",
              "/catalog/levels/new",
              f"/catalog/content/shelf/sleep/{item.id}", "/catalog/content/preview",
@@ -632,7 +632,7 @@ async def test_csrf_is_required_on_every_post(world, client, session_factory):
     async with session_factory() as s:
         level = await s.scalar(select(Level).limit(1))
         item = await s.scalar(select(ContentItem).limit(1))
-    posts = [f"/users/{uid}/access", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
+    posts = [f"/users/{uid}/student", f"/users/{uid}/demo-flag", f"/catalog/levels/{level.id}",
              f"/catalog/content/shelf/sleep/{item.id}", "/catalog/content/preview",
              "/catalog/challenges", "/catalog/challenges/preview",
              "/catalog/texts?section=checklist", "/catalog/texts/preview?section=checklist"]
@@ -657,7 +657,7 @@ async def test_html_is_escaped_in_card_list_and_catalog(world, client, session_f
         await s.commit()
     await login(client)
     level = await get_level(world, "nutrition.vegetables")
-    for path in (f"/users/{uid}", "/users", "/catalog/levels", f"/catalog/levels/{level.id}?direction=nutrition", "/catalog/content",
+    for path in (f"/users/{uid}", "/users?tab=students", "/catalog/levels", f"/catalog/levels/{level.id}?direction=nutrition", "/catalog/content",
                  f"/catalog/content?shelf=level-{level.id}", "/catalog/content?q=script", "/catalog/challenges", "/catalog/texts?section=checklist", "/catalog/texts?q=script", "/surveys"):
         r = await client.get(path)
         assert r.status_code == 200, path

@@ -12,7 +12,7 @@ from tests.factories import HABITS, actions, authorization, habit_client, open_p
 from tests.test_hybrid_bot import app_pages
 
 
-@pytest.mark.parametrize(("access_days", "expected"), [(None, "Доступ к программе пока не открыт"), (1, "Доступ закончился")])
+@pytest.mark.parametrize(("access_days", "expected"), [(None, "Доступ к программе пока не открыт"), (1, "Доступ на паузе")])
 async def test_library_shortcuts_show_access_status(world, access_days, expected):
     await create_user(world, access_days=access_days, levels={})
     world.clock.advance(days=2)

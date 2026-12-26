@@ -43,7 +43,7 @@ from natrium.bot.checklist_message import redraw_checklist
 from natrium.bot.outbox_sender import flush_user_outbox
 from natrium.bot.miniapp import page_keyboard
 from natrium.bot.screens import (
-    NO_SLOT_BEFORE_END, access_status_text, describe_slot, next_checklist_text, slot_within_access, user_timezone,
+    NO_SLOT_BEFORE_END, access_status_text, describe_slot, next_checklist_text, slot_within_access,
 )
 from natrium.bot.telegram_io import delete_message, edit_markup, edit_text, send_text
 from natrium.clock import Clock
@@ -51,7 +51,7 @@ from natrium.config import Settings
 from natrium.models import Assignment, Direction, TelegramUser, UserProfile
 from natrium.services import assignments as asg
 from natrium.services.rewards import get_rewards
-from natrium.services.access import AccessStatus, format_access_end, get_access_status
+from natrium.services.access import get_access_status
 from natrium.services.checklists import next_checklist_plan
 from natrium.services.events import record_event
 from natrium.services.level_variants import ALTERNATIVE_VARIANT, MAIN_VARIANT, VARIANT_OPTIONS
@@ -160,16 +160,6 @@ async def make_ctx(
 
 # --- вход ------------------------------------------------------------------------------------------
 
-async def show_onboarding_entry(
-    message: Message, session: AsyncSession, user: TelegramUser, status: AccessStatus, settings: Settings
-) -> None:
-    """Вызывается из «Начать» только при активном доступе."""
-    tz = await user_timezone(session, user, settings)
-    assert status.ends_at is not None
-    body = await text(session, "onboarding.entry", ends_on=format_access_end(status.ends_at, tz))
-    await message.answer(body, reply_markup=kb.onboarding_entry_keyboard())
-
-
 async def show_already_configured(ctx: Ctx) -> None:
     body = await text(ctx.session, "onboarding.already_configured")
     nxt = await next_checklist_text(ctx.session, ctx.user, ctx.profile, now=ctx.now, settings=ctx.settings)
@@ -188,8 +178,7 @@ async def on_onboarding_start(
     elif ctx.profile.onboarding_step is None:
         status = await get_access_status(session, db_user.id, now=ctx.now)
         if not status.is_active:  # начать можно только с активным доступом, продолжить — и без него
-            tz = await user_timezone(session, db_user, settings)
-            await ctx.send(await access_status_text(session, db_user.id, status, tz, settings), kb.no_access_keyboard())
+            await ctx.send(await access_status_text(session, status, settings), kb.no_access_keyboard())
         else:
             ctx.profile.onboarding_step = "timezone"
             await show_step(ctx)
@@ -766,7 +755,7 @@ async def finish_onboarding(ctx: Ctx) -> None:
             report=format_report_date(plan.report_date),
         )
     else:
-        access = await access_status_text(ctx.session, ctx.user.id, status, p.timezone, ctx.settings)
+        access = await access_status_text(ctx.session, status, ctx.settings)
         body = f"Готово! Чек-лист, настройки и помощь — в меню внизу.\n\n{access}"
         if status.is_active:
             body += f"\n\n{NO_SLOT_BEFORE_END}"

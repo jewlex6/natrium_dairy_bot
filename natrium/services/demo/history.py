@@ -15,7 +15,7 @@
     p = HistoryPlayer(session, user.id, settings, now=now)
     first, last = p.calendar(days=14)
     await p.onboard(at, levels=DEMO_LEVELS, start_date=first)
-    await p.grant_covering(at, through=slot_of_last_day)
+    await p.grant(at)
     await p.play_week(first, {"activity": 6})
     await p.play_week(first + timedelta(days=7), {"activity": 7}, close_last=False)
     await p.finish()
@@ -42,11 +42,10 @@ from natrium.models import (
     UserProfile,
 )
 from natrium.services import assignments as asg
-from natrium.services.access import GrantResult, grant_access
+from natrium.services.access import open_period
 from natrium.services.checklists import ALLOWED_ACTIONS, close_checklist, issue_checklist, mark_line
 from natrium.services.content import queue_user_content
 from natrium.services.demo.constants import (
-    DEMO_ACCESS_DAYS,
     DEMO_CHECKLIST_TIME,
     DEMO_TIMEZONE,
     HISTORY_NOTE,
@@ -95,7 +94,6 @@ class HistoryPlayer:
         self.checklist_time: time = DEMO_CHECKLIST_TIME
         self.tz = DEMO_TIMEZONE
         self.last_close_at: datetime | None = None  # момент последнего закрытия дня/недели (для ответов на карточки)
-        self._grants = 0
 
     # --- календарь ---------------------------------------------------------------------------------------
 
@@ -175,21 +173,12 @@ class HistoryPlayer:
 
     # --- доступ ------------------------------------------------------------------------------------------
 
-    def _key(self) -> str:
-        self._grants += 1
-        return f"demo-grant-{self.user_id:06d}-{self._grants:02d}"
-
-    async def grant(self, at: datetime, days: int = DEMO_ACCESS_DAYS) -> GrantResult:
-        """`grant_access` в виртуальный момент `at`; ключ запроса детерминирован, admin_id пуст."""
-        return await grant_access(self.session, user_id=self.user_id, request_key=self._key(), now=at, days=days)
-
-    async def grant_covering(self, at: datetime, *, through: datetime, days: int = DEMO_ACCESS_DAYS) -> None:
-        """Первый период с `at`, затем продления «как у админа» (за минуту до конца), пока доступ не дойдёт до `through`."""
-        result = await self.grant(at, days)
-        end = result.period.ends_at
-        while end < through:
-            when = min(end - timedelta(minutes=1), self.now)
-            end = (await self.grant(when, days)).period.ends_at
+    async def grant(self, at: datetime, *, until: datetime | None = None) -> None:
+        """Доступ с виртуального момента `at`: бессрочно или до `until`. Без журнала и сообщений бота."""
+        period = await open_period(self.session, self.user_id, starts_at=at, ends_at=until)
+        if until is not None and until <= self.now:
+            period.expiry_notified_at = until  # окончание — часть истории: бот о нём не пишет
+            await self.session.flush()
 
     # --- дни и недели ------------------------------------------------------------------------------------
 

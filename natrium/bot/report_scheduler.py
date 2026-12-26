@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from natrium.bot.outbox_sender import send_outbox_message
 from natrium.clock import Clock
 from natrium.models import AccessPeriod, BotOutbox, NutritionReportSettings, UserProfile
+from natrium.services.access import access_is_active
 from natrium.services.nutrition.report_delivery import REPORT_KIND, due_day, prepare_report, report_ref
 
 from natrium.runtime_health import record_tick_error
@@ -41,10 +42,7 @@ class ReportScheduler:
                     .join(UserProfile, UserProfile.user_id == NutritionReportSettings.user_id)
                     .where(
                         NutritionReportSettings.enabled.is_(True), NutritionReportSettings.user_id > after,
-                        exists().where(
-                            AccessPeriod.user_id == NutritionReportSettings.user_id,
-                            AccessPeriod.starts_at <= now, AccessPeriod.ends_at > now,
-                        ),
+                        exists().where(AccessPeriod.user_id == NutritionReportSettings.user_id, access_is_active(now)),
                     )
                     .order_by(NutritionReportSettings.user_id)
                     .limit(PAGE_SIZE),

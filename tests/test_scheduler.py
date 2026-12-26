@@ -7,7 +7,7 @@ from aiogram.methods import SendMessage
 from sqlalchemy import update
 
 from natrium.models import Checklist, UserProfile
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.schedule import EVENING
 from tests.factories import create_user, msk
 from tests.telegram import forbidden, net_error, retry_after, server_error
@@ -221,7 +221,9 @@ async def test_access_expiry_stops_new_checklists(world):
     sent_before = len(world.sends())
     await world.tick(msk(2026, 12, 3, 8, 30))
     await world.tick(msk(2026, 12, 4, 8, 30))
-    assert len(await world.checklists(uid)) == 2 and len(world.sends()) == sent_before
+    assert len(await world.checklists(uid)) == 2
+    [paused] = world.sends()[sent_before:]  # новых чек-листов нет, только одно сообщение об окончании доступа
+    assert paused.text.startswith("⏸ Доступ на паузе")
 
 
 async def test_issued_checklist_answerable_after_access_expiry_and_no_reminder(world):
@@ -253,8 +255,8 @@ async def test_renewal_continues_program_days_without_gap_or_new_onboarding(worl
     assert len(await world.checklists(uid)) == 3
     world.clock.set(msk(2026, 12, 6, 10, 0))
     async with world.session_factory() as s:
-        result = await grant_access(s, user_id=uid, request_key="renewal-key-0000000000", now=world.clock.now())
-        assert result.period.kind == "renew"
+        period = await renew_access(s, uid, now=world.clock.now())
+        assert period.starts_at == world.clock.now()
         await s.commit()
     await world.tick()  # слот за 5 дек (6 дек 8:30) уже прошёл без доступа — исключён
     assert len(await world.checklists(uid)) == 3

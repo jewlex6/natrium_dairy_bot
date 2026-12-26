@@ -1,0 +1,151 @@
+{# Профиль ученика отдельным экраном: направления, «как в боте», доступ, разделы. #}
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% import "_catalog_macros.html" as cm %}
+{% block title %}{{ u.display_name }} · Профиль · Натриум{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/editor.css"><link rel="stylesheet" href="/static/lists.css"><link rel="stylesheet" href="/static/people.css">{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+
+{% block content %}
+{% set st = c.access %}
+{% set stats = c.stats %}
+{% set can_write = "access.write" in permissions %}
+{% set full_name = [u.first_name, u.last_name] | select | join(" ") %}
+<div class="catalog-page le lv pp" data-people>
+  <header class="le-head pp-head">
+    <a class="le-back" href="{{ back_url }}">← {{ tab_titles[tab] }}</a>
+    <div class="pp-person">
+      {{ m.avatar(full_name or u.username or "", "pp-avatar") }}
+      <div>
+        <h1>{{ full_name or "Без имени" }}</h1>
+        <p>{% if u.username %}@{{ u.username }}{% else %}без username{% endif %}
+          {% if u.is_demo %}<span class="badge demo">демо</span>{% endif %}
+          {% if is_trainer %}<span class="badge">тренер</span>{% endif %}</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="le-center">
+    {% if notice and not note_in_section %}<p class="alert ok pp-notice" role="status">{{ notice }}</p>{% endif %}
+    <div class="pp-body" data-profile-root data-base="/users/{{ u.id }}/profile?{{ {'q': q} | urlencode }}">
+      {% if not_set_up %}
+      <section class="pp-setup">
+        <h3>Настройка ещё не пройдена</h3>
+        <p>Уровни появятся, когда ученик выберет задания в приложении.</p>
+      </section>
+      {% else %}
+      <section class="pp-directions" aria-label="Уровни по направлениям">
+        {% for d in c.directions %}
+        <article class="pp-dir is-{{ d.state }}">
+          <h3><span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}</h3>
+          {% if d.state == "not_onboarded" %}
+          <p class="pp-dir-empty">Настройка не пройдена</p>
+          {% elif d.state == "none" %}
+          <p class="pp-dir-empty">Заданий пока нет</p>
+          {% else %}
+          <p class="pp-level"><strong>Уровень {{ d.number }}</strong> <span>из {{ d.total }}</span></p>
+          {% if d.task_title %}<p class="pp-task">{{ d.task_title }}</p>{% endif %}
+          {{ cm.difficulty_tag(d.difficulty, difficulties) }}
+          {% endif %}
+          {% if d.total %}
+          {% set passed = d.steps | select("equalto", "done") | list | length %}
+          <div class="pp-track" role="img" aria-label="Пройдено уровней: {{ passed }} из {{ d.total }}">
+            {% for step in d.steps %}<i class="is-{{ step }}"></i>{% endfor %}
+          </div>
+          {% endif %}
+          {% if d.per_week %}
+          <p class="pp-week-line">{{ "Неделя %d:" | format(c.week) if paused else "На этой неделе" }} <strong>{{ d.done }} из {{ d.per_week }}</strong></p>
+          <progress class="pp-bar" max="{{ d.per_week }}" value="{{ d.done }}" aria-label="Неделя: {{ d.done }} из {{ d.per_week }}"></progress>
+          {% endif %}
+          {% if d.state == "setup" %}<p class="pp-note">Задание ждёт настройки</p>
+          {% elif d.state == "scheduled" %}<p class="pp-note">Начнётся с недели {{ d.starts_week }}</p>
+          {% elif d.state == "deferred" %}<p class="pp-note">Задание отложено</p>
+          {% elif d.state == "maintenance" %}<p class="pp-note is-good">Все уровни пройдены · поддержание</p>
+          {% elif d.next_setup %}<p class="pp-note">Следующий уровень ждёт настройки</p>
+          {% elif d.starts_week %}<p class="pp-note">Следующий уровень с недели {{ d.starts_week }}</p>{% endif %}
+          {% if d.plan_b or d.accelerated or d.personal %}
+          <p class="pp-flags">
+            {% if d.plan_b %}<span class="badge warn">План Б</span>{% endif %}
+            {% if d.accelerated %}<span class="badge">ускорение</span>{% endif %}
+            {% if d.personal %}<span class="badge">своя частота</span>{% endif %}
+          </p>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      <section class="pp-hero{% if not stats.streak %} is-cold{% endif %}" aria-label="Как в боте">
+        <p class="pp-hero-top">{% if c.week > 18 %}Неделя {{ c.week }} · этапы завершены{% else %}Неделя {{ c.week }} · этап {{ c.stage }} «{{ c.stage_title }}»{% endif %}</p>
+        <div class="pp-hero-main">
+          <div class="pp-streak">
+            <svg class="pp-flame" aria-hidden="true" viewBox="0 0 56 64">
+              <path d="M28 3c6 14 20 22 20 38a20 20 0 0 1-40 0c0-9 5-15 10-19 0 7 3 11 7 12-2-11 0-21 3-31z" fill="#e3194b"/>
+              <path d="M28 31c5 6 9 10 9 16a9 9 0 0 1-18 0c0-5 4-9 9-16z" fill="#ffc2d0"/>
+            </svg>
+            <div>
+              <p class="pp-days"><b>{{ stats.streak }}</b> <span>{{ plural(stats.streak, "день", "дня", "дней") }} подряд</span></p>
+              <span class="pp-status" data-points-status>{{ stats.status_title }}</span>
+            </div>
+          </div>
+          <p class="pp-pts"><b data-points-value>{{ c.points_total }}</b><span>{{ plural(c.points_total, "очко", "очка", "очков") }}</span></p>
+          <p class="pp-hero-facts">
+            <span>лучшая серия {{ stats.best_streak }}</span>
+            <span>❄️ {{ stats.freezes }} {{ plural(stats.freezes, "заморозка", "заморозки", "заморозок") }}</span>
+            {% if stats.next_status_title %}<span>до статуса «{{ stats.next_status_title }}» ещё {{ stats.points_to_next }} {{ plural(stats.points_to_next, "очко", "очка", "очков") }}</span>
+            {% else %}<span>высший статус</span>{% endif %}
+          </p>
+          <ul class="pp-days-strip" aria-label="Эта неделя">
+            {% for day, state in c.days %}
+            {% set label = {"done": "выполнено", "frozen": "заморозка", "missed": "пропуск", "today": "сегодня", "off": "без отчёта", "future": "впереди"}[state] %}
+            <li><i class="is-{{ state }}" role="img" aria-label="{{ day_labels[day.weekday()] }}: {{ label }}">{{ {"done": "✓", "frozen": "❄️", "missed": "×"}.get(state, "") }}</i><span aria-hidden="true">{{ day_labels[day.weekday()] }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+        <ol class="pp-path" aria-label="Путь по этапам">
+          {% for s in stages %}
+          <li class="is-{{ s.state }}"{% if s.state == "current" %} aria-current="step"{% endif %}>
+            <b>{{ s.n }}</b><strong>{{ s.title }}</strong><small>недели {{ s.start }}–{{ s.end }}</small>
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+
+      <div class="pp-access">
+        <p>
+          {% if st.state == "active" %}<strong>Ученик с {{ dates.day(st.since, year=True) }}</strong> · {% if access_day %}до {{ dates.day(access_day, year=True) }}{% else %}бессрочно{% endif %}
+          {% else %}<strong>Доступ закончился {{ dates.day(access_day, year=True) }}</strong>{% endif %}
+        </p>
+        {% if can_write %}
+        <div class="pp-access-actions">
+          {% if st.state == "active" %}
+          <a class="pp-button" href="{{ term_url }}" data-term data-action="/users/{{ u.id }}/term" data-name="{{ u.display_name }}"
+             data-title="Изменить срок" data-submit="Сохранить срок" data-until="{{ access_day.isoformat() if access_day else '' }}" data-silent="1">Изменить срок</a>
+          <form method="post" action="/users/{{ u.id }}/remove"
+                data-confirm="Убрать из учеников: {{ u.display_name }}? Доступ закроется, прогресс сохранится, бот напишет об этом." data-confirm-submit="Убрать">
+            {{ m.list_state(csrf_token, q, tab, page) }}
+            <button type="submit" class="secondary">Убрать из учеников</button>
+          </form>
+          {% else %}
+          <a class="pp-button is-primary" href="{{ term_url }}" data-term data-action="/users/{{ u.id }}/student" data-name="{{ u.display_name }}"
+             data-title="Сделать учеником" data-progress="{{ 1 if has_progress else 0 }}">Вернуть в ученики</a>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+
+      <nav class="le-directions pp-sections" id="section" aria-label="Разделы профиля">
+        {% for code, title in sections %}
+        <a href="{{ link(code) }}" data-section="{{ code }}"{% if code == section %} aria-current="page"{% endif %}>{{ title }}</a>
+        {% endfor %}
+      </nav>
+      <div class="pp-section" data-section-body>
+        {% if note_in_section and not dialog %}{{ m.notices(notice, error) }}{% endif %}
+        {% include "_profile_section.html" %}
+      </div>
+    </div>
+  </div>
+  {% include "_term_dialog.html" %}
+</div>
+<script src="/static/people.js" defer></script>
+{% endblock %}

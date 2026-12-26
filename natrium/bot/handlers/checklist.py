@@ -27,7 +27,7 @@ from natrium.bot.telegram_io import edit_text, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import Assignment, Checklist, ChecklistLine, Direction, TelegramUser
-from natrium.services.access import format_access_end, get_access_status
+from natrium.services.access import get_access_status
 from natrium.services.checklists import (
     ChecklistSnapshot,
     LineSnapshot,
@@ -41,7 +41,7 @@ from natrium.services.checklists import (
 from natrium.services.day_summary import build_day_summary
 from natrium.services.progression import pending_setup_assignments
 from natrium.services.rewards import choose_praise
-from natrium.services.texts import format_report_date, text
+from natrium.services.texts import format_moment, format_report_date, text
 from natrium.services.users import get_profile
 from natrium.services.workouts import WORKOUT_LABELS
 
@@ -261,13 +261,13 @@ async def show_open_checklists(
         body, markup = await entry_screen("onboarding", session, user.id, profile, status, settings)
         await send_text(bot, chat_id, body, markup)
         return
-    access = await access_status_text(session, user.id, status, profile.timezone, settings)
+    access = await access_status_text(session, status, settings)
     stage = await stage_timing_text(session, user.id, status)
     notice = f"{access}\n\n{stage}"
     open_list = await open_checklists(session, user.id, now=now)
     if open_list:
         for index, cl in enumerate(open_list):
-            deadline = format_access_end(cl.deadline_at, profile.timezone)
+            deadline = format_moment(cl.deadline_at, profile.timezone)
             reminder = f"Отметки принимаются до {deadline}."
             if index == len(open_list) - 1:
                 reminder = f"{reminder}\n\n{notice}"

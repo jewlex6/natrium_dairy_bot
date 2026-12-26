@@ -60,15 +60,17 @@ async def test_habit_stats_windows_and_denominators_match_admin_and_mini_app(wor
         stats_view = await open_page(mini, authorization(777, world.clock.now()), "stats")
     cards = {card["title"]: card.get("metrics", []) for card in stats_view["cards"]}
     await login(client)
-    page = (await client.get(f"/users/{uid}")).text
+    page = (await client.get(f"/users/{uid}/profile?section=weeks")).text
     for window in stats.windows:
-        ratio = f"{window.filled_days} из {window.valid_days} ({window.fill_percent}%)"
         expected = f"{window.fill_percent}% · {window.filled_days} / {window.valid_days}"
         assert {"label": "Заполнение", "value": expected} in cards[f"Последние {window.size} закрытых дней"]
-        assert f"<th>{window.size} дней</th>" in page and ratio in page
+        assert (f"<h3>{window.size} дней</h3>" in page) == (window.size != 30)  # в профиле админки — только 7 и 28
+        if window.size == 30:
+            continue
+        assert f"<b>{window.fill_percent}%</b>" in page and f"<small>{window.filled_days} из {window.valid_days}</small>" in page
     assert "Перенос убирает строку из исходного дня" in page
     assert "Внеплановая строка входит только" in page
-    assert "нет возможностей" in page
+    assert "нет данных" in page
 
 
 async def test_habit_stats_keep_done_and_weekly_credit_distinct_and_show_snapshots(world, client, tmp_path, monkeypatch):
@@ -137,10 +139,12 @@ async def test_habit_stats_keep_done_and_weekly_credit_distinct_and_show_snapsho
                for card in task_view["cards"])
 
     await login(client)
-    page = (await client.get(f"/users/{uid}")).text
-    assert "Зачтено <strong>1 из 3</strong>" in page and "Зачтено <strong>2 из 3</strong>" in page
+    page = "".join([
+        (await client.get(f"/users/{uid}/profile?section={section}")).text for section in ("weeks", "tasks", "checklists")
+    ])
+    assert "<b>1 из 3</b>" in page and "<b>2 из 3</b>" in page
     assert "Снимок отметки" in page and "Силовая" in page and "Новая или любимая активность" in page
-    assert "Вариант synthetic" in page and "Выбранный вариант &lt;сна&gt;" in page
+    assert "Другой вариант задания" in page and "Выбранный вариант &lt;сна&gt;" in page
     assert "Редакция каталога" not in page
 
 

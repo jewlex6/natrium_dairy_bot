@@ -100,7 +100,7 @@ NOT_IN_SAMPLE = frozenset(_keys(
     "app.onboarding.step_done", "app.onboarding.plan_evening",
 ))
 
-_FOR_STUDENT_FROM_TRAINER = ("trainer.access_contact", "trainer.survey_contact")
+_FOR_STUDENT_FROM_TRAINER = ("trainer.survey_contact",)
 _STEP_TITLES = (
     ("timezone", "Часовой пояс"), ("mode", "Утром или вечером"), ("time", "Время чек-листа"),
     ("goal_long", "Цель на год"), ("goal_short", "Ближайшая цель"), ("tasks", "Первые задания"),
@@ -149,8 +149,7 @@ SECTIONS: tuple[Section, ...] = (
                 "Загрузка", "Вне Telegram", "Сессия истекла", "Доступ на паузе", "Нет сети", "Экран не открылся",
             ), strict=True))),
 
-    Section("access", "chat", "Доступ", "Ответы бота о том, открыт ли доступ.",
-            _keys("access.", "trainer.access_contact")),
+    Section("access", "chat", "Доступ", "Ответы и сообщения бота о том, открыт ли доступ.", _keys("access.")),
     Section("checklist", "chat", "Чек-лист", "Ежедневный чек-лист и напоминание о нём.", _keys("checklist.")),
     Section("rewards", "chat", "Награды и статусы", "Очки, серия и достижения в сообщениях бота.",
             _keys("rewards.")),

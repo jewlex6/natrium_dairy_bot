@@ -52,10 +52,7 @@ async def entry_screen(
     settings: Settings,
 ) -> tuple[str, InlineKeyboardMarkup]:
     if not status.is_active:
-        tz = profile.timezone if profile is not None else settings.default_timezone
-        state = await access_status_text(session, user_id, status, tz, settings)
-        action = "продления или возобновления" if status.state == "expired" else "выдачи"
-        return f"{state}\n\nПосле {action} доступа нажми «Проверить доступ».", check_access_keyboard(settings, profile)
+        return await access_status_text(session, status, settings), check_access_keyboard(settings, profile)
     if profile is None or profile.onboarding_completed_at is None:
         started = profile is not None and bool(profile.onboarding_step)
         label = kb.BTN_RESUME_ONBOARDING if started else "Начать в приложении"

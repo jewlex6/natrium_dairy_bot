@@ -37,7 +37,7 @@ async def test_student_card_matches_mini_app_and_survives_restart(world, tmp_pat
         expected = f"{direction.percent}% · {direction.done} / {direction.opportunities}" if direction.opportunities else "—"
         assert cards["Последние 28 закрытых дней"][direction.title] == expected
     assert cards["Прогресс"]["Очки"] == str(st.points) and st.points == card.points_total > 0
-    assert card.access.is_active and len(card.access_periods) == 1
+    assert card.access.is_active and len(card.access_log) == 1
     assert (card.week, card.stage, card.stage_title) == (1, 1, "Фундамент")
     assert card.last_answer_at is not None and len(card.assignments) == 3
     assert [c.checklist.report_date for c in card.checklists] == sorted(

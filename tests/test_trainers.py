@@ -14,7 +14,8 @@ from natrium.bot.screens import access_status_text
 from natrium.models import (
     AdminAuditEvent, Survey, SurveyAnswer, TelegramUser, Trainer, TrainerNotification,
 )
-from natrium.services.access import get_access_status, grant_access
+from natrium.services.access import get_access_status
+from tests.factories import renew_access
 from natrium.services.admins import create_admin
 from natrium.services.delete_data import request_deletion, resolve_deletion
 from natrium.services.survey import done_text
@@ -320,28 +321,28 @@ async def test_client_start_is_unchanged(world):
     assert to_trainer(world, 777) == ["Открой «Натриум» кнопкой ниже. Чек-лист можно открыть командой /checklist."]
 
 
-# --- контакт для продления ------------------------------------------------------------------------------------
+# --- кому писать: тренер или администратор ------------------------------------------------------------------------------------
 
-async def test_renewal_contact_prefers_trainer_and_falls_back(world):
+async def test_access_contact_is_admin_and_survey_prefers_trainer(world):
     uid = await create_user(world, access_days=None, levels={}, onboarded=False)
     actor = await admin_id(world)
 
     async def texts(settings):
         async with world.session_factory() as s:
             status = await get_access_status(s, uid, now=world.clock.now())
-            return (await access_status_text(s, uid, status, "Europe/Moscow", settings),
+            return (await access_status_text(s, status, settings),
                     await done_text(s, uid, {}, world.clock.now(), settings))
 
     access, survey = await texts(world.settings)
-    assert "@natrium_test" in access and "напиши @natrium_test" in survey
+    assert "напиши @natrium_test" in access and "напиши @natrium_test" in survey
     await assign(world, uid, "coach_one", actor)
     for settings in (world.settings, world.settings.model_copy(update={"support_contact": None})):
-        for body in await texts(settings):
-            assert "Продление через тренера: напиши @coach_one." in body
-            assert "@natrium_test" not in body and "администратор" not in body
+        access, survey = await texts(settings)
+        assert "coach_one" not in access  # за доступом всегда пишут администратору
+        assert "Твой тренер на связи: напиши @coach_one." in survey and "@natrium_test" not in survey
     await assign(world, uid, "", actor)
     access, survey = await texts(world.settings.model_copy(update={"support_contact": None}))
-    assert "администратору программы" in access and "администратор программы" in survey
+    assert "напиши администратору программы" in access and "напиши администратору программы" in survey
 
 
 # --- админка --------------------------------------------------------------------------------------------------
@@ -365,6 +366,11 @@ async def login(client, username: str = "boss") -> str:
     return CSRF_RE.search((await client.get("/users")).text).group(1)
 
 
+async def more(client, uid: int) -> str:
+    """Раздел профиля «Ещё»: тренер и сведения."""
+    return (await client.get(f"/users/{uid}/profile?section=more")).text
+
+
 async def test_admin_assigns_and_removes_trainer(world, web):
     uid = await create_user(world)
     csrf = await login(web)
@@ -373,35 +379,35 @@ async def test_admin_assigns_and_removes_trainer(world, web):
     assert await db_all(world, Trainer) == []
 
     r = await web.post(url, data={"username": "@Coach_One", "csrf_token": csrf, "q": "anya", "page": "1"})
-    assert r.status_code == 303 and r.headers["location"] == f"/users/{uid}?trainer=set&q=anya#trainer"
-    card = (await web.get(r.headers["location"])).text
-    assert "Тренер сохранён." in card and "@coach_one" in card and "ещё не писал боту" in card
+    assert r.status_code == 303 and r.headers["location"] == f"/users/{uid}?trainer=set&q=anya#section"
+    card = (await web.get(r.headers["location"], follow_redirects=True)).text
+    assert "Тренер сохранён." in card and "@coach_one" in card and "сообщений боту ещё не было" in card
     await queue(world, uid)
-    assert "об этом ученике: 1" in (await web.get(f"/users/{uid}")).text
+    assert "об этом ученике: 1" in await more(web, uid)
 
     await write(world)
-    assert "диалог с ботом есть" in (await web.get(f"/users/{uid}")).text
+    assert "диалог с ботом есть" in await more(web, uid)
     async with world.session_factory() as s:
         (await s.scalar(select(Trainer))).blocked_at = world.clock.now()
         await s.commit()
-    assert "заблокировал бота" in (await web.get(f"/users/{uid}")).text
+    assert "бот у тренера заблокирован" in await more(web, uid)
 
-    listing = (await web.get("/users")).text
+    listing = (await web.get("/users")).text  # тренер не ученик: он на вкладке «Пользователи» с меткой
     assert "@coach_one" in listing and '<span class="badge">тренер</span>' in listing
 
     r = await web.post(url, data={"username": "x", "csrf_token": csrf})
     assert "error=" in r.headers["location"]
-    assert "Некорректный username" in (await web.get(r.headers["location"])).text
+    assert "Некорректный username" in (await web.get(r.headers["location"], follow_redirects=True)).text
     r = await web.post(url, data={"remove": "1", "username": "coach_one", "csrf_token": csrf})
     assert "trainer=removed" in r.headers["location"]
-    assert "Тренер не назначен." in (await web.get(f"/users/{uid}")).text
+    assert "Тренер не назначен." in await more(web, uid)
     assert (await web.post("/users/999999/trainer", data={"csrf_token": csrf})).status_code == 404
 
 
 async def test_support_sees_trainer_without_form(world, web):
     uid = await create_user(world)
     csrf = await login(web, "helper")
-    card = (await web.get(f"/users/{uid}")).text
+    card = await more(web, uid)
     assert 'id="trainer"' in card and f'action="/users/{uid}/trainer"' not in card
     r = await web.post(f"/users/{uid}/trainer", data={"username": "coach_one", "csrf_token": csrf})
     assert r.status_code == 403
@@ -422,10 +428,8 @@ async def test_surveys_show_every_question(world, web, answers):
                                answered_at=world.clock.now()) for k, v in answers.items())
         await s.commit()
     await login(web)
-    for url in ("/surveys", f"/users/{uid}"):
+    for url in ("/surveys", f"/users/{uid}/profile?section=surveys"):
         page = (await web.get(url)).text
-        if url.startswith("/users"):
-            page = page.split('id="surveys"', 1)[1]
         assert page.count("нет ответа") == 4 - len(answers)
         assert ('не завершён</span>' in page or "не завершён ·" in page) is not done
         assert (f"ответов {len(answers)} из 4" in page) is not done

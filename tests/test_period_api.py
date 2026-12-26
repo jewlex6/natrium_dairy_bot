@@ -5,7 +5,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from natrium.models import AccessPeriod, UserProfile
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.schedule import MORNING
 from tests.factories import create_user
 from tests.factories import HABITS, authorization, field, habit_client, open_page, submit
@@ -35,7 +35,7 @@ async def test_open_mini_app_rechecks_period_and_preserves_settings(world, clock
         assert (await client.get(HABITS, headers=headers)).status_code == 403
 
         async with session_factory.begin() as session:
-            await grant_access(session, user_id=user_id, request_key="period-api-renewal", now=clock.now(), days=1)
+            await renew_access(session, user_id, now=clock.now(), days=1)
         resumed = await open_page(client, headers, "settings", MORNING)
         assert field(resumed)["value"] == "07:30"
 

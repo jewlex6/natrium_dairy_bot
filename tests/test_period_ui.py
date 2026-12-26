@@ -6,10 +6,10 @@ import pytest
 from sqlalchemy import select
 
 from natrium.models import AccessPeriod, BotText, Checklist, ProgramWeek
-from natrium.services.access import format_access_end, grant_access
+from natrium.services.access import format_access_day
 from natrium.services.schedule import EVENING
 from natrium.services.survey import ensure_survey, load_form
-from tests.factories import HABITS, authorization, create_user, habit_client, make_world, msk, open_page
+from tests.factories import HABITS, authorization, create_user, give_access, habit_client, make_world, msk, open_page
 from tests.test_checklist import _three_lines
 from tests.test_hybrid_bot import app_pages
 
@@ -24,15 +24,14 @@ async def test_local_end_and_slot_exactly_at_cutoff(session_factory, clock, sett
         world, tz=tz, mode=EVENING, checklist_time=time(18), start_date=date(2026, 12, 9), access_days=1,
     )
     async with session_factory.begin() as session:
-        message = await session.get(BotText, "access.active")
-        message.body = "<b>Участие открыто.</b>"
+        message = await session.get(BotText, "access.until")
+        message.body = "<b>Участие открыто</b> до {ends_on}."
 
     clock.set(ends_at - timedelta(seconds=1))
-    expected_end = format_access_end(ends_at, tz)
-    assert "18:00:00" in expected_end and tz in expected_end
+    expected_end = format_access_day(ends_at, settings.default_timezone)
+    assert "декабря" in expected_end
     await world.command("/checklist")
-    assert "<b>Участие открыто.</b>" in world.sends()[-1].text
-    assert expected_end in world.sends()[-1].text
+    assert f"<b>Участие открыто</b> до {expected_end}." in world.sends()[-1].text
     headers = authorization(777, clock.now())
     async with habit_client(world, tmp_path, monkeypatch) as client:
         home = await open_page(client, headers, "home")
@@ -48,8 +47,8 @@ async def test_local_end_and_slot_exactly_at_cutoff(session_factory, clock, sett
     clock.set(ends_at)
     await world.command("/start")
     expired = world.sends()[-1].text
-    assert expected_end in expired and "Доступ закончился" in expired
-    assert "администратору программы" in expired and "организатора" in expired
+    assert "Доступ на паузе" in expired
+    assert "администратору программы" in expired
 
 
 async def test_last_delivered_checklist_and_stage_timing_after_expiry(world, session_factory, clock):
@@ -64,8 +63,8 @@ async def test_last_delivered_checklist_and_stage_timing_after_expiry(world, ses
     clock.set(ends_at)
     await world.command("/checklist")
     body = world.sends()[-1].text
-    assert "27 из 28" in body and "после закрытия 28-го" in body and "возобновления" in body
-    assert "Доступ закончился" in body
+    assert "27 из 28" in body and "после закрытия 28-го" in body and "Когда доступ вернут" in body
+    assert "Доступ на паузе" in body
     assert world.sends()[-1].reply_markup.inline_keyboard
     await world.press(f"cl:{lines[0].id}:d", message_id=checklist.message_id)
     assert (await world.lines(checklist.id))[0].answer == "done"
@@ -75,7 +74,7 @@ async def test_last_delivered_checklist_and_stage_timing_after_expiry(world, ses
     assert (await world.lines(checklist.id))[1].answer is None
     await world.command("/stats")
     stats_reply = world.sends()[-1]
-    assert "Доступ закончился" in stats_reply.text
+    assert "Доступ на паузе" in stats_reply.text
     [[button]] = stats_reply.reply_markup.inline_keyboard
     assert button.text == "Проверить доступ" and app_pages(stats_reply.reply_markup) == {"home"}
     await world.command("/delete_data")
@@ -99,7 +98,7 @@ async def test_issued_checklist_can_be_reopened_across_access_gap(world, session
         assert len(world.sends()) == before  # Доставка текущей цепочки ещё в очереди.
         clock.set(ends_at + timedelta(seconds=1))
         async with session_factory.begin() as session:
-            await grant_access(session, user_id=user_id, request_key="period-reopen-renewal", now=clock.now(), days=1)
+            await give_access(session, user_id, now=clock.now(), days=1)
     else:
         clock.set(ends_at)
 
@@ -108,7 +107,7 @@ async def test_issued_checklist_can_be_reopened_across_access_gap(world, session
     assert len(world.sends()) == before
     if delivery_state == "failed":
         await world.command("/checklist")
-        assert "Доступ закончился" in world.sends()[-1].text
+        assert "Доступ на паузе" in world.sends()[-1].text
     else:
         await world.press(callback)
     assert len(world.sends()) == before + 1
@@ -134,7 +133,7 @@ async def test_closed_day_28_without_day_29_shows_completed_stage(world, session
         row.closed_at = clock.now()
     await world.command("/start")
     start = world.sends()[-1]
-    assert "Доступ закончился" in start.text and "28 из 28" not in start.text
+    assert "Доступ на паузе" in start.text and "28 из 28" not in start.text
     assert start.reply_markup.inline_keyboard[0][0].text == "Проверить доступ"
     await world.command("/checklist")
     body = world.sends()[-1].text
@@ -150,7 +149,7 @@ async def test_closed_day_28_without_day_29_shows_completed_stage(world, session
     await world.command("/checklist")
     body = world.sends()[-1].text
     assert "Этап 1 завершён" in body
-    assert "после возобновления доступа" in body
+    assert "когда доступ вернут" in body
     assert "0 из 28" not in body and "итог и опрос придут" not in body.lower()
 
 
@@ -165,6 +164,5 @@ async def test_existing_survey_can_finish_at_expiry_without_contact(session_fact
     for question in questions:
         await world.press(f"sv:{survey_id}:{question.key}:{question.options[0].key}")
     body = world.rec.timeline[-1].text
-    assert format_access_end(clock.now(), tz) in body
-    assert "Доступ закончился" in body and "Прогресс сохранён" in body
-    assert "организатора" in body and "Следующий чек-лист придёт" not in body
+    assert "Доступ на паузе" in body and "Прогресс сохранён" in body
+    assert "администратору программы" in body and "Следующий чек-лист придёт" not in body

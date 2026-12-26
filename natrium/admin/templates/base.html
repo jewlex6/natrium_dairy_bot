@@ -6,7 +6,7 @@
     {% if "students.read" in permissions %}
     <div class="menu" role="group" aria-label="Участники">
     <span class="menu-label">Участники</span>
-    {{ nav_link("/users", "Ученики") }}
+    {{ nav_link("/users", "Пользователи") }}
     {{ nav_link("/surveys", "Опросы") }}
     </div>
     {% endif %}
@@ -64,7 +64,6 @@
     </form>
   </dialog>
   <script src="/static/admin.js" defer></script>
-  <script src="/static/students.js" defer></script>
   <script src="/static/catalog.js" defer></script>
 </body>
 </html>

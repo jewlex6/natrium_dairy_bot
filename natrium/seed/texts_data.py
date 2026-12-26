@@ -9,27 +9,33 @@ from natrium.seed.app_texts import APP_TEXTS
 BOT_TEXTS: list[dict[str, str]] = [
     {
         "key": "access.none",
-        "description": "Доступ ещё не открыт",
-        "body": "🔒 Доступ к программе пока не открыт.{contact_line}\nПока можно посмотреть, как работает бот.",
+        "description": "Человек ещё не ученик",
+        "body": (
+            "🔒 Доступ к программе пока не открыт.\n"
+            "Чтобы получить доступ, напиши {contact}. Когда доступ откроют, бот пришлёт сообщение сюда."
+        ),
     },
-    {
-        "key": "access.active",
-        "description": "Доступ открыт",
-        "body": "✅ Доступ открыт до {ends_on}.",
-    },
+    {"key": "access.active", "description": "Доступ открыт бессрочно", "body": "✅ Доступ открыт."},
+    {"key": "access.until", "description": "Доступ открыт до даты", "body": "✅ Доступ открыт до {ends_on}."},
     {
         "key": "access.expired",
-        "description": "Доступ закончился",
+        "description": "Доступ закончился или убран (ответ и сообщение бота)",
         "body": (
-            "⏸ Доступ закончился {ends_on}. Чек-листы на паузе, прогресс сохранён — "
-            "продолжим с того же места после продления.{contact_line}"
+            "⏸ Доступ на паузе. Прогресс сохранён, продолжим с того же места.\n"
+            "Чтобы вернуться, напиши {contact}."
         ),
     },
     {
-        "key": "access.contact_line",
-        "description": "Приписка: кому написать о доступе",
-        "body": "\nЧтобы получить или продлить доступ, напиши {contact}.",
+        "key": "access.granted",
+        "description": "Сообщение: доступ открыт",
+        "body": "✅ Доступ открыт. Задания и настройки — в приложении «Натриум», чек-листы будут приходить сюда, в чат.",
     },
+    {
+        "key": "access.returned",
+        "description": "Сообщение: доступ вернули",
+        "body": "✅ Доступ открыт. Прогресс сохранён — программа продолжится с того же места.",
+    },
+    {"key": "access.term_line", "description": "Сообщение об открытии: строка о сроке", "body": "Доступ до {ends_on}"},
     {
         "key": "checklist.title.morning",
         "description": "Заголовок утреннего чек-листа",
@@ -506,12 +512,12 @@ REWARDS_TEXTS: list[dict[str, str]] = [
         "body": "<b>Опрос по итогам этапа {stage}</b> · вопрос {n} из {total}\n\n{question}",
     },
     {"key": "survey.done", "description": "Благодарность за ответы", "body": "Спасибо за ответы! Они помогают сделать программу лучше."},
-    {"key": "survey.done.active", "description": "Концовка: доступ открыт", "body": "✅ Доступ открыт до {ends_on}."},
-    {"key": "survey.done.expired", "description": "Концовка: доступ закончился", "body": "⏸ Доступ закончился {ends_on}. Прогресс сохранён, продолжим с того же места после продления."},
+    {"key": "survey.done.active", "description": "Концовка: доступ открыт бессрочно", "body": "✅ Доступ открыт."},
+    {"key": "survey.done.until", "description": "Концовка: доступ открыт до даты", "body": "✅ Доступ открыт до {ends_on}."},
+    {"key": "survey.done.expired", "description": "Концовка: доступ на паузе", "body": "⏸ Доступ на паузе. Прогресс сохранён, продолжим с того же места."},
     {"key": "survey.done.none", "description": "Концовка: доступа нет", "body": "🔒 Доступ к программе сейчас закрыт."},
-    {"key": "survey.done.contact", "description": "Как продлить: кому написать", "body": "Продление делает администратор: напиши {contact}."},
-    {"key": "survey.done.no_contact", "description": "Как продлить: без контакта", "body": "Продление делает администратор программы."},
-    {"key": "survey.done.coach", "description": "Ответ тем, кому нужен тренер", "body": "🤝 Поддержка тренера: напиши об этом при продлении, и мы подберём формат сопровождения."},
+    {"key": "survey.done.contact", "description": "Кому писать о доступе", "body": "По вопросам о доступе напиши {contact}."},
+    {"key": "survey.done.coach", "description": "Ответ тем, кому нужен тренер", "body": "🤝 Поддержка тренера: напиши об этом, и мы подберём формат сопровождения."},
     {"key": "survey.cb_already", "description": "Всплывающее: уже отвечено", "body": "Уже отвечено."},
     {
         "key": "content.why",
@@ -569,13 +575,12 @@ TRAINER_TEXTS = [
      "Ученик прошёл этап",
      "🏁 <b>Этап {stage} «{stage_name}» пройден</b>\nУченик: {student}{username}\n"
      "Выполнено дней: {done} из {total}.\n{access}"),
-    ("trainer.access_active", "Доступ ученика открыт", "Доступ открыт до {ends_on}."),
-    ("trainer.access_expired", "Доступ ученика закончился", "Доступ закончился {ends_on}."),
+    ("trainer.access_active", "Доступ ученика открыт бессрочно", "Доступ открыт."),
+    ("trainer.access_until", "Доступ ученика открыт до даты", "Доступ открыт до {ends_on}."),
+    ("trainer.access_expired", "Доступ ученика на паузе", "Доступ на паузе."),
     ("trainer.access_none", "Доступ ученику не выдавался", "Доступ не выдавался."),
-    ("trainer.access_contact", "Ученику: продление через тренера",
-     "\nПродление через тренера: напиши {contact}."),
-    ("trainer.survey_contact", "После опроса: продление через тренера",
-     "Продление через тренера: напиши {contact}."),
+    ("trainer.survey_contact", "После опроса: кому из тренеров писать",
+     "Твой тренер на связи: напиши {contact}."),
 ]
 
 BOT_TEXTS.extend({"key": k, "description": d, "body": b} for k, d, b in TRAINER_TEXTS)

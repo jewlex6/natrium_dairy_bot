@@ -44,10 +44,10 @@ async def _lock_profile(session: AsyncSession, user_id: int) -> UserProfile | No
 async def _early_plan(session: AsyncSession, profile: UserProfile, now: datetime) -> Plan | None:
     """Чек-лист, который можно выдать раньше слота (без учёта лимита и открытых чек-листов)."""
     status = await get_access_status(session, profile.user_id, now=now)
-    if not status.is_active or status.ends_at is None:
+    if not status.is_active:
         return None
     plan = await next_checklist_plan(session, profile.user_id, now=now)
-    if (plan is None or plan.action != "wait" or plan.slot >= status.ends_at
+    if (plan is None or plan.action != "wait" or (status.ends_at is not None and plan.slot >= status.ends_at)
             or plan.report_date > local_today(now, profile.timezone)):
         return None
     return plan

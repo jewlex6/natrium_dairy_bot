@@ -1,49 +1,44 @@
-"""Сервис доступа: статус и выдача/продление/возобновление.
+"""Доступ ученика: есть или нет. Периоды, их состояние и даты.
 
-Правила demo-decisions.md:
-  * администратор выдаёт доступ на 28 дней;
-  * продление активного доступа добавляет дни к дате окончания (период начинается с конца текущего);
-  * возобновление истёкшего начинается с текущего момента.
-
-Блокировка строки ученика упорядочивает операции с его периодами. Уникальность request_key
-и INSERT ON CONFLICT защищают также от одновременного использования ключа у разных учеников.
+Даты доступа считаются и показываются в settings.default_timezone — одна дата для админки и бота.
+Действия администратора с журналом и сообщениями — в services/students.py.
+Блокировка строки пользователя упорядочивает все изменения его периодов.
 """
 
-import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import and_, case, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import AccessPeriod, TelegramUser
+from natrium.services.texts import format_date
 
-AccessState = Literal["none", "active", "expired"]
-REQUEST_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+# none — учеником не был; expired — вышла дата; removed — убрали вручную
+AccessState = Literal["none", "active", "expired", "removed"]
 
 
 class AccessError(ValueError):
-    pass
+    """Текст понятен администратору."""
 
 
 @dataclass(frozen=True)
 class AccessStatus:
     state: AccessState
-    ends_at: datetime | None  # для active — до какого момента открыт, для expired — когда закончился
+    ends_at: datetime | None = None  # active: None — бессрочно; expired/removed: когда закончился
+    since: datetime | None = None  # начало последнего периода
 
     @property
     def is_active(self) -> bool:
         return self.state == "active"
 
-
-@dataclass(frozen=True)
-class GrantResult:
-    period: AccessPeriod
-    created: bool  # False — повтор запроса с тем же ключом
-    status: AccessStatus
+    @property
+    def text_state(self) -> str:
+        """Ключ текстов бота: снятый вручную видит то же, что и при окончании по дате."""
+        return "expired" if self.state == "removed" else self.state
 
 
 def access_utc(moment: datetime) -> datetime:
@@ -52,114 +47,86 @@ def access_utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC)
 
 
-def format_access_end(moment: datetime, tz: str) -> str:
-    """Дата и время в поясе ученика, обычным текстом."""
-    local = access_utc(moment).astimezone(ZoneInfo(tz))
-    return f"{local:%d.%m.%Y %H:%M:%S} ({tz}, UTC{local:%z})"
-
-
-def _status(has_any: bool, active_now: bool, last_end: datetime | None) -> AccessStatus:
-    if not has_any:
-        return AccessStatus("none", None)
-    return AccessStatus("active" if active_now else "expired", last_end)
-
-
-def access_status_columns(now: datetime):
-    """Общие агрегаты для единичной, групповой и списочной проверки доступа."""
+def access_is_active(now: datetime):
+    """Условие по AccessPeriod: доступ открыт в момент now."""
     now = access_utc(now)
+    return and_(AccessPeriod.starts_at <= now, or_(AccessPeriod.ends_at.is_(None), AccessPeriod.ends_at > now))
+
+
+def access_states(now: datetime):
+    """Подзапрос: по строке на пользователя с начавшимися периодами — user_id, state, starts_at, ends_at."""
+    now = access_utc(now)
+    active = access_is_active(now)
+    state = case((active, "active"), (AccessPeriod.removed_at.is_not(None), "removed"), else_="expired")
     return (
-        func.count(AccessPeriod.id).label("n"),
-        func.coalesce(
-            func.bool_or(and_(AccessPeriod.starts_at <= now, AccessPeriod.ends_at > now)), False
-        ).label("active_now"),
-        func.max(AccessPeriod.ends_at).label("last_end"),
+        select(AccessPeriod.user_id, state.label("state"), AccessPeriod.starts_at, AccessPeriod.ends_at)
+        .where(AccessPeriod.starts_at <= now)
+        .ext(distinct_on(AccessPeriod.user_id))
+        .order_by(AccessPeriod.user_id, active.desc(), AccessPeriod.starts_at.desc(), AccessPeriod.id.desc())
+        .subquery()
     )
 
 
+def access_end(last_day: date, tz: str) -> datetime:
+    """Последний день включительно: начало следующих суток в tz, в UTC."""
+    return datetime.combine(last_day + timedelta(days=1), time(), tzinfo=ZoneInfo(tz)).astimezone(UTC)
+
+
+def access_last_day(ends_at: datetime, tz: str) -> date:
+    return (access_utc(ends_at) - timedelta(microseconds=1)).astimezone(ZoneInfo(tz)).date()
+
+
+def format_access_day(ends_at: datetime, tz: str) -> str:
+    """«25 января 2027» — последний день доступа."""
+    return format_date(datetime.combine(access_last_day(ends_at, tz), time(12), tzinfo=ZoneInfo(tz)), tz)
+
+
 async def get_access_status(session: AsyncSession, user_id: int, *, now: datetime) -> AccessStatus:
-    row = (await session.execute(select(*access_status_columns(now)).where(AccessPeriod.user_id == user_id))).one()
-    return _status(row.n > 0, bool(row.active_now), row.last_end)
+    return (await get_access_statuses(session, [user_id], now=now))[user_id]
 
 
 async def get_access_statuses(session: AsyncSession, user_ids: list[int], *, now: datetime) -> dict[int, AccessStatus]:
     if not user_ids:
         return {}
-    rows = (
-        await session.execute(
-            select(AccessPeriod.user_id, *access_status_columns(now))
-            .where(AccessPeriod.user_id.in_(user_ids))
-            .group_by(AccessPeriod.user_id)
-        )
-    ).all()
-    found = {r.user_id: _status(True, bool(r.active_now), r.last_end) for r in rows}
-    return {uid: found.get(uid, AccessStatus("none", None)) for uid in user_ids}
-
-
-async def grant_access(
-    session: AsyncSession,
-    *,
-    user_id: int,
-    request_key: str,
-    now: datetime,
-    days: int = 28,
-    admin_id: int | None = None,
-) -> GrantResult:
-    """Выдаёт, продлевает или возобновляет доступ. Коммит — на вызывающем."""
-    if not REQUEST_KEY_RE.fullmatch(request_key or ""):
-        raise AccessError("Некорректный ключ запроса")
-    now = access_utc(now)
-
-    locked = await session.scalar(
-        select(TelegramUser.id).where(TelegramUser.id == user_id).with_for_update()
-    )
-    if locked is None:
-        raise AccessError("Пользователь не найден")
-
-    by_key = select(AccessPeriod).where(AccessPeriod.request_key == request_key)
-    existing = await session.scalar(by_key)
-    if existing is not None:
-        return await _replay_grant(session, existing, user_id, now)
-    if not 1 <= days <= 365:
-        raise AccessError("Срок доступа должен быть от 1 до 365 дней")
-
-    last_end = await session.scalar(select(func.max(AccessPeriod.ends_at)).where(AccessPeriod.user_id == user_id))
-    if last_end is None:
-        kind, starts_at = "grant", now
-    elif last_end > now:
-        # Запрос со старым now может получить блокировку после более поздней выдачи.
-        kind, starts_at = "extend", access_utc(last_end)
-    else:
-        kind, starts_at = "renew", now
-
-    stmt = insert(AccessPeriod).values(
-        user_id=user_id,
-        starts_at=starts_at,
-        ends_at=starts_at + timedelta(days=days),
-        days=days,
-        kind=kind,
-        request_key=request_key,
-        granted_by_admin_id=admin_id,
-        created_at=now,
-    ).on_conflict_do_nothing(index_elements=[AccessPeriod.request_key]).returning(AccessPeriod)
-    period = await session.scalar(stmt)
-    if period is None:
-        # При READ COMMITTED новый запрос видит период победителя гонки.
-        existing = await session.scalar(by_key)
-        if existing is None:
-            raise AccessError("Конфликт ключа запроса. Обновите форму доступа")
-        return await _replay_grant(session, existing, user_id, now)
-    return GrantResult(period, True, await get_access_status(session, user_id, now=now))
-
-
-async def _replay_grant(
-    session: AsyncSession, period: AccessPeriod, user_id: int, now: datetime
-) -> GrantResult:
-    if period.user_id != user_id:
-        raise AccessError("Ключ запроса уже использован для другого пользователя")
-    return GrantResult(period, False, await get_access_status(session, user_id, now=now))
+    states = access_states(now)
+    rows = (await session.execute(select(states).where(states.c.user_id.in_(user_ids)))).all()
+    found = {r.user_id: AccessStatus(r.state, r.ends_at, r.starts_at) for r in rows}
+    return {uid: found.get(uid, AccessStatus("none")) for uid in user_ids}
 
 
 async def access_history(session: AsyncSession, user_id: int) -> list[AccessPeriod]:
-    stmt = select(AccessPeriod).where(AccessPeriod.user_id == user_id).order_by(AccessPeriod.created_at.desc())
+    stmt = (
+        select(AccessPeriod).where(AccessPeriod.user_id == user_id)
+        .order_by(AccessPeriod.starts_at.desc(), AccessPeriod.id.desc())
+    )
     return list((await session.scalars(stmt)).all())
 
+
+async def lock_user(session: AsyncSession, user_id: int) -> None:
+    """Все изменения доступа идут под блокировкой строки пользователя."""
+    locked = await session.scalar(select(TelegramUser.id).where(TelegramUser.id == user_id).with_for_update())
+    if locked is None:
+        raise AccessError("Пользователь не найден")
+
+
+async def active_period(session: AsyncSession, user_id: int, now: datetime) -> AccessPeriod | None:
+    return await session.scalar(
+        select(AccessPeriod).where(AccessPeriod.user_id == user_id, access_is_active(now))
+        .order_by(AccessPeriod.starts_at.desc()).limit(1).execution_options(populate_existing=True)
+    )
+
+
+async def open_period(
+    session: AsyncSession, user_id: int, *, starts_at: datetime, ends_at: datetime | None = None,
+    admin_id: int | None = None,
+) -> AccessPeriod:
+    """Новый период без журнала и сообщений (действия админки и демо-сценарии). Коммит — на вызывающем."""
+    await lock_user(session, user_id)
+    starts_at = access_utc(starts_at)
+    period = AccessPeriod(
+        user_id=user_id, starts_at=starts_at, ends_at=None if ends_at is None else access_utc(ends_at),
+        granted_by_admin_id=admin_id, created_at=starts_at,
+    )
+    session.add(period)
+    await session.flush()
+    return period

@@ -155,13 +155,13 @@ async def continuous_access_start(session: AsyncSession, user_id: int, now: date
             .order_by(AccessPeriod.starts_at)
         )
     ).all()
-    start = end = None
+    start = end = None  # end = None у найденной цепочки — бессрочный доступ
     for period_start, period_end in periods:
-        if end is None or period_start > end:
+        if start is None or (end is not None and period_start > end):
             start, end = period_start, period_end
-        else:
-            end = max(end, period_end)
-    return start if end is not None and now < end else None
+        elif end is not None:
+            end = None if period_end is None else max(end, period_end)
+    return start if start is not None and (end is None or now < end) else None
 
 
 async def _plan(session: AsyncSession, profile: UserProfile, now: datetime) -> Plan | None:

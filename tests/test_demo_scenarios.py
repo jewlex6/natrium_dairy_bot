@@ -7,7 +7,7 @@ from aiogram.methods import SendMessage, SendPhoto
 from sqlalchemy import select
 
 from natrium.models import ProgramWeek, TelegramUser
-from natrium.services.access import grant_access
+from tests.factories import renew_access
 from natrium.services.demo import (
     SCENARIOS,
     DemoDisabled,
@@ -87,7 +87,7 @@ async def test_expired_has_no_new_checklists_and_start_shows_expiry(dworld):
     uid = await tick_after(w, "expired")
     assert len(await w.checklists(uid)) == 14 and w.sends() == []
     await w.command("/start", DEMO_TG)
-    assert "Доступ закончился" in last(w).text
+    assert "Доступ на паузе" in last(w).text
 
 
 async def test_expired_resumes_after_grant_and_next_day(dworld):
@@ -95,7 +95,7 @@ async def test_expired_resumes_after_grant_and_next_day(dworld):
     uid = await tick_after(w, "expired")
     async with w.session_factory() as s:
         before = await user_stats(s, uid, w.clock.now())
-        await grant_access(s, user_id=uid, request_key="demo-test-renew-0001", now=w.clock.now())
+        await renew_access(s, uid, now=w.clock.now())
         user = await s.get(TelegramUser, uid)
         await request_next_day(s, user, w.clock.now(), w.settings)
         await s.commit()

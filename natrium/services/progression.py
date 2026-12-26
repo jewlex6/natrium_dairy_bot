@@ -829,7 +829,7 @@ async def _enqueue_stage_outcome(session: AsyncSession, ctx: _Ctx, stage_data: d
         await enqueue_message(session, user_id=user_id, kind="survey", ref_key=f"survey:{user_id}:{stage}",
                               body=body, reply_markup=markup, not_before=ctx.not_before)
     await notify_stage_completed(
-        session, user_id, stage_data, now=ctx.now, tz=ctx.profile.timezone, not_before=ctx.not_before,
+        session, user_id, stage_data, now=ctx.now, not_before=ctx.not_before,
     )
 
 

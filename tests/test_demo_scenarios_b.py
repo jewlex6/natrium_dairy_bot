@@ -16,7 +16,6 @@ from natrium.models import (
 )
 from natrium.services import rewards
 from natrium.services.demo import SCENARIOS
-from natrium.services.demo.constants import DEMO_FUTURE_ACCESS_DAYS
 from natrium.services.rewards import rebuild_rewards
 from natrium.services.stats import user_stats
 from tests.demo_helpers import DEMO_TG, counts, dworld, make_demo_user, prepare, snapshot  # noqa: F401
@@ -67,9 +66,8 @@ async def test_history_shape_open_last_day_and_access(dworld, key):
     assert cls[-1].deadline_at <= NOW and all(c.delivery_state == "sent" and c.message_id is None for c in cls)
     weeks = [p.program_week for p in await db_all(w, ProgramWeek, ProgramWeek.user_id == uid, order=ProgramWeek.program_week)]
     assert weeks == list(range(1, CLOSED_WEEKS[key] + 1))
-    async with w.session_factory() as s:
-        ends = await s.scalar(select(func.max(AccessPeriod.ends_at)).where(AccessPeriod.user_id == uid))
-    assert ends >= NOW + timedelta(days=DEMO_FUTURE_ACCESS_DAYS)
+    periods = await db_all(w, AccessPeriod, AccessPeriod.user_id == uid)
+    assert [p.ends_at for p in periods] == [None]  # доступ бессрочный, одним периодом с начала истории
 
 
 # --- 1. accelerated -----------------------------------------------------------------------------------------------------
