@@ -20,7 +20,7 @@
 
 ## Запуск
 
-Docker Compose поднимает PostgreSQL, выполняет `natrium migrate --seed` и запускает один Telegram poller, HTTP-сервис Mini App (`diary`) и админку. Сначала соберите фронтенд из того же комплекта исходников. Команды, проверки и порядок обновления — в [инструкции по эксплуатации](development-plan/RUNBOOK.md).
+Docker Compose поднимает PostgreSQL, выполняет `natrium migrate --seed` и запускает один Telegram poller, HTTP-сервис Mini App (`diary`), админку и сторожа, который пишет о сбоях в Telegram (`watch`). Сначала соберите фронтенд из того же комплекта исходников. Команды, проверки и порядок обновления — в [инструкции по эксплуатации](development-plan/RUNBOOK.md).
 
 Backend использует Python, aiogram, FastAPI, SQLAlchemy, Alembic и PostgreSQL. Фронтенд — React, TypeScript и Vite. API проверяет подписанные данные запуска Telegram и доступ на каждом запросе. Вход в админку отдельный, права зависят от роли.
 

@@ -7,10 +7,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from natrium.config import get_settings
 from natrium.models import TelegramUser
+from natrium.runtime_logging import describe_error
 
 
 class ServiceNotReady(RuntimeError):
     """Диагностика, которую можно вывести в журнал запуска."""
+
+
+def explain_not_ready(error: ServiceNotReady) -> str:
+    """Текст отказа и тип с местом причины, если она есть."""
+    cause = error.__cause__ or error.__context__
+    return str(error) if cause is None else f"{error}: {describe_error(cause)}"
 
 
 async def assert_service_ready(engine: AsyncEngine) -> None:

@@ -14,6 +14,7 @@ from natrium.services.access import access_is_active
 from natrium.services.nutrition.report_delivery import REPORT_KIND, due_day, prepare_report, report_ref
 
 from natrium.runtime_health import record_tick_error
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 PAGE_SIZE = 100
@@ -69,9 +70,9 @@ class ReportScheduler:
                         outbox_id = await prepare_report(session, user_id, self.clock)
                     if outbox_id is not None:
                         prepared += 1
-                except Exception:
+                except Exception as error:
                     record_tick_error()
-                    log.error("Не подготовлен вечерний отчёт")
+                    log.error("Не подготовлен вечерний отчёт: %s", describe_error(error))
                 if prepared >= BATCH_SIZE:
                     return
             if len(page) < PAGE_SIZE:
@@ -94,7 +95,7 @@ class ReportScheduler:
                     self.bot, self.session_factory, self.clock, outbox_id, report_user_id=user_id,
                 ):
                     break
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Сбой отправки вечернего отчёта")
+                log.error("Сбой отправки вечернего отчёта: %s", describe_error(error))
             await asyncio.sleep(SEND_INTERVAL)

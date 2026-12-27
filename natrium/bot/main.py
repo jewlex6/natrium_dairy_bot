@@ -1,7 +1,9 @@
 """Точка запуска бота: `natrium-bot` или `python -m natrium.bot`. Long polling, один процесс."""
 
 import asyncio
+import faulthandler
 import logging
+import sys
 from contextlib import suppress
 
 from aiogram import Dispatcher
@@ -13,13 +15,14 @@ from natrium.bot.background import BackgroundJobs
 from natrium.bot.checklist_message import stop_redraws
 from natrium.bot.client import make_bot
 from natrium.bot.scheduler import ChecklistScheduler
+from natrium.bot.service_monitor import ServiceMonitor
 from natrium.clock import SystemClock
 from natrium.config import Settings, get_settings
 from natrium.db import make_engine, make_session_factory
 from natrium.poller_lock import hold_poller_lock, watch_poller_lock
-from natrium.runtime_guard import ServiceNotReady, assert_service_ready
+from natrium.runtime_guard import ServiceNotReady, assert_service_ready, explain_not_ready
 from natrium.runtime_health import JOB_NAMES, Heartbeat, heartbeat_directory
-from natrium.runtime_logging import protect_runtime_logs
+from natrium.runtime_logging import describe_error, protect_runtime_logs
 
 log = logging.getLogger("natrium.bot")
 
@@ -27,6 +30,7 @@ UPDATE_LIMIT = 20  # столько апдейтов обрабатываетс�
 # По два соединения на апдейт (сессия хендлера и отправка очереди), остальное — блокировке poller,
 # планировщику и отложенным правкам. С пулами Mini App и админки (по 15) укладывается в 100 у PostgreSQL.
 POOL_SIZE = UPDATE_LIMIT * 2 + 5
+HARD_LIMIT = 17 * 60  # больше TICK_LIMIT: сначала пробуем завершиться штатно
 
 
 async def main() -> None:
@@ -50,19 +54,22 @@ async def run_with_lock(engine: AsyncEngine, connection: AsyncConnection, settin
     for name in JOB_NAMES:
         try:
             heartbeat.write(name, "starting")
-        except OSError:
-            log.error("Не удалось записать начальный heartbeat")
+        except OSError as error:
+            log.error("Не удалось записать начальный heartbeat: %s", describe_error(error))
     jobs = BackgroundJobs(heartbeat)
     watcher = asyncio.create_task(watch_poller_lock(connection))
+    failure = asyncio.create_task(jobs.watch())
     service = asyncio.create_task(run_service(engine, settings, dp, jobs))
     try:
-        done, _ = await asyncio.wait((watcher, service), return_when=asyncio.FIRST_COMPLETED)
-        if watcher in done:
-            jobs.cancel()
-            await watcher
+        done, _ = await asyncio.wait((watcher, failure, service), return_when=asyncio.FIRST_COMPLETED)
+        for alarm in (watcher, failure):
+            if alarm in done:
+                jobs.cancel()
+                await alarm
         await service
     finally:
         watcher.cancel()
+        failure.cancel()
         try:
             if not service.done():
                 # stop_polling отменяет дочерние задачи aiogram. До polling отменяем только startup.
@@ -71,7 +78,7 @@ async def run_with_lock(engine: AsyncEngine, connection: AsyncConnection, settin
                 except RuntimeError:
                     service.cancel()
         finally:
-            await asyncio.gather(watcher, service, return_exceptions=True)
+            await asyncio.gather(watcher, failure, service, return_exceptions=True)
 
 
 async def run_service(engine: AsyncEngine, settings: Settings, dp: Dispatcher, jobs: BackgroundJobs) -> None:
@@ -83,18 +90,31 @@ async def run_service(engine: AsyncEngine, settings: Settings, dp: Dispatcher, j
         session_factory = make_session_factory(engine)
         clock = SystemClock()
         scheduler = ChecklistScheduler(bot, session_factory, clock, settings)
-        await bot.get_me()
-        await bot.set_my_commands([
-            BotCommand(command="start", description="Начать и статус доступа"),
-            BotCommand(command="checklist", description="Открыть чек-лист"),
-            BotCommand(command="app", description="Открыть Натриум"),
-            BotCommand(command="diary", description="Дневник питания"),
-            BotCommand(command="food", description="Записать еду текстом"),
-            BotCommand(command="delete_data", description="Удалить мои данные"),
-        ])
+        ping = settings.health_ping_url.get_secret_value() if settings.health_ping_url else None
+        monitor = ServiceMonitor(bot, session_factory, clock, scheduler, ping)
+        try:
+            await bot.get_me()
+            await bot.set_my_commands([
+                BotCommand(command="start", description="Начать и статус доступа"),
+                BotCommand(command="checklist", description="Открыть чек-лист"),
+                BotCommand(command="app", description="Открыть Натриум"),
+                BotCommand(command="diary", description="Дневник питания"),
+                BotCommand(command="food", description="Записать еду текстом"),
+                BotCommand(command="delete_data", description="Удалить мои данные"),
+            ])
+        except Exception:
+            # Docker перезапустит процесс; у простоя должна остаться верная причина.
+            await monitor.record_failure("telegram")
+            raise
         await scheduler.recover()
+
+        async def tick() -> None:
+            # Если заблокирован весь цикл событий, asyncio.timeout не сработает: процесс завершит faulthandler.
+            faulthandler.dump_traceback_later(HARD_LIMIT, exit=True, file=sys.__stderr__)
+            await monitor.tick()
+
         # В демо-окружении тик чаще: «Следующий день» и сценарии демо-панели срабатывают за ~10 с, а не за 30.
-        jobs.add_loop("checklists", scheduler.tick, 10 if settings.demo_mode else 30)
+        jobs.add_loop("checklists", tick, 10 if settings.demo_mode else 30)
         jobs.start()
         log.info("Запущен poller")
         await dp.start_polling(
@@ -103,6 +123,7 @@ async def run_service(engine: AsyncEngine, settings: Settings, dp: Dispatcher, j
         )
     finally:
         await jobs.stop()
+        faulthandler.cancel_dump_traceback_later()
         await stop_redraws()
         await bot.session.close()
 
@@ -114,9 +135,9 @@ def run() -> None:
         try:
             asyncio.run(main())
         except ServiceNotReady as error:
-            raise SystemExit(str(error)) from None
-        except Exception:
-            raise SystemExit("Сбой запуска или работы бота") from None
+            raise SystemExit(explain_not_ready(error)) from None
+        except Exception as error:
+            raise SystemExit(f"Сбой запуска или работы бота: {describe_error(error)}") from None
 
 
 if __name__ == "__main__":

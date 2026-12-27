@@ -4,6 +4,7 @@ from aiogram import Dispatcher, F
 from aiogram.enums import ChatType
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from natrium.bot.errors import on_error
 from natrium.bot.handlers import checklist, delete_data, food_journal, navigation, progress, start, survey, trainer
 from natrium.bot.middlewares import DbSessionMiddleware
 from natrium.clock import Clock
@@ -20,6 +21,7 @@ def build_dispatcher(
         F.message.chat.type == ChatType.PRIVATE, ~F.from_user.is_bot,
     )
     dp.update.outer_middleware(DbSessionMiddleware(session_factory, clock, settings))
+    dp.errors.register(on_error)
     dp.include_router(delete_data.make_router())
     dp.include_router(trainer.make_router())
     dp.include_router(start.make_router())

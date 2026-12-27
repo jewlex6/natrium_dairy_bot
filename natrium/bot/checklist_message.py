@@ -19,6 +19,7 @@ from natrium.models import Checklist
 from natrium.runtime_health import record_tick_error
 from natrium.services.checklists import load_snapshot
 from natrium.services.texts import load_texts
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 
@@ -87,9 +88,9 @@ async def show_checklist(
     try:
         async with session_factory() as session:
             delay = await redraw_checklist(bot, session, checklist_id, clock.now(), message_id=message_id)
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
         record_tick_error()
-        log.error("Не удалось перерисовать чек-лист")
+        log.error("Не удалось перерисовать чек-лист: %s", describe_error(error))
         return
     if delay is None or key in _delayed:
         return

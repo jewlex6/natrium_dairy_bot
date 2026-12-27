@@ -47,3 +47,6 @@ services:
 
   admin:
     environment: *demo-env
+
+  watch:
+    environment: *demo-env

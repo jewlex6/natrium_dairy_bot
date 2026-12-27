@@ -56,7 +56,7 @@ def classify(exc: BaseException) -> Outcome:
         unreachable = isinstance(exc, TelegramForbiddenError) or "chat not found" in str(exc).lower()
         return Outcome("failed", error=type(exc).__name__, unreachable=unreachable)
     record_tick_error()
-    return Outcome("uncertain", error="unexpected Telegram error")
+    return Outcome("uncertain", error=type(exc).__name__)
 
 
 async def answer_callback(callback: CallbackQuery, text: str | None = None) -> Outcome:

@@ -30,6 +30,7 @@ from natrium.services.nutrition.report_delivery import REPORT_KIND, check_report
 from natrium.services.progression_outbox import markup_from_json
 
 from natrium.runtime_health import record_tick_error
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 CONTENT_KINDS = ("content", "content_post")
@@ -80,9 +81,9 @@ async def _send_photo(bot: Bot, row, markup, effect_id: str | None) -> Outcome:
 
     try:
         png = render_stage_image(row.payload or {})
-    except Exception:  # noqa: BLE001 — сбой рендера не должен ломать очередь: уйдёт текст
+    except Exception as error:  # noqa: BLE001 — сбой рендера не должен ломать очередь: уйдёт текст
         record_tick_error()
-        log.error("Не отрисована картинка итога этапа (сообщение очереди)")
+        log.error("Не отрисована картинка итога этапа (сообщение очереди): %s", describe_error(error))
         return Outcome("failed", error="render failed")
     return await send_photo(bot, row.chat_id, BufferedInputFile(png, "stage.png"), row.body, markup,
                             effect_id=effect_id)
@@ -178,6 +179,6 @@ async def flush_user_outbox(
                 bot, session_factory, clock, outbox_id, settings=settings, habits_only=habits_only,
             ):
                 break
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
         record_tick_error()
-        log.error("Сбой отправки очереди")
+        log.error("Сбой отправки очереди: %s", describe_error(error))

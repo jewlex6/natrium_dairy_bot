@@ -41,12 +41,14 @@ async def hold_poller_lock(engine: AsyncEngine) -> AsyncIterator[AsyncConnection
 
 
 async def watch_poller_lock(connection: AsyncConnection) -> None:
+    cause = None
     while True:
         await asyncio.sleep(LOCK_POLL_SECONDS)
         try:
             async with asyncio.timeout(LOCK_QUERY_TIMEOUT):
                 if connection.invalidated or not await connection.scalar(HAS_LOCK, LOCK_KEYS):
                     break
-        except Exception:
+        except Exception as error:
+            cause = error
             break
-    raise ServiceNotReady("Потеряна блокировка poller")
+    raise ServiceNotReady("Потеряна блокировка poller") from cause

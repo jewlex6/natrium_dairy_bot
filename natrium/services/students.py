@@ -22,6 +22,7 @@ from natrium.services.admin_contact import contact_text
 from natrium.services.admins import record_change
 from natrium.services.progression_outbox import enqueue_message, morning_not_before
 from natrium.services.texts import load_texts, render
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 ACCESS_KIND = "access"
@@ -174,6 +175,6 @@ async def notify_expired(
                 tz = profile.timezone if profile else settings.default_timezone
                 await _drop_pending(session, user_id)
                 await _enqueue_paused(session, user_id, not_before=morning_not_before(now, tz), settings=settings)
-        except Exception:
+        except Exception as error:
             record_tick_error()
-            log.error("Не подготовлено сообщение об окончании доступа")
+            log.error("Не подготовлено сообщение об окончании доступа: %s", describe_error(error))

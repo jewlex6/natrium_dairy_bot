@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from natrium.admin.app import create_app
 from natrium.config import get_settings
 from natrium.db import make_engine, make_session_factory
-from natrium.runtime_guard import ServiceNotReady, assert_service_ready
-from natrium.runtime_logging import protect_runtime_logs
+from natrium.runtime_guard import ServiceNotReady, assert_service_ready, explain_not_ready
+from natrium.runtime_logging import describe_error, protect_runtime_logs
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,8 @@ def create_runtime_app() -> FastAPI:
     try:
         settings = get_settings()
         app = create_app(settings=settings)
-    except Exception:
+    except Exception as error:
+        log.error("Сбой конфигурации админки: %s", describe_error(error))
         raise ServiceNotReady("Сбой конфигурации админки") from None
     app_lifespan = app.router.lifespan_context
 
@@ -50,7 +51,10 @@ def create_runtime_app() -> FastAPI:
                 async with app_lifespan(application):
                     yield
         except ServiceNotReady as error:
-            log.error("%s", error)
+            log.error("%s", explain_not_ready(error))
+            raise
+        except Exception as error:
+            log.error("Сбой запуска или работы админки: %s", describe_error(error))
             raise
 
     app.router.lifespan_context = guarded_lifespan
@@ -73,9 +77,9 @@ def run() -> None:
         try:
             asyncio.run(check_reload_supervisor())
         except ServiceNotReady as error:
-            raise SystemExit(str(error)) from None
-        except Exception:
-            raise SystemExit("Сбой конфигурации админки") from None
+            raise SystemExit(explain_not_ready(error)) from None
+        except Exception as error:
+            raise SystemExit(f"Сбой конфигурации админки: {describe_error(error)}") from None
     uvicorn.run(
         "natrium.admin.main:create_runtime_app", factory=True, host=args.host, port=args.port,
         reload=args.reload, proxy_headers=True, access_log=False, lifespan="on",

@@ -80,6 +80,7 @@ from natrium.services.texts import text
 from natrium.services.trainers import notify_stage_completed
 from natrium.services.week_summary import build_week_summary_data, week_totals
 from natrium.services.workouts import direction_weeks
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 
@@ -680,8 +681,8 @@ async def _on_checkpoint(session: AsyncSession, ctx: _Ctx, a: Assignment, dw: Di
     if next_level is not None:
         try:
             setup = await create_next_assignment(session, user_id, next_level)
-        except AssignmentError:
-            log.warning("Не создана карточка следующего уровня")
+        except AssignmentError as error:
+            log.warning("Не создана карточка следующего уровня: %s", describe_error(error))
     if next_level is not None and setup is not None:
         body, markup = await render_checkpoint(
             session, a, ctx.directions[direction], next_snap=setup.level_snapshot, setup_id=setup.id, goal=goal,

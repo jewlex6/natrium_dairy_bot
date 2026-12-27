@@ -50,6 +50,13 @@ services:
     <<: *app
     command: ["natrium-bot"]
     restart: unless-stopped
+    healthcheck:
+      # 300 с, а не 120: при медленном Telegram рассылка законно длится несколько минут.
+      test: ["CMD", "python", "-m", "natrium.runtime_health", "--max-age", "300"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -60,6 +67,12 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${DIARY_PORT:-5175}:5175"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5175/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     volumes:
       - type: bind
         source: ${NATRIUM_DIARY_DIST:-./miniapp/dist}
@@ -77,6 +90,12 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ADMIN_PORT:-8010}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     volumes:
       # Та же сборка, что у diary: из неё админка берёт экран предпросмотра (preview.html).
       - type: bind
@@ -85,6 +104,18 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Пишет в Telegram о сбоях остальных служб (ALERT_TELEGRAM). Отдельно от бота: упавший бот о себе не сообщит.
+  watch:
+    <<: *app
+    command: ["natrium-watch"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://natrium:${POSTGRES_PASSWORD:-natrium}@postgres:5432/natrium
+      ADMIN_HEALTH_URL: http://admin:8000/healthz
     depends_on:
       migrate:
         condition: service_completed_successfully

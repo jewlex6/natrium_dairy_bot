@@ -75,6 +75,7 @@ from natrium.services.students import notify_expired
 from natrium.services.texts import format_report_date, text
 
 from natrium.runtime_health import record_tick_error
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 
@@ -130,23 +131,27 @@ class ChecklistScheduler:
                 async with self.session_factory() as s:  # своя транзакция: сбой одного пользователя не мешает остальным
                     await rebuild_rewards(s, user_id, self.clock.now())
                     await s.commit()
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Не удалось инициализировать награды")
+                log.error("Не удалось инициализировать награды: %s", describe_error(error))
 
     # --- один проход -----------------------------------------------------------------------------
 
-    async def tick(self) -> None:
+    async def tick(self) -> bool:
+        """True — ни один шаг не упал целиком. Сбой у одного ученика внутри шага это не меняет."""
         steps = [self._close, self._weeks]
         if self.settings.demo_mode:
             steps.append(self._demo)
         steps += [self._access, self._outbox, self._trainers, self._early, self._issue, self._deliver, self._remind]
+        passed = True
         for step in steps:
             try:
                 await step()
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Шаг планировщика %s упал", step.__name__)
+                log.error("Шаг планировщика %s упал: %s", step.__name__, describe_error(error))
+                passed = False
+        return passed
 
     async def _close(self) -> None:
         async with self.session_factory() as s:
@@ -158,9 +163,9 @@ class ChecklistScheduler:
                     await s.commit()
                 if closed is not None and closed.message_id is not None:
                     await self._redraw(checklist_id)
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Не удалось закрыть чек-лист")
+                log.error("Не удалось закрыть чек-лист: %s", describe_error(error))
 
     # --- недели и очередь сообщений прогрессии -------------------------------------------------------
 
@@ -180,9 +185,9 @@ class ChecklistScheduler:
                     await s.commit()
                 for checklist_id in result.redraw_checklist_ids:
                     await self._redraw(checklist_id)
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Не удалось закрыть недели")
+                log.error("Не удалось закрыть недели: %s", describe_error(error))
 
     async def _demo(self) -> None:
         """Демо-окружение: «Следующий день» (фаза 2) и ночное окно. Ошибка шага логируется и не валит tick."""
@@ -209,9 +214,9 @@ class ChecklistScheduler:
             try:
                 if not await self._send_outbox(outbox_id):
                     paused.add(user_id)
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Сбой обработки очереди")
+                log.error("Сбой обработки очереди: %s", describe_error(error))
 
     async def _send_outbox(self, outbox_id: int) -> bool:
         """False — Telegram просил подождать (retry_after), остальные сообщения пользователя пока не шлём."""
@@ -236,9 +241,9 @@ class ChecklistScheduler:
                 async with self.session_factory() as s:
                     await early_checklist.process(s, user_id, now=self.clock.now())
                     await s.commit()
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Сбой досрочной выдачи чек-листа")
+                log.error("Сбой досрочной выдачи чек-листа: %s", describe_error(error))
 
     async def _issue(self) -> None:
         now = self.clock.now()
@@ -259,9 +264,9 @@ class ChecklistScheduler:
                 async with self.session_factory() as s:
                     await issue_checklist(s, user_id, now=self.clock.now())
                     await s.commit()
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Сбой выдачи чек-листа")
+                log.error("Сбой выдачи чек-листа: %s", describe_error(error))
 
     # --- доставка ----------------------------------------------------------------------------------
 
@@ -287,9 +292,9 @@ class ChecklistScheduler:
         for checklist_id in ids:
             try:
                 await self._deliver_one(checklist_id)
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Сбой доставки чек-листа")
+                log.error("Сбой доставки чек-листа: %s", describe_error(error))
 
     async def _deliver_one(self, checklist_id: int) -> None:
         now = self.clock.now()
@@ -360,9 +365,9 @@ class ChecklistScheduler:
         for checklist_id in ids:
             try:
                 await self._remind_one(checklist_id)
-            except Exception:
+            except Exception as error:
                 record_tick_error()
-                log.error("Сбой напоминания по чек-листу")
+                log.error("Сбой напоминания по чек-листу: %s", describe_error(error))
 
     async def _remind_one(self, checklist_id: int) -> None:
         now = self.clock.now()

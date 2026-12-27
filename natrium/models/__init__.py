@@ -36,6 +36,7 @@ from natrium.models.rewards import (
     UserAchievement,
     UserRewards,
 )
+from natrium.models.service import ServiceOutage, ServiceState
 from natrium.models.texts import BotText
 from natrium.models.trainers import Trainer, TrainerNotification
 from natrium.models.users import TelegramUser, UserProfile
@@ -71,6 +72,8 @@ __all__ = [
     "NutritionDraftOperation",
     "NutritionDraftReceipt",
     "SavedDish",
+    "ServiceOutage",
+    "ServiceState",
     "ActivityEntry",
     "NutritionGoalVersion",
     "NutritionProfile",

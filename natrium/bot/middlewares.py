@@ -72,6 +72,8 @@ class DbSessionMiddleware(BaseMiddleware):
                     default_timezone=self.settings.default_timezone,
                 )
                 data["db_user"] = db_user
+                # Для журнала ошибок: после отката сам db_user читать нельзя.
+                data["internal_user_id"] = db_user.id
                 data["user_created"] = created
                 data["trainer"] = (
                     await resolve_trainer(session, tg_user.id, tg_user.username, now=self.clock.now())

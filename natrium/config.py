@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     bootstrap_admin_username: str | None = None
     bootstrap_admin_password: SecretStr | None = None
 
+    # Кому сторож пишет в Telegram о сбоях: @username или числовой ID. Пусто — выключено.
+    alert_telegram: str | None = None
+    # Адрес проверки админки для сторожа; задаёт docker-compose.yml.
+    admin_health_url: str | None = None
+    # Необязательный внешний сервис, ждущий сигнал о здоровье бота. Содержит секрет; пусто — выключено.
+    health_ping_url: SecretStr | None = None
+
     support_contact: str | None = None
     default_timezone: str = "Europe/Moscow"
 

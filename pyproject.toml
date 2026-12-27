@@ -33,6 +33,7 @@ dev = [
 natrium = "natrium.cli:main"
 natrium-bot = "natrium.bot.main:run"
 natrium-admin = "natrium.admin.main:run"
+natrium-watch = "natrium.watch:run"
 
 [tool.setuptools.packages.find]
 include = ["natrium*"]

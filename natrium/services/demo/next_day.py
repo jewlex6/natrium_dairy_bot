@@ -32,6 +32,7 @@ from natrium.services.demo.guard import DemoError, ensure_demo
 from natrium.services.demo.state import get_state, set_state
 
 from natrium.runtime_health import record_tick_error
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 
@@ -130,9 +131,9 @@ async def process_demo_step(session_factory: async_sessionmaker[AsyncSession], n
                 outcome = await _process_marker(s, state, now)
                 await s.commit()
             {"issued": report.issued, "dropped": report.dropped, "waiting": report.waiting}[outcome].append(user_id)
-        except Exception:
+        except Exception as error:
             record_tick_error()
-            log.error("Сбой демо-сценария «Следующий день»")
+            log.error("Сбой демо-сценария «Следующий день»: %s", describe_error(error))
     report.released = await release_demo_outbox(session_factory, now)
     return report
 
@@ -159,7 +160,7 @@ async def release_demo_outbox(session_factory: async_sessionmaker[AsyncSession],
             )
             await s.commit()
             return (result.rowcount or 0) + (notices.rowcount or 0)
-    except Exception:
+    except Exception as error:
         record_tick_error()
-        log.error("Демо: ночное окно")
+        log.error("Демо: ночное окно: %s", describe_error(error))
         return 0

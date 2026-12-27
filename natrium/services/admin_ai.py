@@ -8,6 +8,7 @@ from sqlalchemy.pool import NullPool
 
 from natrium.db import make_engine, make_session_factory
 from natrium.models import AdminAiCall
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 MAX_PENDING_WRITES = 16
@@ -27,9 +28,9 @@ async def _save(database_url: str, day: date, kind: str, state: str, model: str)
 async def _save_safely(database_url: str, day: date, kind: str, state: str, model: str) -> None:
     try:
         await _save(database_url, day, kind, state, model)
-    except Exception:
+    except Exception as error:
         # Исключение может содержать DSN или параметры запроса.
-        log.warning("Не удалось записать технический результат вызова AI")
+        log.warning("Не удалось записать технический результат вызова AI: %s", describe_error(error))
 
 
 def record_ai_call(database_url: str, day: date, kind: str, state: str, model: str) -> None:

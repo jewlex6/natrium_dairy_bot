@@ -7,7 +7,9 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
+from natrium.runtime_guard import ServiceNotReady
 from natrium.runtime_health import Heartbeat, tick_failed
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 
@@ -17,9 +19,11 @@ class BackgroundJobs:
         self._heartbeat = heartbeat
         self._factories: list[tuple[str, Callable[[], Awaitable[None]], float]] = []
         self._tasks: list[asyncio.Task[None]] = []
+        self._failed = asyncio.Event()
+        self._failure: ServiceNotReady | None = None
 
     def add_loop(self, name: str, tick: Callable[[], Awaitable[None]], interval_seconds: float) -> None:
-        """Периодический вызов tick(). Исключения логируются, цикл продолжается."""
+        """Периодический вызов tick(). Исключения логируются, цикл продолжается; кроме ServiceNotReady."""
         self._factories.append((name, tick, interval_seconds))
 
     async def _run(self, name: str, tick: Callable[[], Awaitable[None]], interval: float) -> None:
@@ -29,8 +33,13 @@ class BackgroundJobs:
                 await tick()
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                log.error("Фоновая задача %s упала, повтор через %s с", name, interval)
+            except ServiceNotReady as error:
+                self._write_heartbeat(name, "error")
+                self._failure = error
+                self._failed.set()
+                raise
+            except Exception as error:
+                log.error("Фоновая задача %s упала, повтор через %s с: %s", name, interval, describe_error(error))
                 self._write_heartbeat(name, "error")
             else:
                 self._write_heartbeat(name, "error" if tick_failed.get() else "ok")
@@ -42,8 +51,13 @@ class BackgroundJobs:
         if self._heartbeat is not None:
             try:
                 self._heartbeat.write(name, status)
-            except OSError:
-                log.error("Не удалось записать heartbeat задачи %s", name)
+            except OSError as error:
+                log.error("Не удалось записать heartbeat задачи %s: %s", name, describe_error(error))
+
+    async def watch(self) -> None:
+        """Ждёт аварию, после которой процесс должен завершиться, и пробрасывает её."""
+        await self._failed.wait()
+        raise self._failure
 
     def start(self) -> None:
         for name, tick, interval in self._factories:

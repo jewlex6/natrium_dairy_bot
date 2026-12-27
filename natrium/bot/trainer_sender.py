@@ -14,6 +14,7 @@ from natrium.bot.telegram_io import send_text
 from natrium.clock import Clock
 from natrium.models import Trainer, TrainerNotification
 from natrium.runtime_health import record_tick_error
+from natrium.runtime_logging import describe_error
 
 log = logging.getLogger(__name__)
 
@@ -44,9 +45,9 @@ async def flush_notifications(
         try:
             if not await _send_one(bot, session_factory, clock, notification_id):
                 paused.add(owner)
-        except Exception:
+        except Exception as error:
             record_tick_error()
-            log.error("Сбой отправки уведомления тренеру")
+            log.error("Сбой отправки уведомления тренеру: %s", describe_error(error))
 
 
 async def _send_one(

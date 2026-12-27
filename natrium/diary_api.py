@@ -31,8 +31,8 @@ from natrium.clock import SystemClock
 from natrium.config import Settings, get_settings
 from natrium.db import make_engine, make_session_factory
 from natrium.models import TelegramUser, UserProfile
-from natrium.runtime_guard import ServiceNotReady, assert_service_ready
-from natrium.runtime_logging import protect_runtime_logs
+from natrium.runtime_guard import ServiceNotReady, assert_service_ready, explain_not_ready
+from natrium.runtime_logging import describe_error, protect_runtime_logs
 from natrium.services.access import get_access_status
 from natrium.services import food_journal
 from natrium.services.app_texts import Labels, load_labels
@@ -93,8 +93,8 @@ async def lifespan(app: FastAPI):
     try:
         app.state.settings = get_settings()
         engine = make_engine(app.state.settings.database_url, hide_parameters=True)
-    except Exception:
-        log.error("Сбой конфигурации Mini App")
+    except Exception as error:
+        log.error("Сбой конфигурации Mini App: %s", describe_error(error))
         raise ServiceNotReady("Сбой конфигурации Mini App") from None
     app.state.clock = SystemClock()
     try:
@@ -102,7 +102,10 @@ async def lifespan(app: FastAPI):
         app.state.sessions = make_session_factory(engine)
         yield
     except ServiceNotReady as error:
-        log.error("%s", error)
+        log.error("%s", explain_not_ready(error))
+        raise
+    except Exception as error:
+        log.error("Сбой запуска или работы Mini App: %s", describe_error(error))
         raise
     finally:
         await engine.dispose()
@@ -210,8 +213,8 @@ async def redraw_updated_checklists(request: Request, settings: Settings, checkl
         async with make_bot(settings, timeout=5).context() as bot, request.app.state.sessions() as session:
             for checklist_id in checklist_ids:
                 await redraw_checklist(bot, session, checklist_id, request.app.state.clock.now())
-    except (SQLAlchemyError, ValueError):
-        log.warning("Не удалось обновить сообщения чек-листов после настройки")
+    except (SQLAlchemyError, ValueError) as error:
+        log.warning("Не удалось обновить сообщения чек-листов после настройки: %s", describe_error(error))
 
 
 async def redraw_surveys(request: Request, settings: Settings, survey_ids: list[int]) -> None:
@@ -222,8 +225,8 @@ async def redraw_surveys(request: Request, settings: Settings, survey_ids: list[
                 update = await chat_update(session, survey_id, request.app.state.clock.now(), settings)
                 if update is not None:
                     await edit_text(bot, *update)
-    except (SQLAlchemyError, ValueError):
-        log.warning("Не удалось обновить сообщение опроса после ответа в Mini App")
+    except (SQLAlchemyError, ValueError) as error:
+        log.warning("Не удалось обновить сообщение опроса после ответа в Mini App: %s", describe_error(error))
 
 
 class _LimitedBuffer(BytesIO):
@@ -243,8 +246,8 @@ async def download_photo(settings: Settings, file_id: str) -> bytes:
             buffer = _LimitedBuffer()
             await bot.download_file(file.file_path, destination=buffer, timeout=15)
             return buffer.getvalue()
-    except Exception:  # noqa: BLE001
-        log.warning("Не удалось получить фото дневника из Telegram")
+    except Exception as error:  # noqa: BLE001
+        log.warning("Не удалось получить фото дневника из Telegram: %s", describe_error(error))
         raise HTTPException(502, "Фото временно недоступно") from None
 
 
@@ -253,8 +256,8 @@ async def current_labels(request: Request) -> Labels:
     try:
         async with request.app.state.sessions() as session:
             return await load_labels(session)
-    except Exception:  # noqa: BLE001 — любая неполадка базы не должна прятать исходный ответ
-        log.warning("Не удалось прочитать подписи Mini App")
+    except Exception as error:  # noqa: BLE001 — любая неполадка базы не должна прятать исходный ответ
+        log.warning("Не удалось прочитать подписи Mini App: %s", describe_error(error))
         return Labels()
 
 
@@ -273,7 +276,8 @@ def create_app(dist: Path = DIST) -> FastAPI:
         return response
 
     @app.exception_handler(SQLAlchemyError)
-    async def database_unavailable(_request: Request, _error: SQLAlchemyError):
+    async def database_unavailable(_request: Request, error: SQLAlchemyError):
+        log.error("База недоступна для Mini App: %s", describe_error(error))
         return JSONResponse({"detail": "Приложение временно недоступно"}, status_code=503)
 
     @app.exception_handler(HabitError)
