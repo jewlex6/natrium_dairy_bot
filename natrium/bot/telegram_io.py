@@ -4,7 +4,8 @@
   * успех; редактирование «message is not modified» — тоже успех;
   * TelegramRetryAfter — сообщение точно не доставлено, можно повторить через retry_after секунд;
   * TelegramForbiddenError, остальные ответы API (BadRequest, NotFound и т. п.) — отказ без повтора (failed);
-  * TelegramNetworkError, TelegramServerError, TimeoutError и прочие исключения — результат неизвестен
+  * соединение не установлено (нет связи, не найден адрес, сбой SSL) — запрос точно не ушёл: not_sent;
+  * остальные TelegramNetworkError, TelegramServerError, TimeoutError и прочие исключения — результат неизвестен
     (сообщение могло дойти): uncertain.
 """
 
@@ -13,6 +14,7 @@ import logging
 from dataclasses import dataclass
 from typing import Literal
 
+import aiohttp
 from aiogram import Bot
 from aiogram.exceptions import (
     TelegramAPIError,
@@ -30,7 +32,8 @@ from natrium.runtime_health import record_tick_error
 
 log = logging.getLogger(__name__)
 
-Kind = Literal["ok", "retry_after", "failed", "uncertain"]
+RATE_LIMITED = "TelegramRetryAfter"  # лимит частоты — обычная пауза, а не сбой
+Kind = Literal["ok", "retry_after", "failed", "uncertain", "not_sent"]
 
 
 @dataclass(frozen=True)
@@ -46,9 +49,32 @@ class Outcome:
         return self.kind == "ok"
 
 
+class SendGate:
+    """Предохранитель одного прохода планировщика.
+
+    Зависший Telegram держит каждую отправку до минуты: без остановки проход не уложится в TICK_LIMIT.
+    Закрывается после первого not_sent или второго подряд uncertain.
+    """
+
+    def __init__(self, open: bool = True) -> None:
+        self.open = open
+        self.failures = 0  # всего вызовов без ответа Telegram
+        self._uncertain = 0
+
+    def note(self, kind: Kind) -> None:
+        self._uncertain = self._uncertain + 1 if kind == "uncertain" else 0
+        if kind in ("not_sent", "uncertain"):
+            self.failures += 1
+        if kind == "not_sent" or self._uncertain >= 2:
+            self.open = False
+
+
 def classify(exc: BaseException) -> Outcome:
     if isinstance(exc, TelegramRetryAfter):
-        return Outcome("retry_after", retry_after=int(exc.retry_after), error="TelegramRetryAfter")
+        return Outcome("retry_after", retry_after=int(exc.retry_after), error=RATE_LIMITED)
+    if isinstance(exc, TelegramNetworkError) and isinstance(exc.original, aiohttp.ClientConnectorError):
+        record_tick_error()
+        return Outcome("not_sent", error=type(exc).__name__)
     if isinstance(exc, (TelegramNetworkError, TelegramServerError, asyncio.TimeoutError)):
         record_tick_error()
         return Outcome("uncertain", error=type(exc).__name__)

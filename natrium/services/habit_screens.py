@@ -500,7 +500,7 @@ async def stats_screen(ctx: HabitContext) -> Screen:
             title=month.title,
             calendar=Calendar(weeks=[
                 [
-                    CalendarDay(day=cell.day.day, symbol=cell.symbol, label=CALENDAR_LABELS[cell.symbol])
+                    CalendarDay(day=cell.day.day, symbol=cell.symbol, label="Не учтён из-за сбоя" if cell.excused else CALENDAR_LABELS[cell.symbol])
                     if cell.day is not None else None
                     for cell in week
                 ]

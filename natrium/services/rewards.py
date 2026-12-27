@@ -17,7 +17,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import (
+    AccessPeriod,
     Assignment,
+    BotOutbox,
     ChallengeCompletion,
     Checklist,
     ChecklistLine,
@@ -33,6 +35,8 @@ from natrium.models import (
     UserRewards,
 )
 from natrium.services.events import record_event
+from natrium.services.schedule import deadline_for, slot_for
+from natrium.services.service_state import outage_excuses
 from natrium.services.progression_outbox import enqueue_message, morning_not_before
 from natrium.services.progression_rules import PrevWeek, WeekInput, inherited, STAGE_END_WEEKS, stage_of
 from natrium.services.rewards_rules import (
@@ -54,10 +58,11 @@ from natrium.services.rewards_rules import (
     next_status,
     status_for_points,
 )
-from natrium.services.texts import load_texts, render
+from natrium.services.texts import MONTHS_GENITIVE, load_texts, render
 
 log = logging.getLogger(__name__)
 
+EXCUSED_KIND = "excused_days"
 STALE_DAYS_AFTER = timedelta(days=2)  # закрытые дни старше этого при накопившейся истории учитываются без уведомлений
 
 _rng = random.Random()  # подменяется в тестах
@@ -102,7 +107,7 @@ class SettleResult:
 
 
 async def _day_state(session: AsyncSession, cl: Checklist) -> str:
-    """filled | empty | missed | open — состояние чек-листа для серии."""
+    """filled | empty | missed | open — состояние чек-листа для серии. empty не продлевает и не рвёт."""
     required = await session.scalar(
         select(func.count()).select_from(ChecklistLine)
         .where(ChecklistLine.checklist_id == cl.id, ChecklistLine.required.is_(True))
@@ -111,6 +116,8 @@ async def _day_state(session: AsyncSession, cl: Checklist) -> str:
         return "empty"
     if cl.completed_at is not None:
         return "filled"
+    if cl.excused_reason is not None:
+        return "empty"
     if cl.closed_at is not None:
         return "missed"
     return "open"
@@ -156,6 +163,8 @@ async def _apply_day(
     if r.last_report_date is not None:
         gap = (cl.report_date - r.last_report_date).days - 1
         if gap > 0:  # дни без чек-листа: нет доступа или простой после дедлайна
+            gap -= await _outage_gap_days(session, user_id, r.last_report_date, cl.report_date)
+        if gap > 0:
             r.missed_run += gap
             r.filled_run = 0
     shown_here = cl.id == summary_checklist_id
@@ -210,6 +219,49 @@ async def _apply_day(
         .on_conflict_do_nothing(index_elements=[StreakDay.checklist_id])
     )
     result.days.append((cl.id, status))
+
+
+async def _outage_gap_days(session: AsyncSession, user_id: int, after: date, before: date) -> int:
+    """Сколько дат без чек-листа между after и before выпало из-за простоя (при открытом доступе)."""
+    profile = await session.get(UserProfile, user_id)
+    if profile is None or profile.checklist_mode is None or profile.checklist_time is None:
+        return 0
+    periods = (await session.execute(
+        select(AccessPeriod.starts_at, AccessPeriod.ends_at).where(AccessPeriod.user_id == user_id)
+    )).all()
+    count, day = 0, after + timedelta(days=1)
+    while day < before:
+        slot = slot_for(day, profile.checklist_mode, profile.checklist_time, profile.timezone)
+        if (any(p.starts_at <= slot and (p.ends_at is None or slot < p.ends_at) for p in periods)
+                and await outage_excuses(session, slot, deadline_for(day, profile.checklist_mode, profile.timezone))):
+            count += 1
+        day += timedelta(days=1)
+    return count
+
+
+async def notify_excused(session: AsyncSession, user_id: int, report_date: date, now: datetime) -> None:
+    """Одно сообщение о незасчитанных днях: пока прежнее не ушло, новые даты дописываются в него."""
+    pending = await session.scalar(
+        select(BotOutbox).where(BotOutbox.user_id == user_id, BotOutbox.kind == EXCUSED_KIND,
+                                BotOutbox.state == "pending")
+        .order_by(BotOutbox.id.desc()).limit(1).with_for_update().execution_options(populate_existing=True)
+    )
+    days = sorted({report_date.isoformat(), *(pending.payload["dates"] if pending else ())})
+    names = [f"{d.day} {MONTHS_GENITIVE[d.month - 1]}" for d in map(date.fromisoformat, days)]
+    t = await load_texts(session, ["rewards.excused.one", "rewards.excused.many", "rewards.excused.keep"])
+    if len(names) == 1:
+        body = render(t["rewards.excused.one"], date=names[0])
+    else:
+        body = render(t["rewards.excused.many"], list=", ".join(names))
+    if await display_streak(session, user_id):  # без серии обещать, что она на месте, нечего
+        body += " " + render(t["rewards.excused.keep"])
+    if pending is not None:
+        pending.body, pending.payload = body, {"dates": days}
+        return
+    await enqueue_message(
+        session, user_id=user_id, kind=EXCUSED_KIND, ref_key=f"excused:{user_id}:{report_date.isoformat()}", body=body,
+        not_before=morning_not_before(now, await _user_tz(session, user_id)), payload={"dates": days},
+    )
 
 
 async def _notify_freeze(session: AsyncSession, r: UserRewards, cl: Checklist, now: datetime) -> None:

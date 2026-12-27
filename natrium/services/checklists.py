@@ -8,10 +8,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from natrium.bot.telegram_io import RATE_LIMITED
 from natrium.models import (
     AccessPeriod,
     Assignment,
@@ -27,9 +28,10 @@ from natrium.models import (
 from natrium.services.assignments import render_line_text, week_target, weekdays_phrase
 from natrium.services.events import record_event
 from natrium.services.challenges import ChallengeInfo, challenges_for_week
-from natrium.services.rewards import award, get_rewards, perfect_day_reached, settle_streak
+from natrium.services.rewards import award, get_rewards, notify_excused, perfect_day_reached, settle_streak
 from natrium.services.rewards_rules import POINTS
 from natrium.services.schedule import Plan, local_today, night_ending_on, plan_next
+from natrium.services.service_state import outage_between, outage_excuses
 from natrium.services.workouts import (
     WORKOUT_LABELS, WorkoutProgress, direction_weeks, typed_workouts, workout_counts, workout_terms,
 )
@@ -69,6 +71,7 @@ class ChecklistSnapshot:
     closed: bool  # закрыт или дедлайн уже наступил: кнопок нет
     lines: list[LineSnapshot] = field(default_factory=list)
     challenges: list[ChallengeInfo] = field(default_factory=list)  # только направления, где челлендж есть
+    excused: bool = False  # день не учитывается из-за сбоя
 
 
 async def week_done_counts(session: AsyncSession, user_id: int, program_week: int) -> dict[int, int]:
@@ -132,7 +135,7 @@ async def load_snapshot(session: AsyncSession, checklist_id: int, *, now: dateti
         ))
     return ChecklistSnapshot(
         checklist_id=cl.id, report_date=cl.report_date, mode=cl.mode, program_week=cl.program_week,
-        closed=cl.closed_at is not None or now >= cl.deadline_at, lines=lines,
+        closed=cl.closed_at is not None or now >= cl.deadline_at, lines=lines, excused=cl.excused_reason is not None,
         challenges=[c for c in await challenges_for_week(session, cl.user_id, cl.program_week) if c.text],
     )
 
@@ -543,6 +546,38 @@ class CloseResult:
     missed: int
 
 
+UNREACHABLE = "unreachable:"  # пометка в last_error: ученик заблокировал бота
+ACCESS_INTERRUPTED = "access interrupted"
+
+
+async def _blocked(session: AsyncSession, cl: Checklist, delivered: bool) -> bool:
+    if (cl.last_error or "").startswith(UNREACHABLE):
+        return True
+    if delivered:
+        return False
+    # До этого чек-листа могли и не пробовать слать: смотрим последний, про который известен ответ Telegram.
+    previous = (await session.execute(
+        select(Checklist.last_error).where(
+            Checklist.user_id == cl.user_id, Checklist.program_day_index < cl.program_day_index,
+            or_(Checklist.sent_at.is_not(None), Checklist.last_error.startswith(UNREACHABLE)),
+        ).order_by(Checklist.program_day_index.desc()).limit(1)
+    )).first()
+    return previous is not None and (previous.last_error or "").startswith(UNREACHABLE)
+
+
+async def _excused_reason(session: AsyncSession, cl: Checklist) -> str | None:
+    """Почему закрываемый день не учитывается (None — обычный зачёт)."""
+    if cl.completed_at is not None or not await session.scalar(select(exists().where(
+            ChecklistLine.checklist_id == cl.id, ChecklistLine.required.is_(True)))):
+        return None
+    delivered = cl.sent_at is not None or cl.message_id is not None
+    if await _blocked(session, cl, delivered):
+        return None
+    if not delivered and cl.last_error != ACCESS_INTERRUPTED:
+        return "not_delivered"
+    return "outage" if await outage_excuses(session, cl.scheduled_for, cl.deadline_at) else None
+
+
 async def due_checklist_ids(session: AsyncSession, *, now: datetime) -> list[int]:
     stmt = select(Checklist.id).where(Checklist.closed_at.is_(None), Checklist.deadline_at <= now)
     return list((await session.scalars(stmt.order_by(Checklist.deadline_at, Checklist.id))).all())
@@ -577,6 +612,7 @@ async def close_checklist(session: AsyncSession, checklist_id: int, *, now: date
         ).all()
     )
     cl.closed_at = now
+    cl.excused_reason = await _excused_reason(session, cl)
     if cl.reminder_state is None:
         cl.reminder_state = "skipped"
     if cl.delivery_state in ("pending", "uncertain"):
@@ -588,16 +624,24 @@ async def close_checklist(session: AsyncSession, checklist_id: int, *, now: date
         payload={"missed": len(missed_ids), "completed": cl.completed_at is not None},
     )
     await settle_streak(session, cl.user_id, now)
+    if cl.excused_reason is not None:
+        await notify_excused(session, cl.user_id, cl.report_date, now)
     await session.flush()
     return CloseResult(cl.id, cl.chat_id, cl.message_id, len(missed_ids))
 
 
 async def open_checklists(session: AsyncSession, user_id: int, *, now: datetime) -> list[Checklist]:
-    """Выданные незакрытые чек-листы со строками и дедлайном в будущем — по возрастанию даты."""
+    """Выданные незакрытые чек-листы со строками и дедлайном в будущем — по возрастанию даты.
+
+    Ещё не отправленный (pending) виден, только если доставку задержал сбой или прерывался доступ.
+    """
     access_start = await continuous_access_start(session, user_id, now)
     manual_pending = Checklist.delivery_state == "pending"
     if access_start is not None:
-        manual_pending = manual_pending & (Checklist.scheduled_for < access_start)
+        manual_pending = manual_pending & or_(
+            Checklist.scheduled_for < access_start, Checklist.last_error != RATE_LIMITED,
+            and_(Checklist.scheduled_for < now, outage_between(Checklist.scheduled_for, now)),
+        )
     stmt = (
         select(Checklist)
         .where(
@@ -616,5 +660,6 @@ async def mark_reopened(session: AsyncSession, checklist_id: int, *, message_id:
     """Чек-лист отправлен заново: новый message_id, доставка считается состоявшейся."""
     await session.execute(
         update(Checklist).where(Checklist.id == checklist_id)
-        .values(message_id=message_id, delivery_state="sent", sent_at=func.coalesce(Checklist.sent_at, now))
+        .values(message_id=message_id, delivery_state="sent", sent_at=func.coalesce(Checklist.sent_at, now),
+                last_error=None)  # ученик сам открыл чек-лист: бот у него не заблокирован
     )

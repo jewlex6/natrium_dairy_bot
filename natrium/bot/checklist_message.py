@@ -12,7 +12,7 @@ from aiogram import Bot
 from aiogram.types import InlineKeyboardMarkup
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from natrium.bot.telegram_io import edit_text
+from natrium.bot.telegram_io import SendGate, edit_text
 from natrium.bot.checklist_view import VIEW_TEXT_KEYS, checklist_keyboard, render_checklist_text
 from natrium.clock import Clock
 from natrium.models import Checklist
@@ -43,6 +43,7 @@ async def build_message(
 
 async def redraw_checklist(
     bot: Bot, session: AsyncSession, checklist_id: int, now: datetime, *, message_id: int | None = None,
+    gate: SendGate | None = None,
 ) -> int | None:
     """Показать в сообщении чек-листа состояние из БД (best effort, после commit).
 
@@ -67,6 +68,8 @@ async def redraw_checklist(
             if built is None:
                 break
             outcome = await edit_text(bot, *key, *built)
+            if gate is not None:
+                gate.note(outcome.kind)
             if outcome.kind == "retry_after":
                 return outcome.retry_after
     finally:
@@ -76,7 +79,7 @@ async def redraw_checklist(
 
 async def show_checklist(
     bot: Bot, session_factory: async_sessionmaker[AsyncSession], checklist_id: int, clock: Clock,
-    *, message_id: int | None = None,
+    *, message_id: int | None = None, gate: SendGate | None = None,
 ) -> None:
     """Перерисовка в процессе бота. После retry_after правка повторяется в фоне и не задерживает обработчик.
 
@@ -87,7 +90,8 @@ async def show_checklist(
         return  # отложенная правка сама прочитает свежее состояние
     try:
         async with session_factory() as session:
-            delay = await redraw_checklist(bot, session, checklist_id, clock.now(), message_id=message_id)
+            delay = await redraw_checklist(
+                bot, session, checklist_id, clock.now(), message_id=message_id, gate=gate)
     except Exception as error:  # noqa: BLE001
         record_tick_error()
         log.error("Не удалось перерисовать чек-лист: %s", describe_error(error))

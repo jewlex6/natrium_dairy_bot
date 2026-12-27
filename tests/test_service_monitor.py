@@ -102,7 +102,7 @@ async def test_short_failure_is_not_recorded(session_factory, clock, make_monito
 
 
 async def test_slow_pass_is_not_outage(session_factory, clock, make_monitor):
-    async def slow():
+    async def slow(**_):
         clock.advance(minutes=8)
         return True
 
@@ -118,7 +118,7 @@ async def test_long_pass_without_telegram_keeps_the_reason(session_factory, cloc
     await make_monitor().tick()
     started = clock.now()
 
-    async def slow():
+    async def slow(**_):
         clock.advance(minutes=12)
         return True
 
@@ -143,7 +143,7 @@ async def test_outage_is_open_before_scheduler_steps(session_factory, clock, mak
     clock.advance(minutes=10)
     seen = []
 
-    async def step():
+    async def step(**_):
         seen.extend((row.reason, row.ended_at) for row in await outages(session_factory))
         return True
 
@@ -232,7 +232,7 @@ async def test_timeout_of_the_step_itself_is_not_a_hang(make_monitor):
 async def test_swallowed_cancellation_is_still_a_hang(make_monitor, monkeypatch):
     monkeypatch.setattr(service_monitor, "TICK_LIMIT", 0.05)
 
-    async def stubborn():
+    async def stubborn(**_):
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:

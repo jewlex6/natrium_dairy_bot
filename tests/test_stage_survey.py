@@ -230,7 +230,7 @@ async def test_photo_effect_rejected_is_resent_without_effect(world):
     assert (await outbox_of(world))[0].state == "sent"
 
 
-async def test_photo_failure_falls_back_to_caption_text_and_uncertain_is_not_repeated(world):
+async def test_photo_failure_falls_back_to_caption_text_and_uncertain_is_retried_later(world):
     uid = await setup(world, VEG)
     await enqueue_photo(world, uid, key="t:failed")
     await enqueue_photo(world, uid, key="t:net")
@@ -241,4 +241,8 @@ async def test_photo_failure_falls_back_to_caption_text_and_uncertain_is_not_rep
     assert len(world.rec.sent(SendPhoto)) == 2
     assert [t.text for t in world.sends() if t.text.startswith("подпись")] == ["подпись t:failed"]
     states = {m.ref_key: m.state for m in await outbox_of(world)}
-    assert states == {"t:failed": "sent", "t:net": "uncertain"}
+    assert states == {"t:failed": "sent", "t:net": "pending"}  # итог этапа повторяется после паузы
+    world.clock.advance(minutes=1)
+    await world.scheduler._outbox()
+    assert len(world.rec.sent(SendPhoto)) == 3
+    assert {m.state for m in await outbox_of(world)} == {"sent"}

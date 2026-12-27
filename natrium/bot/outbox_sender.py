@@ -1,33 +1,43 @@
-"""Отправка одного сообщения очереди bot_outbox (at-most-once). Общая для планировщика и хендлеров.
+"""Отправка одного сообщения очереди bot_outbox. Общая для планировщика и хендлеров.
 
 Захват — условный UPDATE pending → sending (параллельный вызов получит 0 строк и ничего не отправит), commit,
-отправка в Telegram, затем sent / uncertain / failed; retry_after возвращает сообщение в pending.
+отправка в Telegram, затем sent / uncertain / failed.
+
+СТРАТЕГИЯ ВОССТАНОВЛЕНИЯ (вечерний отчёт питания — исключение: всё, кроме retry_after, не повторяется)
+  * retry_after и not_sent (запрос точно не ушёл) → снова pending, попытка не тратится.
+  * uncertain повторяется только для RETRY_UNCERTAIN_KINDS, всего до 4 отправок (паузы 1, 5, 15 минут):
+    дубль итога безопаснее пропажи, а ответ на предложение принимается один раз. Остальное — at-most-once.
+  * Порядок: пока сообщение ждёт повтора, следующие сообщения того же ученика не уходят.
+  * Задержанное сбоем до ночи ждёт 08:00 ученика. Пометки в last_error: «held:» — ждёт утра (следующие не
+    держит), «night:» — сбой случился уже ночью, значит сообщение ночное и повторяется без ожидания.
 
 Этап 04: эффект сообщения (при отказе BadRequest — одна повторная отправка без эффекта), картинка (media='photo'),
-копия поста канала (media='copy', при отказе — текст body со ссылкой). Результат uncertain не повторяется.
+копия поста канала (media='copy', при отказе — текст body со ссылкой).
 """
 
 import html
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from aiogram import Bot
 from aiogram.types import BufferedInputFile
 from sqlalchemy import and_, case, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from natrium.bot.checklist_message import show_checklist
 from natrium.bot.content_delivery import copy_source_chat
 from natrium.bot.miniapp import with_task_links
-from natrium.bot.telegram_io import Outcome, copy_message, send_photo, send_text
+from natrium.bot.telegram_io import RATE_LIMITED, Outcome, SendGate, copy_message, send_photo, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
-from natrium.models import AccessPeriod, BotOutbox
+from natrium.models import AccessPeriod, BotOutbox, TelegramUser, UserProfile
 from natrium.services.access import access_is_active
 from natrium.services.content import link
 from natrium.services.content_links import CHANNEL_HANDLE, MAX_POST_ID
 from natrium.services.nutrition.report_delivery import REPORT_KIND, check_report_delivery
-from natrium.services.progression_outbox import markup_from_json
+from natrium.services.progression_outbox import markup_from_json, morning_not_before
+from natrium.services.service_state import outage_between
 
 from natrium.runtime_health import record_tick_error
 from natrium.runtime_logging import describe_error
@@ -35,6 +45,15 @@ from natrium.runtime_logging import describe_error
 log = logging.getLogger(__name__)
 CONTENT_KINDS = ("content", "content_post")
 WEB_ONLY_KINDS = (*CONTENT_KINDS, REPORT_KIND)
+# Результат недели и важные решения: итог недели и этапа, предложения, чек-поинт, привычки, открытие и пауза доступа,
+# незасчитанные из-за сбоя дни.
+RETRY_UNCERTAIN_KINDS = (
+    "week_summary", "stage_image", "offer", "checkpoint", "habit_checks", "access", "excused_days",
+)
+UNCERTAIN_PAUSES = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
+NOT_SENT_PAUSE = timedelta(minutes=1)
+HELD = "held:"
+NIGHT = "night:"
 
 
 def _effect_rejected(outcome: Outcome) -> bool:
@@ -89,24 +108,90 @@ async def _send_photo(bot: Bot, row, markup, effect_id: str | None) -> Outcome:
                             effect_id=effect_id)
 
 
+def _earlier_waits(now: datetime):
+    """Перед этим сообщением есть другое того же ученика, ждущее повтора."""
+    earlier = aliased(BotOutbox)
+    return exists().where(
+        earlier.user_id == BotOutbox.user_id, earlier.id < BotOutbox.id, earlier.state == "pending",
+        earlier.kind.not_in(WEB_ONLY_KINDS), earlier.not_before > now,
+        earlier.last_error.is_not(None), earlier.last_error.not_like(f"{HELD}%"),
+    )
+
+
+async def _hold_until_morning(
+    session: AsyncSession, outbox_id: int, now: datetime, settings: Settings | None,
+) -> tuple[bool, bool]:
+    """(отложено до утра, у ученика сейчас ночь). Ждёт только задержанное сбоем; демо не ждёт."""
+    row = (await session.execute(
+        select(BotOutbox.not_before, BotOutbox.last_error, TelegramUser.is_demo, UserProfile.timezone)
+        .join(TelegramUser, TelegramUser.id == BotOutbox.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == BotOutbox.user_id)
+        .where(BotOutbox.id == outbox_id, BotOutbox.state == "pending", BotOutbox.not_before <= now)
+    )).one_or_none()
+    if row is None:
+        return False, False
+    tz = row.timezone or (settings.default_timezone if settings else "Europe/Moscow")
+    morning = morning_not_before(now, tz)
+    night = morning > now
+    error = row.last_error
+    if not night or row.is_demo or (error or "").startswith(NIGHT):
+        return False, night
+    failed = error is not None and not error.endswith(RATE_LIMITED)
+    if not failed and not await session.scalar(select(outage_between(row.not_before, now))):
+        return False, night
+    if error is not None and not error.startswith(HELD):
+        error = HELD + error
+    await session.execute(
+        update(BotOutbox).where(BotOutbox.id == outbox_id, BotOutbox.state == "pending")
+        .values(not_before=morning, last_error=error)
+    )
+    await session.commit()
+    return True, night
+
+
+def _after_send(row, outcome: Outcome, now: datetime, night: bool) -> dict:
+    """Новое состояние сообщения по результату отправки."""
+    if outcome.kind == "ok":
+        return dict(state="sent", sent_at=now, message_id=outcome.message_id, last_error=None)
+    if outcome.kind == "failed":
+        return dict(state="failed", last_error=outcome.error)
+    error = NIGHT + outcome.error if night else outcome.error
+    unspent = dict(state="pending", attempts=BotOutbox.attempts - 1, last_error=error)
+    if outcome.kind == "retry_after":
+        return dict(unspent, not_before=now + timedelta(seconds=outcome.retry_after))
+    if row.kind != REPORT_KIND:
+        if outcome.kind == "not_sent":
+            return dict(unspent, not_before=now + NOT_SENT_PAUSE)
+        if row.kind in RETRY_UNCERTAIN_KINDS and row.attempts <= len(UNCERTAIN_PAUSES):
+            return dict(state="pending", not_before=now + UNCERTAIN_PAUSES[row.attempts - 1], last_error=error)
+    return dict(state="uncertain", last_error=outcome.error)
+
+
 async def send_outbox_message(
     bot: Bot, session_factory: async_sessionmaker[AsyncSession], clock: Clock, outbox_id: int,
     *, report_user_id: int | None = None, settings: Settings | None = None, habits_only: bool = False,
+    gate: SendGate | None = None,
 ) -> bool:
-    """False — Telegram просил подождать (retry_after), остальные сообщения пользователя пока не шлём."""
+    """False — сообщение ждёт повтора, остальные сообщения пользователя пока не шлём."""
+    night = False
     async with session_factory() as s:
+        if report_user_id is None:
+            held, night = await _hold_until_morning(s, outbox_id, clock.now(), settings)
+            if held:
+                return True
         pending = update(BotOutbox).where(BotOutbox.id == outbox_id, BotOutbox.state == "pending")
-        values = {"state": "sending"}
+        values = {"state": "sending", "attempts": BotOutbox.attempts + 1}
         if habits_only:
             pending = pending.where(BotOutbox.kind.not_in(WEB_ONLY_KINDS))
         if report_user_id is None:
             now = clock.now()
-            pending = pending.where(BotOutbox.kind != REPORT_KIND, BotOutbox.not_before <= now)
+            pending = pending.where(BotOutbox.kind != REPORT_KIND, BotOutbox.not_before <= now, ~_earlier_waits(now))
             active = exists().where(AccessPeriod.user_id == BotOutbox.user_id, access_is_active(now))
             # Карточки требуют доступа. Итоги и награды за уже выполненные действия уходят как раньше.
             blocked = and_(BotOutbox.kind.in_(CONTENT_KINDS), ~active)
             values = {
                 "state": case((blocked, "failed"), else_="sending"),
+                "attempts": BotOutbox.attempts + 1,
                 "last_error": case((blocked, "access expired"), else_=BotOutbox.last_error),
             }
         else:
@@ -121,22 +206,16 @@ async def send_outbox_message(
         row = (await s.execute(
             pending.values(**values)
             .returning(BotOutbox.kind, BotOutbox.chat_id, BotOutbox.body, BotOutbox.reply_markup, BotOutbox.effect_id,
-                       BotOutbox.media, BotOutbox.payload, BotOutbox.state)
+                       BotOutbox.media, BotOutbox.payload, BotOutbox.state,
+                       BotOutbox.attempts)
         )).one_or_none()
         await s.commit()
     if row is None or row.state != "sending":
         return True  # захвачено другим процессом, отложено или отменено
     outcome = await _deliver(bot, row, settings)
-    finished = clock.now()
-    if outcome.kind == "ok":
-        values = dict(state="sent", sent_at=finished, message_id=outcome.message_id, last_error=None)
-    elif outcome.kind == "retry_after":
-        values = dict(state="pending", not_before=finished + timedelta(seconds=outcome.retry_after),
-                      last_error=outcome.error)
-    elif outcome.kind == "failed":
-        values = dict(state="failed", last_error=outcome.error)
-    else:
-        values = dict(state="uncertain", last_error=outcome.error)  # at-most-once: не повторяем
+    if gate is not None:
+        gate.note(outcome.kind)
+    values = _after_send(row, outcome, clock.now(), night)
     async with session_factory() as s:
         await s.execute(
             update(BotOutbox).where(BotOutbox.id == outbox_id, BotOutbox.state == "sending").values(**values)
@@ -145,8 +224,8 @@ async def send_outbox_message(
     if outcome.ok and isinstance(row.payload, dict):
         # Постановщик без бота (админка) просит перерисовать уже доставленные чек-листы.
         for checklist_id in row.payload.get("redraw_checklist_ids", ()):
-            await show_checklist(bot, session_factory, checklist_id, clock)
-    return outcome.kind != "retry_after"
+            await show_checklist(bot, session_factory, checklist_id, clock, gate=gate)
+    return values["state"] != "pending"
 
 
 async def flush_user_outbox(

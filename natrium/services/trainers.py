@@ -15,6 +15,7 @@ from natrium.models import TelegramUser, Trainer, TrainerNotification
 from natrium.services.access import format_access_day, get_access_status
 from natrium.services.admin_contact import PREFIX_RE, USERNAME_RE, contact_text
 from natrium.services.admins import record_change
+from natrium.services.progression_rules import counted_days
 from natrium.services.texts import load_texts, render
 
 class TrainerError(ValueError):
@@ -175,7 +176,7 @@ async def notify_stage_completed(
     body = render(
         texts["trainer.stage_completed"], student=student.display_name,
         username=f" (@{student.username})" if student.username else "", stage=stage,
-        stage_name=stage_data["name"], done=stage_data["completed_days"], total=stage_data["days"],
+        stage_name=stage_data["name"], done=stage_data["completed_days"], total=counted_days(stage_data),
         raw={"access": render(texts[access_key], ends_on=ends_on)},
     )
     await enqueue_notification(

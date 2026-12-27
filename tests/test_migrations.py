@@ -723,6 +723,7 @@ async def test_0032_moves_challenges_to_levels_and_keeps_marks(database_url, eng
                         ("nutrition.water", 2, None, None),
                     ]
             if round_number == 1:
+                await asyncio.to_thread(command.upgrade, cfg, "head")  # пересборка идёт по нынешним моделям
                 async with session_factory() as session:
                     await rebuild_rewards(session, uid, clock.now())
                     await session.commit()

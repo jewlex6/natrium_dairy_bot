@@ -3,7 +3,7 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import BigInteger, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from natrium.models import Assignment, Checklist, Direction, DirectionWeek, Level, TelegramUser, Trainer
 from natrium.services.access import access_states
 from natrium.services.path import AssignmentBasis, assignment_basis, current_week_progress
+from natrium.services.progression_rules import week_goal
 
 # «Пользователи» — открыли бота и не ученики (в том числе убранные вручную), «Ученики» — доступ есть,
 # «Истёк доступ» — только вышедшая дата.
@@ -200,7 +201,8 @@ class WeekResult:
     cells: list[WeekCell | None]  # в порядке `directions` (Direction.position); None — нет задания в направлении
     days_issued: int  # выдано чек-листов
     days_completed: int  # заполнено дней
-    days_total: int = PROGRAM_WEEK_DAYS
+    days_total: int = PROGRAM_WEEK_DAYS  # без выпавших из-за сбоя
+    excused: tuple[date, ...] = ()
 
 
 async def weekly_results(
@@ -216,12 +218,22 @@ async def weekly_results(
             DirectionWeek.program_week > week - weeks, DirectionWeek.program_week <= week,
         ).execution_options(populate_existing=True)
     )).all())
+    excused: dict[int, list[date]] = {}
+    for w, day in (await session.execute(
+        select(Checklist.program_week, Checklist.report_date)
+        .where(Checklist.user_id == user_id, Checklist.excused_reason.is_not(None))
+        .order_by(Checklist.report_date)
+    )).all():
+        excused.setdefault(w, []).append(day)
     cells: dict[tuple[int, str], WeekCell] = {}
     for dw in closed:
         a = by_id.get(dw.assignment_id)
         title = a.level_snapshot.get("title", dw.level_key) if a is not None else dw.level_key
         cells[(dw.program_week, dw.direction_code)] = WeekCell(
-            dw.direction_code, title, dw.level_position, dw.done or 0, dw.per_week, dw.target, bool(dw.success),
+            dw.direction_code, title, dw.level_position, dw.done or 0,
+            dw.per_week if dw.outcome == "excused"
+            else week_goal(dw.per_week, PROGRAM_WEEK_DAYS - len(excused.get(dw.program_week, ()))),
+            dw.target, bool(dw.success),
             dw.plan_b, dw.accelerated, dw.is_return, dw.outcome, False, assignment_basis(a, dw) if a else None,
         )
     live = await current_week_progress(session, user_id, week, assignments)
@@ -249,6 +261,7 @@ async def weekly_results(
         WeekResult(
             w, w == week,
             [cells.get((w, d.code)) for d in infos], *totals.get(w, (0, 0)),
+            PROGRAM_WEEK_DAYS - len(excused.get(w, ())), tuple(excused.get(w, ())),
         )
         for w in week_numbers
     ]

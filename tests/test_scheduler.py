@@ -99,17 +99,16 @@ async def test_network_failure_makes_uncertain_then_retries(world):
     assert cl.delivery_state == "sent" and cl.delivery_attempts == 2 and cl.message_id is not None
 
 
-async def test_server_errors_exhaust_attempts_then_failed_at_deadline(world):
+async def test_server_errors_are_retried_until_deadline_then_failed(world):
     uid = await _user(world)
-    for _ in range(3):
+    for _ in range(100):
         world.rec.fail_next(SendMessage, server_error())
     now = FIRST_SLOT
-    for _ in range(5):
+    for _ in range(10):
         await world.tick(now)
-        now += timedelta(seconds=60)
+        now = (await _only(world, uid)).next_attempt_at
     cl = await _only(world, uid)
-    assert cl.delivery_state == "uncertain" and cl.delivery_attempts == 3  # больше трёх попыток нет
-    assert len(world.rec.sent(SendMessage)) == 3
+    assert cl.delivery_state == "uncertain" and cl.delivery_attempts == 10  # лимита попыток нет
     await world.tick(msk(2026, 12, 2, 0, 0))  # дедлайн: недоставленный → failed, строки missed
     cl = await _only(world, uid)
     assert cl.delivery_state == "failed" and cl.closed_at is not None

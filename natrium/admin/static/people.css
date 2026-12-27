@@ -160,12 +160,14 @@ progress.pp-bar::-moz-progress-bar { background: var(--primary); border-radius: 
 .pp-narrow { display: none; }
 .pp-wk > .pp-wk-grid, .pp-wk > .pp-terms { margin-inline: 14px; }
 .pp-wk > .pp-wk-grid { padding: 2px 0 10px; }
+.pp-wk > .pp-wk-note { margin: 0 14px 8px; }
 .pp-wk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; }
 .pp-wk-grid li { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pp-wk-dir { color: var(--mu); font-size: 12.5px; font-weight: 750; }
 .pp-wk-res { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .pp-wk-res b { font-size: 17px; }
 .pp-wk-res small { color: var(--warn); font-weight: 700; font-size: 12px; }
+.pp-wk-res.is-now small { color: var(--mu); }
 .pp-wk-res.is-ok span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ok-bg); font-size: 12px; font-weight: 800; }
 .pp-wk progress.pp-bar { height: 5px; }
 .pp-wk-title { min-width: 0; color: var(--mu); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }

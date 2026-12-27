@@ -18,19 +18,20 @@ from natrium.models import (
     ProgressOffer,
     UserProfile,
 )
-from natrium.services.progression_rules import stage_of, stage_title, stage_bounds, STAGE_END_WEEKS
+from natrium.services.progression_rules import stage_of, stage_title, stage_bounds, STAGE_END_WEEKS, week_goal
 from natrium.services.challenges import challenges_for_week
 from natrium.services.workouts import WorkoutProgress, typed_workouts, workout_counts, workout_terms
 
-async def week_totals(session: AsyncSession, user_id: int, week: int) -> tuple[int, int, Any, Any]:
-    """(дни, заполненные дни, первая дата, последняя дата) недели по выданным чек-листам."""
+async def week_totals(session: AsyncSession, user_id: int, week: int) -> tuple[int, int, int, Any, Any]:
+    """(дни, заполненные дни, выпавшие из-за сбоя, первая дата, последняя дата) недели по выданным чек-листам."""
     row = (await session.execute(
         select(
             func.count(), func.count().filter(Checklist.completed_at.is_not(None)),
+            func.count().filter(Checklist.excused_reason.is_not(None)),
             func.min(Checklist.report_date), func.max(Checklist.report_date),
         ).where(Checklist.user_id == user_id, Checklist.program_week == week)
     )).one()
-    return int(row[0]), int(row[1]), row[2], row[3]
+    return int(row[0]), int(row[1]), int(row[2]), row[3], row[4]
 
 
 async def _change(
@@ -57,7 +58,7 @@ async def _change(
         return {"type": dw.outcome}
     if (a.id, "plan_b_return") in offers:
         return {"type": "plan_b_return"}
-    if dw.outcome == "holding":
+    if dw.outcome in ("holding", "excused"):
         nxt = await session.scalar(
             select(Assignment).where(
                 Assignment.user_id == user_id, Assignment.direction_code == dw.direction_code,
@@ -71,7 +72,7 @@ async def _change(
 
 async def build_week_summary_data(session: AsyncSession, user_id: int, week: int) -> dict[str, Any]:
     """Данные итога закрытой недели: направления, дни, привычки к проверке, мини-челленджи закрываемой недели."""
-    days, completed, first, last = await week_totals(session, user_id, week)
+    days, completed, excused, first, last = await week_totals(session, user_id, week)
     rows = (await session.execute(
         select(DirectionWeek, Direction, Assignment)
         .join(Direction, Direction.code == DirectionWeek.direction_code)
@@ -99,7 +100,8 @@ async def build_week_summary_data(session: AsyncSession, user_id: int, week: int
             "code": dw.direction_code, "emoji": direction.emoji, "title": direction.title,
             "assignment_id": a.id, "level_key": dw.level_key, "level_position": dw.level_position,
             "level_title": a.level_snapshot["title"], "done": dw.done or 0, "per_week": dw.per_week,
-            "target": dw.target, "success": bool(dw.success), "prev_done": prev.get((dw.direction_code, dw.assignment_id)),
+            "target": dw.target, "success": None if dw.outcome == "excused" else bool(dw.success),
+            "goal": dw.per_week if dw.outcome == "excused" else week_goal(dw.per_week, days - excused), "prev_done": prev.get((dw.direction_code, dw.assignment_id)),
             "outcome": dw.outcome, "plan_b": dw.plan_b, "accelerated": dw.accelerated, "is_return": dw.is_return,
             "change": await _change(session, user_id, dw, a, offers),
         }
@@ -124,7 +126,7 @@ async def build_week_summary_data(session: AsyncSession, user_id: int, week: int
         )).all()
     ]
     data: dict[str, Any] = {
-        "week": week, "stage": stage_of(week), "days": days, "completed_days": completed,
+        "week": week, "stage": stage_of(week), "days": days, "completed_days": completed, "excused_days": excused,
         "first_report_date": first.isoformat() if first else None,
         "last_report_date": last.isoformat() if last else None,
         "directions": directions, "habit_checks": habits, "pending_setup": pending,
@@ -150,7 +152,8 @@ async def build_stage_summary_data(session: AsyncSession, user_id: int, stage: i
         .order_by(ProgramWeek.program_week)
     )).all())
     totals = (await session.execute(
-        select(func.coalesce(func.sum(ProgramWeek.days), 0), func.coalesce(func.sum(ProgramWeek.completed_days), 0))
+        select(func.coalesce(func.sum(ProgramWeek.days), 0), func.coalesce(func.sum(ProgramWeek.completed_days), 0),
+               func.coalesce(func.sum(ProgramWeek.excused_days), 0))
         .where(ProgramWeek.user_id == user_id, ProgramWeek.program_week.between(first_week, last_week))
     )).one()
     directions = []
@@ -183,6 +186,6 @@ async def build_stage_summary_data(session: AsyncSession, user_id: int, stage: i
     goals = [g for g in ((profile.goal_short, profile.goal_long) if profile else ()) if g]
     return {
         "stage": stage, "name": stage_title(stage), "first_week": first_week, "last_week": last_week,
-        "weeks": weeks, "days": int(totals[0]), "completed_days": int(totals[1]),
+        "weeks": weeks, "days": int(totals[0]), "completed_days": int(totals[1]), "excused_days": int(totals[2]),
         "directions": directions, "checkpoints": checkpoints, "goals": goals,
     }

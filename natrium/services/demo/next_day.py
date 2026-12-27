@@ -20,7 +20,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.config import Settings
@@ -149,6 +149,8 @@ async def release_demo_outbox(session_factory: async_sessionmaker[AsyncSession],
             result = await s.execute(
                 update(BotOutbox).where(
                     BotOutbox.kind != REPORT_KIND, BotOutbox.state == "pending", BotOutbox.not_before > now,
+                    # пауза перед повтором после сбоя — не ночное ожидание
+                    or_(BotOutbox.last_error.is_(None), BotOutbox.last_error.like("held:%")),
                     BotOutbox.user_id.in_(select(TelegramUser.id).where(TelegramUser.is_demo.is_(True))),
                 ).values(not_before=now)
             )

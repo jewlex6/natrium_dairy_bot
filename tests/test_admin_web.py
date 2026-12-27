@@ -13,6 +13,7 @@ from natrium.admin.app import create_app
 from natrium.models import (
     AccessPeriod,
     BotText,
+    Checklist,
     ContentItem,
     Level,
     LevelChallenge,
@@ -174,6 +175,26 @@ async def test_empty_tabs_and_missing_person(client):
     missing = await client.get("/users/987654")
     assert missing.status_code == 404
     assert '<p class="alert error" role="alert">' in missing.text
+
+
+@pytest.mark.parametrize("lost,shown,count", [
+    (1, "Из-за сбоя не учтён день: ", "заполнено</span> 2 из 6"), (3, "Из-за сбоя не учтены дни: ", "заполнено</span> 2 из 4"),
+    (7, "Из-за сбоя не учтены дни: ", "не учтена: сбой"),
+])
+async def test_profile_shows_days_lost_to_outage(world, client, lost, shown, count):
+    uid = await setup(world, None)
+    await play(world, uid, 1, {"nutrition": 2, "sleep": 2, "activity": 2})
+    async with world.session_factory() as s:
+        days = (await s.scalars(select(Checklist).where(Checklist.user_id == uid, Checklist.program_week == 1)
+                                .order_by(Checklist.report_date.desc()).limit(lost))).all()
+        for cl in days:
+            cl.excused_reason = "outage"
+        await s.commit()
+    await login(client)
+    week = (await profile(client, uid)).split('id="week-1"')[1]
+    note = ", ".join(f"{cl.report_date:%d.%m}" for cl in reversed(days))
+    assert f"{shown}{note}</p>" in week and count in week.split("</summary>")[0]
+    assert "из 0" not in week.split("</summary>")[0]
 
 
 async def test_profile_blocks_and_week_results(world, client):

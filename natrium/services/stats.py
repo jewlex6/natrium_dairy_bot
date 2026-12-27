@@ -2,8 +2,8 @@
 
 Правила (demo-decisions «Статистика»):
   * окно N — последние N закрытых отчётных дней (`closed_at IS NOT NULL`, по report_date по убыванию);
-  * «действительный» день — доставленный (`sent_at` или `message_id` заданы) и с обязательными строками;
-    недоставленные и дни без обязательных строк исключаются из обоих процентов;
+  * «действительный» день — доставленный (`sent_at` или `message_id` заданы), с обязательными строками и не
+    выпавший из-за сбоя (`excused_reason`); остальные исключаются из обоих процентов;
   * заполнение = заполненные дни (`completed_at`) / действительные дни окна;
   * выполнение направления = строки `done` / возможности. Возможность — строка задания (daily, weekly_planned)
     закрытого дня, кроме ответа `postponed` (перенос уезжает на следующий день); внеплановая `weekly_offplan`
@@ -69,10 +69,11 @@ class DayRecord:
     frozen: bool  # streak_days.status = frozen
     opportunities: dict[str, int]  # направление → возможности
     done: dict[str, int]  # направление → выполнено
+    excused: bool = False  # не учитывается из-за сбоя
 
     @property
     def valid(self) -> bool:
-        return self.closed and self.delivered and self.has_required
+        return self.closed and self.delivered and self.has_required and not self.excused
 
     @property
     def total_done(self) -> int:
@@ -143,7 +144,7 @@ async def _load_days(
             checklist_id=c.id, report_date=c.report_date, closed=c.closed_at is not None,
             delivered=c.sent_at is not None or c.message_id is not None, has_required=has_required,
             filled=c.completed_at is not None and has_required, frozen=c.id in frozen,
-            opportunities=opportunities, done=done,
+            opportunities=opportunities, done=done, excused=c.excused_reason is not None,
         ))
     return records
 
@@ -265,6 +266,7 @@ async def week_strip(session: AsyncSession, user_id: int, today: date) -> list[t
 class CalendarCell:
     day: date | None  # None — клетка вне месяца
     symbol: str
+    excused: bool = False
 
 
 @dataclass(frozen=True)
@@ -310,8 +312,9 @@ async def month_calendar(session: AsyncSession, user_id: int, year: int, month: 
             if day.month != month:
                 row.append(CalendarCell(None, CAL_NONE))
                 continue
-            symbol = calendar_symbol(by_date.get(day))
+            record = by_date.get(day)
+            symbol = calendar_symbol(record)
             counts[symbol] = counts.get(symbol, 0) + 1
-            row.append(CalendarCell(day, symbol))
+            row.append(CalendarCell(day, symbol, record is not None and record.excused))
         weeks.append(row)
     return MonthCalendar(year, month, weeks, first_month, last_month, counts)

@@ -2,13 +2,44 @@
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import ServiceOutage, ServiceState
 
 OUTAGE_AFTER = timedelta(minutes=5)
+EXCUSING_OUTAGE = timedelta(hours=1)  # столько простоя за срок чек-листа освобождает незаполненный день
+
+
+def outage_between(since: datetime | ColumnElement[datetime], now: datetime) -> ColumnElement[bool]:
+    """Условие: простой из журнала пересекается с промежутком от since (значение или столбец) до now."""
+    return exists().where(
+        ServiceOutage.started_at < now, or_(ServiceOutage.ended_at.is_(None), ServiceOutage.ended_at > since),
+    )
+
+
+async def outage_excuses(session: AsyncSession, since: datetime, deadline: datetime) -> bool:
+    """Простои между since и deadline (уже прошедшим) в сумме от часа либо простой пришёлся на сам дедлайн."""
+    total = timedelta()
+    rows = await session.execute(select(ServiceOutage.started_at, ServiceOutage.ended_at)
+                                 .where(ServiceOutage.started_at < deadline))
+    for started, ended in rows:
+        if ended is None or ended >= deadline:
+            return True
+        total += max(ended - max(started, since), timedelta())
+    return total >= EXCUSING_OUTAGE
+
+
+async def closing_must_wait(session: AsyncSession, now: datetime) -> bool:
+    """Сбой идёт, но в журнал ещё не попал (для этого нужно 5 минут): закрывать дни рано, простой может их освободить.
+
+    Простой открывает start_pass, а его порог отсчитан от начала пробы, которая может висеть: поэтому ждём с запасом.
+    """
+    state = await session.get(ServiceState, 1)
+    if state is None or state.failure_at is None or state.last_ok_at is None:
+        return False
+    return now - state.last_ok_at <= 2 * OUTAGE_AFTER and await open_outage(session) is None
 
 
 async def _lock_state(session: AsyncSession) -> ServiceState:

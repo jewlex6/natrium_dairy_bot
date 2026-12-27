@@ -66,6 +66,7 @@ from natrium.services.progression_messages import (
 from natrium.services import rewards_messages  # noqa: F401  регистрирует секции наград в итогах дня и недели
 from natrium.services.progression_outbox import enqueue_message, morning_not_before
 from natrium.services.progression_rules import (
+    counted_days,
     PrevWeek,
     WeekInput,
     WeekResult,
@@ -504,11 +505,11 @@ async def _prev_week(session: AsyncSession, assignment_id: int, week: int) -> Pr
 
 async def _close_week(session: AsyncSession, profile: UserProfile, week: int, now: datetime) -> tuple[bool, list[int]]:
     user_id = profile.user_id
-    days, completed, first, last = await week_totals(session, user_id, week)
+    days, completed, excused, first, last = await week_totals(session, user_id, week)
     inserted = await session.scalar(
         insert(ProgramWeek)
         .values(user_id=user_id, program_week=week, stage=stage_of(week), first_report_date=first,
-                last_report_date=last, days=days, completed_days=completed,
+                last_report_date=last, days=days, completed_days=completed, excused_days=excused,
                 summary={}, closed_at=now)
         .on_conflict_do_nothing(index_elements=[ProgramWeek.user_id, ProgramWeek.program_week])
         .returning(ProgramWeek.id)
@@ -546,7 +547,7 @@ async def _close_week(session: AsyncSession, profile: UserProfile, week: int, no
             already_checkpointed=a.checkpoint_week is not None, done=done_by_assignment.get(a.id, 0),
             prev=await _prev_week(session, a.id, week), cadence=snap["cadence"],
             min_start=snap.get("min_start_per_week"), target_choices=tuple(snap.get("target_choices") or ()),
-            has_plan_b=bool(snap.get("plan_b_text")),
+            has_plan_b=bool(snap.get("plan_b_text")), days=days - excused,
         ))
         dw.done, dw.success, dw.at_target = done_by_assignment.get(a.id, 0), result.success, result.at_target
         dw.streak, dw.low_streak, dw.plan_b_streak = result.streak, result.low_streak, result.plan_b_streak
@@ -570,7 +571,7 @@ async def _close_week(session: AsyncSession, profile: UserProfile, week: int, no
                                        extra_directions=ctx.live_directions)
 
     await _habit_checks(session, ctx, assignments)
-    await _finish_week(session, ctx, rows, days, completed)
+    await _finish_week(session, ctx, rows, days, completed, excused)
     return True, redraw
 
 
@@ -770,7 +771,9 @@ async def _habit_checks(session: AsyncSession, ctx: _Ctx, assignments: dict[int,
                              "body": built[0], "markup": built[1]})
 
 
-async def _finish_week(session: AsyncSession, ctx: _Ctx, rows: list[DirectionWeek], days: int, completed: int) -> None:
+async def _finish_week(
+    session: AsyncSession, ctx: _Ctx, rows: list[DirectionWeek], days: int, completed: int, excused: int,
+) -> None:
     user_id, week, now = ctx.user_id, ctx.week, ctx.now
     data = await build_week_summary_data(session, user_id, week)
     await session.execute(
@@ -778,7 +781,7 @@ async def _finish_week(session: AsyncSession, ctx: _Ctx, rows: list[DirectionWee
         .values(summary=data)
     )
     payload = {
-        "week": week, "stage": stage_of(week), "days": days, "completed_days": completed,
+        "week": week, "stage": stage_of(week), "days": days, "completed_days": completed, "excused_days": excused,
         "directions": {
             d["code"]: {"done": d["done"], "per_week": d["per_week"], "success": d["success"],
                         "outcome": d["outcome"]}
@@ -789,9 +792,12 @@ async def _finish_week(session: AsyncSession, ctx: _Ctx, rows: list[DirectionWee
                        occurred_at=now, payload=payload)
     missed = await session.scalar(
         select(func.count()).select_from(ChecklistLine).join(Checklist, Checklist.id == ChecklistLine.checklist_id)
-        .where(Checklist.user_id == user_id, Checklist.program_week == week, ChecklistLine.answered_by == "system")
+        .where(Checklist.user_id == user_id, Checklist.program_week == week, ChecklistLine.answered_by == "system",
+               Checklist.excused_reason.is_(None))
     )
-    if days == 7 and completed == 7 and not missed and rows and all(dw.success for dw in rows):
+    # Выпавшие из-за сбоя дни не мешают идеальной неделе, но хотя бы один день должен остаться.
+    if (days == 7 and excused < days and completed == days - excused and not missed
+            and rows and all(dw.success for dw in rows)):
         await record_event(session, user_id=user_id, kind="perfect_week", event_key=f"perfect_week:{user_id}:{week}",
                            occurred_at=now, payload={"week": week})
     stage_data = data.get("stage_summary")
@@ -820,7 +826,7 @@ async def _enqueue_stage_outcome(session: AsyncSession, ctx: _Ctx, stage_data: d
     user_id, stage = ctx.user_id, stage_data["stage"]
     payload = await build_stage_payload(session, user_id, stage_data)
     caption = await text(session, "stage.caption", stage=stage, name=stage_data["name"],
-                         done=stage_data["completed_days"], total=stage_data["days"])
+                         done=stage_data["completed_days"], total=counted_days(stage_data))
     await enqueue_message(
         session, user_id=user_id, kind="stage_image", ref_key=f"stage_image:{user_id}:{stage}", body=caption,
         not_before=ctx.not_before, effect_id=EFFECT_PARTY, media="photo", payload=payload,

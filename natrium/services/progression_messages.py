@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.models import Assignment, ContentItem, Direction, HabitCheck, ProgressOffer
 from natrium.services.level_variants import ALTERNATIVE_VARIANT, MAIN_VARIANT, VARIANT_OPTIONS
-from natrium.services.progression_rules import NUTRITION_80_20, STAGE_NEXT
+from natrium.services.progression_rules import counted_days, NUTRITION_80_20, STAGE_NEXT
 from natrium.services.texts import load_texts, render, text
 
 CB_OFFER = "po:"
@@ -224,9 +224,11 @@ async def render_week_summary(
         "progress.week.note.holding", "progress.week.changes_head", "progress.week.habits",
         "challenges.count", "challenges.btn.open", "progress.week.stage", "progress.stage.line", "progress.stage.checkpoints",
         "progress.stage.no_checkpoints", "progress.stage.levels", "progress.stage.goals",
-        "progress.week.no_directions",
+        "progress.week.no_directions", "progress.week.excused", "progress.week.note.excused",
     ] + [f"progress.week.change.{k}" for k in CHANGE_KEYS])
-    parts = [render(t["progress.week.title"], week=week, completed=data["completed_days"], days=data["days"])]
+    parts = [render(t["progress.week.title"], week=week, completed=data["completed_days"], days=counted_days(data))]
+    if data.get("excused_days"):
+        parts.append(render(t["progress.week.excused"], n=data["excused_days"]))
 
     lines, changes = [], []
     for d in data["directions"]:
@@ -235,11 +237,14 @@ async def render_week_summary(
             notes.append(t["progress.week.note.plan_b"])
         if d["outcome"] == "holding":
             notes.append(t["progress.week.note.holding"])
+        if d["outcome"] == "excused":
+            notes.append(t["progress.week.note.excused"])
         if d.get("prev_done") is not None:
             notes.append(render(t["progress.week.note.prev"], prev=d["prev_done"]))
         lines.append(render(
-            t["progress.week.line"], emoji=d["emoji"], title=d["level_title"], done=d["done"], per_week=d["per_week"],
-            mark="✅" if d["success"] else "▫️", raw={"note": f" · {', '.join(notes)}" if notes else ""},
+            t["progress.week.line"], emoji=d["emoji"], title=d["level_title"], done=d["done"],
+            per_week=d.get("goal", d["per_week"]),
+            mark="➖" if d["success"] is None else "✅" if d["success"] else "▫️", raw={"note": f" · {', '.join(notes)}" if notes else ""},
         ))
         change = d.get("change")
         if change and change["type"] in CHANGE_KEYS:
@@ -300,6 +305,6 @@ def render_stage_block(t: dict[str, str], stage: dict[str, Any]) -> str:
     goals = [render(t["progress.stage.goals"], goal=g) for g in stage.get("goals", [])]
     head = render(
         t["progress.week.stage"], stage=stage["stage"], name=stage["name"], weeks=len(stage["weeks"]),
-        completed=stage["completed_days"], days=stage["days"],
+        completed=stage["completed_days"], days=counted_days(stage),
     )
     return "\n".join([head, *lines, checkpoints, *levels, *goals, STAGE_NEXT.get(stage["stage"], "")])

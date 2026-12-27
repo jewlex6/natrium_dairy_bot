@@ -52,6 +52,11 @@ BOT_TEXTS: list[dict[str, str]] = [
         "body": "⏱ Срок отметки прошёл",
     },
     {
+        "key": "checklist.excused",
+        "description": "Закрытый чек-лист: день не учтён из-за сбоя",
+        "body": "Из-за сбоя бота этот день не засчитан как пропуск.",
+    },
+    {
         "key": "checklist.summary",
         "description": "Итог дня",
         "body": "<b>Итог дня · {date}</b>: сделано {done} из {total}\n\n{progress}",
@@ -102,6 +107,16 @@ BOT_TEXTS: list[dict[str, str]] = [
         "key": "progress.week.note.prev",
         "description": "Пометка: сравнение с прошлой неделей",
         "body": "на прошлой неделе: {prev}",
+    },
+    {
+        "key": "progress.week.note.excused",
+        "description": "Итог недели: пометка направления, если неделя не оценивается",
+        "body": "не оценивается",
+    },
+    {
+        "key": "progress.week.excused",
+        "description": "Итог недели: сколько дней не учтено из-за сбоя",
+        "body": "Из-за сбоя не учтено дней: {n}. Цель недели не больше числа учтённых дней.",
     },
     {
         "key": "progress.week.no_directions",
@@ -465,6 +480,21 @@ REWARDS_TEXTS: list[dict[str, str]] = [
         "body": "❄️ Вчера серию спасла заморозка. Запас закончился, новая придёт за идеальную неделю.",
     },
     {
+        "key": "rewards.excused.one",
+        "description": "Один день не засчитан из-за сбоя",
+        "body": "Из-за сбоя бота день {date} не засчитан как пропуск.",
+    },
+    {
+        "key": "rewards.excused.many",
+        "description": "Несколько дней не засчитаны из-за сбоя",
+        "body": "Из-за сбоя бота дни {list} не засчитаны как пропуск.",
+    },
+    {
+        "key": "rewards.excused.keep",
+        "description": "Добавка к сообщению о сбое, если у ученика есть серия",
+        "body": "Серия и заморозки на месте.",
+    },
+    {
         "key": "rewards.status_reached",
         "description": "Новый статус",
         "body": "🎉 <b>Новый статус: {status}</b>\nНабрано {points} очков. Продолжай в том же ритме.",
@@ -560,7 +590,7 @@ for _key, _title, _condition in ACHIEVEMENT_TEXTS:
 
 MENU_TEXTS: list[tuple[str, str, str]] = [
     ("stats.legend", "Легенда календаря",
-     "🟩 всё выполнено · 🟨 часть · 🟦 заполнено без выполнений · ⬜ не отмечено · ❄️ заморозка · ⏳ день открыт · ▫️ нет чек-листа"),
+     "🟩 всё выполнено · 🟨 часть · 🟦 заполнено без выполнений · ⬜ не отмечено · ❄️ заморозка · ⏳ день открыт · ▫️ нет чек-листа или день не учтён"),
 ]
 
 BOT_TEXTS.extend({"key": k, "description": d, "body": b} for k, d, b in MENU_TEXTS)

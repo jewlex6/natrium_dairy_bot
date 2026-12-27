@@ -11,7 +11,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from natrium.services.progression_rules import stage_title
+from natrium.services.progression_rules import counted_days, stage_title
 from natrium.services.rewards import get_rewards
 from natrium.services.rewards_rules import days_word
 from natrium.services.texts import load_texts, render
@@ -51,8 +51,8 @@ async def build_stage_payload(session: AsyncSession, user_id: int, stage: dict[s
     return {
         "title": render(t["stage.image.title"], stage=stage["stage"], name=stage_title(stage["stage"])),
         "subtitle": render(t["stage.image.weeks"], first=first, last=last),
-        "days_done": stage["completed_days"], "days_total": stage["days"],
-        "days_label": render(t["stage.image.days"], done=stage["completed_days"], total=stage["days"]),
+        "days_done": stage["completed_days"], "days_total": counted_days(stage),
+        "days_label": render(t["stage.image.days"], done=stage["completed_days"], total=counted_days(stage)),
         "directions": directions,
         "checkpoints_head": t["stage.image.checkpoints"],
         "checkpoints": [c["title"] for c in stage["checkpoints"]] or [t["stage.image.no_checkpoints"]],

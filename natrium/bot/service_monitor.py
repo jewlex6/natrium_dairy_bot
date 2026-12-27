@@ -46,7 +46,7 @@ class ServiceMonitor:
         started = await self._write(
             lambda s: service_state.start_pass(s, probe_at, telegram_ok=telegram_ok)
         )
-        steps_ok = await self._run_scheduler()
+        steps_ok = await self._run_scheduler(telegram_ok)
         # Время сбоя — по концу прохода: после долгого прохода причина, замеченная в начале, уже устарела бы.
         if not telegram_ok:
             await self.record_failure("telegram")
@@ -81,11 +81,11 @@ class ServiceMonitor:
             return False
         return True
 
-    async def _run_scheduler(self) -> bool:
+    async def _run_scheduler(self, telegram_ok: bool) -> bool:
         limit = asyncio.timeout(TICK_LIMIT)
         try:
             async with limit:
-                passed = await self.scheduler.tick()
+                passed = await self.scheduler.tick(telegram_ok=telegram_ok)
         except TimeoutError as error:
             if not limit.expired():
                 raise

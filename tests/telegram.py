@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import count
 
+import aiohttp
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.base import BaseSession
@@ -116,6 +117,13 @@ def _probe() -> SendMessage:
 
 def net_error() -> TelegramNetworkError:
     return TelegramNetworkError(method=_probe(), message="сеть упала")
+
+
+def not_sent_error(original: type[BaseException] = aiohttp.ClientConnectorError) -> TelegramNetworkError:
+    """Соединение не установлено: так aiogram заворачивает ошибку aiohttp."""
+    error = TelegramNetworkError(method=_probe(), message="нет соединения")
+    error.original = original.__new__(original)
+    return error
 
 
 def server_error() -> TelegramServerError:

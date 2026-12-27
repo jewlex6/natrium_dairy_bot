@@ -34,10 +34,15 @@
     {% if w.current %}<span class="badge{{ ' warn' if paused else ' active' }}">{{ "на паузе" if paused else "идёт" }}</span>
     {% else %}
       {% set cells = w.cells | select | list %}
-      {% if cells %}<span class="badge">цели: {{ cells | selectattr("success") | list | length }} из {{ cells | length }}</span>{% endif %}
+      {% set rated = cells | rejectattr("outcome", "equalto", "excused") | list %}
+      {% if rated %}<span class="badge">цели: {{ rated | selectattr("success") | list | length }} из {{ rated | length }}</span>{% endif %}
     {% endif %}
-    <span class="pp-muted"><span class="pp-wide">заполнено</span> {{ w.days_completed }} из {{ w.days_total }}<span class="pp-narrow"> дней</span></span>
+    {% if w.days_total %}<span class="pp-muted"><span class="pp-wide">заполнено</span> {{ w.days_completed }} из {{ w.days_total }}<span class="pp-narrow"> дней</span></span>
+    {% else %}<span class="badge">не учтена: сбой</span>{% endif %}
   </summary>
+  {% if w.excused %}
+  <p class="pp-muted pp-wk-note">Из-за сбоя не {{ "учтён день" if w.excused | length == 1 else "учтены дни" }}: {% for day in w.excused %}{{ day.strftime("%d.%m") }}{{ ", " if not loop.last }}{% endfor %}</p>
+  {% endif %}
   <ul class="pp-wk-grid">
     {% for cell in w.cells %}
     {% set d = c.week_directions[loop.index0] %}
@@ -45,9 +50,10 @@
       <span class="pp-wk-dir"><span aria-hidden="true">{{ d.emoji }}</span> {{ d.title }}</span>
       {% if not cell %}<span class="pp-muted pp-wk-title">нет задания</span>
       {% else %}
-      <span class="pp-wk-res {{ 'is-now' if cell.current else ('is-ok' if cell.success else 'is-no') }}">
+      {% set neutral = cell.outcome == "excused" %}
+      <span class="pp-wk-res {{ 'is-now' if cell.current or neutral else ('is-ok' if cell.success else 'is-no') }}">
         <b>{{ cell.done }} из {{ cell.per_week }}</b>
-        {% if not cell.current %}{% if cell.success %}<span aria-label="выполнено">✓</span>{% else %}<small>{% if cell.per_week > cell.done %}не хватило {{ cell.per_week - cell.done }}{% else %}не засчитано{% endif %}</small>{% endif %}{% endif %}
+        {% if neutral %}<small>не учтена: сбой</small>{% elif not cell.current %}{% if cell.success %}<span aria-label="выполнено">✓</span>{% else %}<small>{% if cell.per_week > cell.done %}не хватило {{ cell.per_week - cell.done }}{% else %}не засчитано{% endif %}</small>{% endif %}{% endif %}
       </span>
       <progress class="pp-bar" max="{{ cell.per_week or 1 }}" value="{{ [cell.done, cell.per_week] | min }}" aria-label="{{ d.title }}: {{ cell.done }} из {{ cell.per_week }}"></progress>
       <span class="pp-wk-title">{{ cell.level_title }}{% if cell.level_position %} · уровень {{ cell.level_position }}{% endif %}

@@ -66,7 +66,8 @@ async def _send_summary(bot: Bot, session: AsyncSession, checklist_id: int, now)
     if body is None or cl is None:
         return
     outcome = await send_text(bot, cl.chat_id, body)
-    state = {"ok": "sent", "uncertain": "uncertain"}.get(outcome.kind, "failed")
+    # Итог дня не повторяется: not_sent для него то же, что неизвестный результат.
+    state = {"ok": "sent", "uncertain": "uncertain", "not_sent": "uncertain"}.get(outcome.kind, "failed")
     values: dict = {"summary_state": state}
     if outcome.ok:
         values["summary_sent_at"] = now

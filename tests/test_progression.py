@@ -769,7 +769,7 @@ async def test_outbox_failures_are_classified_and_never_repeated_when_uncertain(
     assert done[0].message_id < done[1].message_id  # итог ушёл раньше предложения
 
 
-async def test_outbox_forbidden_failed_and_uncertain_not_repeated_and_recover(world, caplog):
+async def test_outbox_forbidden_failed_and_uncertain_offer_retried_and_recover(world, caplog):
     uid = await setup(world, {"activity.walk_20": {"already_doing": True}})
     await play(world, uid, 1, {"activity": 3})
     raw_error = "сеть упала"
@@ -782,24 +782,23 @@ async def test_outbox_forbidden_failed_and_uncertain_not_repeated_and_recover(wo
     world.rec.fail_next(SendMessage, network_error)
     await world.tick(msk(2026, 12, 8, 8, 0))
     summary, offer = await flow_outbox(world)
-    assert (summary.state, offer.state) == ("failed", "uncertain")
+    assert (summary.state, offer.state) == ("failed", "pending")  # предложение повторится через минуту
     assert offer.last_error == "TelegramNetworkError"
     assert raw_error not in caplog.text
     assert secret_marker not in caplog.text
-    sends = len(world.sends())
     await world.tick(msk(2026, 12, 8, 8, 30))
     await world.tick(msk(2026, 12, 8, 9, 30))
-    assert len([m for m in world.sends() if "Итоги недели" in m.text or "Ускоренная" in m.text]) == 2  # ни одного повтора
-    assert [m.state for m in await flow_outbox(world)] == ["failed", "uncertain"]
-    # падение процесса посреди отправки: sending → uncertain и не отправляется заново
+    assert len([m for m in world.sends() if "Итоги недели" in m.text or "Ускоренная" in m.text]) == 3  # один повтор
+    assert [m.state for m in await flow_outbox(world)] == ["failed", "sent"]
+    # падение процесса посреди отправки: итог недели после recover() уходит заново
     async with world.session_factory() as s:
         row = (await s.scalars(select(BotOutbox).where(BotOutbox.kind == "week_summary"))).first()
         row.state = "sending"
         await s.commit()
     await world.new_scheduler().recover()
-    assert [m.state for m in await flow_outbox(world)] == ["uncertain", "uncertain"]
+    assert [m.state for m in await flow_outbox(world)] == ["pending", "sent"]
     await world.tick(msk(2026, 12, 8, 10, 0))
-    assert len(world.sends()) - sends <= 1  # только чек-листы новой недели
+    assert [m.state for m in await flow_outbox(world)] == ["sent", "sent"]
 
 
 # --- ответы на предложения: ограничения ---------------------------------------------------------------------------------------------------------

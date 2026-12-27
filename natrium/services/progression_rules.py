@@ -5,13 +5,20 @@
 (не обязательно предыдущей: так восстанавливается прогресс отложенного задания), но обнуляются, если у той
 недели другая частота или другой режим (основное / План Б).
 
-Исходы: holding · plan_b · checkpoint · accelerated_failed · raise_frequency · low_performance · success · fail.
+Исходы: holding · plan_b · checkpoint · accelerated_failed · raise_frequency · low_performance · success · fail ·
+excused.
+
+Дни, выпавшие из-за сбоя, уменьшают цель: успех и «низкая» неделя считаются по min(per_week, days), а право на
+чек-поинт и предлагаемые частоты — по обычной per_week. Если дней не осталось и per_week не набрана, неделя
+нейтральная (excused): success = None, серии сохраняются, предложений нет.
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 OUTCOMES = (
     "holding", "plan_b", "checkpoint", "accelerated_failed", "raise_frequency", "low_performance", "success", "fail",
+    "excused",
 )
 
 
@@ -39,6 +46,16 @@ class WeekInput:
     min_start: int | None = None
     target_choices: tuple[int, ...] = ()
     has_plan_b: bool = True
+    days: int = 7  # учитываемых дней недели (без выпавших из-за сбоя)
+
+
+def counted_days(data: dict[str, Any]) -> int:
+    """Дни без выпавших из-за сбоя. В старых сохранённых итогах поля excused_days нет."""
+    return data["days"] - data.get("excused_days", 0)
+
+
+def week_goal(per_week: int, days: int) -> int:
+    return min(per_week, days)
 
 
 @dataclass(frozen=True)
@@ -49,7 +66,7 @@ class OfferSpec:
 
 @dataclass(frozen=True)
 class WeekResult:
-    success: bool
+    success: bool | None  # None — неделя не оценивается
     low: bool
     at_target: bool
     streak: int
@@ -81,10 +98,13 @@ def inherited(inp: WeekInput) -> tuple[int, int, int]:
 
 def evaluate_week(inp: WeekInput) -> WeekResult:
     """Итог недели по правилам brief («Уровни и чек-поинты», правила 1–3) и спецификации этапа 03."""
-    success = inp.done >= inp.per_week
-    low = 2 * inp.done < inp.per_week
+    goal = week_goal(inp.per_week, inp.days)
     at_target = inp.per_week >= inp.target and not inp.plan_b
     prev_streak, prev_low, prev_plan_b = inherited(inp)
+    if inp.days == 0 and inp.done < inp.per_week:
+        return WeekResult(None, False, at_target, prev_streak, prev_low, prev_plan_b, "excused")
+    success = inp.done >= goal
+    low = 2 * inp.done < goal
 
     if inp.already_checkpointed:
         # Только статистика: без предложений и нового чек-поинта.

@@ -36,6 +36,7 @@ HABIT_ANSWERS = ("yes", "sometimes", "no")
 OUTBOX_STATES = ("pending", "sending", "sent", "uncertain", "failed")
 OUTBOX_MEDIA = ("photo", "copy")
 SETUP_STEPS = ("variant", "frequency", "days", "params", "prep", "done")
+EXCUSED_REASONS = ("not_delivered", "outage")  # почему день не учитывается в зачёте
 DELIVERY_STATES = ("pending", "sending", "sent", "uncertain", "failed")
 SOFT_STATES = ("sending", "sent", "uncertain", "failed")  # напоминание и итог дня
 LINE_KINDS = ("daily", "weekly_planned", "weekly_offplan")
@@ -157,6 +158,7 @@ class Checklist(Base):
         CheckConstraint("reminder_state IS NULL OR " + _in("reminder_state", SOFT_STATES + ("skipped",)),
                         name="reminder_state"),
         CheckConstraint("summary_state IS NULL OR " + _in("summary_state", SOFT_STATES), name="summary_state"),
+        CheckConstraint("excused_reason IS NULL OR " + _in("excused_reason", EXCUSED_REASONS), name="excused_reason"),
         Index("ix_checklists_delivery", "delivery_state", "next_attempt_at"),
         Index("ix_checklists_open_deadline", "deadline_at", postgresql_where=text("closed_at IS NULL")),
     )
@@ -175,6 +177,7 @@ class Checklist(Base):
     week_day: Mapped[int] = mapped_column(SmallInteger, nullable=False)
 
     delivery_state: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'pending'"))
+    excused_reason: Mapped[str | None] = mapped_column(String(16))  # ставится один раз при закрытии
     delivery_attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -275,6 +278,7 @@ class ProgramWeek(Base):
     last_report_date: Mapped[date] = mapped_column(Date, nullable=False)
     days: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     completed_days: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    excused_days: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
     summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -393,7 +397,9 @@ class ChallengeCompletion(Base):
 
 
 class BotOutbox(Base):
-    """Исходящие сообщения прогрессии (итоги, предложения): at-most-once, тело рендерится при постановке."""
+    """Исходящие сообщения прогрессии (итоги, предложения); тело рендерится при постановке.
+
+    Повторы после сбоев — см. bot/outbox_sender.py."""
 
     __tablename__ = "bot_outbox"
     __table_args__ = (
@@ -417,6 +423,8 @@ class BotOutbox(Base):
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     not_before: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'pending'"))
+    # отправки с начала; не ушедшие (not_sent, retry_after) не считаются
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     message_id: Mapped[int | None] = mapped_column(BigInteger)
     last_error: Mapped[str | None] = mapped_column(Text)
