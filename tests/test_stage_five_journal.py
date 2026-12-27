@@ -31,7 +31,7 @@ async def test_stage_five_only_at_week_eighteen(world):
 async def test_diary_prompt_in_both_interfaces_and_history_after_checkpoint(world, habit_client):  # noqa: F811
     from sqlalchemy import text as sql_text
     async with world.session_factory() as session:
-        assert await session.scalar(sql_text("SELECT version_num FROM alembic_version")) == "0035"
+        assert await session.scalar(sql_text("SELECT version_num FROM alembic_version")) == "0036"
     uid = await setup(world, {"nutrition.food_diary": {}})
     await world.tick(msk(2026, 12, 1, 8, 30))
     from natrium.bot.checklist_view import render_line

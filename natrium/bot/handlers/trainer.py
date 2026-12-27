@@ -61,7 +61,7 @@ async def on_trainer_message(
     trainer_id = trainer.id
     if start or not active:
         body = await trainer_screen(session, trainer_id)
-        await session.commit()  # связывание тренера зафиксировано до вызова Telegram
+        await session.commit()  # изменения тренера зафиксированы до вызова Telegram
         await message.answer(body)
         if active:
             await cmd_start(message, session, db_user, clock, settings)

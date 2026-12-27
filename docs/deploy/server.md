@@ -86,7 +86,7 @@ git clone git@github.com:OWNER/REPO.git /opt/natrium
 
 ```bash
 rsync -az --delete \
-  --exclude .git --exclude .env --exclude node_modules --exclude .venv \
+  --exclude .git --exclude .env --exclude node_modules --exclude .venv --exclude backups \
   ./ user@IP:/opt/natrium/
 ```
 
@@ -163,18 +163,29 @@ sudo apt -y install nginx certbot python3-certbot-nginx
 `/etc/nginx/sites-available/natrium`:
 
 ```nginx
+# Считаются только отправки формы входа: у остальных запросов ключ пустой, и они не ограничиваются.
+map $request_method $natrium_login_key {
+    default "";
+    POST    $binary_remote_addr;
+}
+limit_req_zone $natrium_login_key zone=natrium_login:10m rate=10r/m;
+
 server {
     listen 80;
     server_name app.example.ru;
 
     client_max_body_size 20m;
 
+    # HSTS: браузер год открывает этот адрес только по HTTPS. По HTTP заголовок ни на что не влияет.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
     location / {
         proxy_pass http://127.0.0.1:5175;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 
@@ -182,16 +193,27 @@ server {
     listen 80;
     server_name admin.example.ru;
 
-    # Желательно ограничить доступ IP-адресами клиента:
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Вход в админку только с адресов клиента. Подходит, если у всех администраторов постоянный адрес
+    # (офис, свой VPN). С мобильным интернетом и домашним динамическим адресом не подходит.
     # allow 203.0.113.10;
     # deny all;
 
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Не больше 10 попыток входа в минуту с одного адреса; сама страница входа открывается без ограничения.
+    location = /login {
+        limit_req zone=natrium_login burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8010;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8010;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 ```
@@ -204,7 +226,25 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d app.example.ru -d admin.example.ru
 ```
 
-Certbot сам добавит редирект на HTTPS и таймер продления. Проверка продления: `sudo certbot renew --dry-run`.
+Certbot сам допишет в эти блоки `listen 443 ssl` и сертификаты, добавит редирект на HTTPS и таймер продления. Проверка продления: `sudo certbot renew --dry-run`.
+
+Про настройки, которые легко сломать при правке:
+
+- HSTS стоит в тех же блоках `server`, куда certbot дописывает 443. Если добавить свой `add_header` внутрь `location`, nginx перестанет отдавать там все заголовки уровнем выше: повторите в этом `location` и HSTS. С `proxy_set_header` то же самое.
+- `includeSubDomains` и `preload` не добавляйте: домен принадлежит клиенту, на других поддоменах могут быть сайты без HTTPS, а отменить это быстро нельзя.
+
+Проверьте после certbot:
+
+```bash
+curl -sSI https://app.example.ru/healthz | grep -i strict-transport
+curl -sSI https://admin.example.ru/login | grep -i strict-transport
+```
+
+### Адрес посетителя и лимит входа
+
+Админка сама блокирует вход на 15 минут после пяти неверных паролей с одного адреса. За nginx настоящий адрес приходит в `X-Forwarded-For`, и админка верит этому заголовку только от доверенных адресов: в `docker-compose.yml` это `FORWARDED_ALLOW_IPS`, по умолчанию `172.16.0.0/12,192.168.0.0/16` — сети, которые раздаёт Docker. Менять нужно, только если Docker на сервере настроен на другие диапазоны: задайте переменную в `.env`. Значение `*` не ставьте: тогда любой посетитель подделает свой адрес. Если администраторы заходят из тех же частных диапазонов (локальная сеть, VPN), сузьте значение до подсети проекта: `docker network inspect natrium_default --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`.
+
+Проверка: пять раз войдите с телефона по мобильному интернету с выдуманным логином, затем под своим с компьютера в другой сети. Второй вход должен пройти.
 
 ## 8. Проверка после запуска
 
@@ -236,6 +276,7 @@ Certbot сам добавит редирект на HTTPS и таймер про
 | Не отвечает Telegram | когда Telegram вернётся |
 | Перезагружался весь сервер | после включения, если простой был дольше 5 минут |
 | Бот не работал от 5 до 10 минут | после восстановления |
+| Резервная копия не делалась больше 26 часов | сразу, как это заметит `watch`; после новой копии — «✅ Резервная копия снова сделана» |
 
 Если сервер выключен целиком, сообщить об этом некому: `watch` работает на нём же. Необязательное дополнение — внешний сервис, который ждёт регулярный сигнал и сам поднимает тревогу. Адрес проверки задаётся в `HEALTH_PING_URL`, бот обращается к нему не чаще раза в минуту и только после исправного прохода. Адрес секретный.
 
@@ -260,37 +301,81 @@ docker compose exec postgres psql -U natrium natrium \
 
 ## 11. Резервные копии
 
-Скрипт `/opt/natrium/backup.sh`:
+Копию делает [`deploy/backup.sh`](../../deploy/backup.sh): дамп пишется во временный файл, читается целиком через `pg_restore` и только после этого получает имя `natrium-ДАТА-ВРЕМЯ.dump`, рядом кладётся `.sha256`. Копии старше 14 дней удаляются после новой удачной. Другие файлы в каталоге скрипт не трогает.
 
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
-cd /opt/natrium
-mkdir -p /opt/natrium-backups
-f=/opt/natrium-backups/natrium-$(date +%F-%H%M).dump
-docker compose exec -T postgres pg_dump -U natrium -Fc natrium > "$f"
-chmod 600 "$f"
-sha256sum "$f" > "$f.sha256"
-find /opt/natrium-backups -name 'natrium-*' -mtime +14 -delete
+sudo install -d -m 700 -o "$USER" -g "$USER" /opt/natrium-backups
+/opt/natrium/deploy/backup.sh && ls -l /opt/natrium-backups
+( crontab -l 2>/dev/null; echo '30 3 * * * /opt/natrium/deploy/backup.sh >> /opt/natrium-backups/backup.log 2>&1' ) | crontab -
 ```
 
-```bash
-chmod +x /opt/natrium/backup.sh
-( crontab -l 2>/dev/null; echo '30 3 * * * /opt/natrium/backup.sh' ) | crontab -
-```
+Первый запуск сделайте руками, как выше: пока не было ни одной удачной копии, `watch` о копиях молчит. Дальше, если новой копии нет 26 часов (ошибка, переполненный диск, остановленная база или не запустившийся cron), он напишет об этом. Причина — в `backup.log`.
+
+Настройки задаются переменными окружения, в crontab — перед именем скрипта:
+
+| Переменная | По умолчанию | Что это |
+|---|---|---|
+| `PROJECT_DIR` | `/opt/natrium` | каталог с Compose-файлом и `.env` |
+| `BACKUP_DIR` | `/opt/natrium-backups` | куда класть копии; не внутри каталога, который обновляется `rsync --delete` |
+| `PG_SERVICE` | `postgres` | служба PostgreSQL в Compose (на общем сервере `habits-postgres`) |
+| `PG_DB`, `PG_USER` | `natrium` | база и пользователь |
+| `KEEP_DAYS` | `14` | сколько дней хранить |
 
 Дампы содержат персональные данные. Храните их с ограниченными правами и копируйте вне сервера (например, в S3-хранилище REG.RU). Срок хранения и восстановление — по [порядку восстановления](../pilot/recovery.md), включая сверку удалений перед подключением восстановленной базы.
 
-## 12. Обновление
+### Пробное восстановление
+
+Раз в месяц и после установки проверяйте, что свежая копия разворачивается. Она восстанавливается в отдельную базу `natrium_restore_check` того же контейнера, приложение к ней не подключается, рабочая база не меняется. Нужно свободное место не меньше размера базы.
 
 ```bash
 cd /opt/natrium
-./backup.sh
-git pull                      # или rsync с вашей машины
-# пересоберите miniapp/dist из той же версии и скопируйте на сервер
-docker compose up -d --build
-docker compose logs -f migrate bot
+f=$(ls -1 /opt/natrium-backups/natrium-[0-9]*.dump | tail -n 1); echo "$f"
+(cd /opt/natrium-backups && sha256sum -c "$(basename "$f").sha256")
+docker compose exec -T postgres createdb -U natrium natrium_restore_check
+docker compose exec -T postgres pg_restore -U natrium -d natrium_restore_check --exit-on-error < "$f"
 ```
+
+Если `createdb` сообщил, что база уже есть, она осталась от прошлой проверки: удалите её последней командой раздела и начните заново. Сравните число строк и версию схемы в копии и в рабочей базе:
+
+```bash
+for db in natrium natrium_restore_check; do
+  echo "== $db"
+  docker compose exec -T postgres psql -U natrium -d "$db" -At -F ' ' -c "
+    SELECT 'alembic', version_num FROM alembic_version
+    UNION ALL SELECT 'telegram_users', count(*)::text FROM telegram_users
+    UNION ALL SELECT 'user_profiles', count(*)::text FROM user_profiles
+    UNION ALL SELECT 'checklists', count(*)::text FROM checklists
+    UNION ALL SELECT 'points_ledger', count(*)::text FROM points_ledger
+    UNION ALL SELECT 'food_journal_entries', count(*)::text FROM food_journal_entries
+    UNION ALL SELECT 'bot_texts', count(*)::text FROM bot_texts
+    UNION ALL SELECT 'admin_users', count(*)::text FROM admin_users"
+done
+```
+
+Версия `alembic` должна совпадать, число строк — тоже или чуть меньше в копии: в рабочую базу пишут и после копирования. Затем удалите пробную базу. Имя в команде должно быть именно таким:
+
+```bash
+docker compose exec -T postgres dropdb -U natrium natrium_restore_check
+```
+
+## 12. Обновление
+
+На время перезапуска бот, Mini App и админка недоступны: обычно около минуты (на стенде 46 секунд), на слабом сервере или с долгой миграцией — несколько минут. Нажатия и сообщения ученики не теряют: Telegram отдаст их боту после запуска. Соберите образ заранее, пока всё работает, а `watch` остановите первым, чтобы он не сообщил о плановой остановке.
+
+```bash
+cd /opt/natrium
+./deploy/backup.sh            # при первом обновлении с этим скриптом — прежней командой копирования
+git pull                      # или rsync с вашей машины
+docker compose build
+docker compose stop watch
+docker compose stop bot diary admin
+# скопируйте miniapp/dist, собранный из той же версии
+docker compose up -d
+docker compose ps
+docker compose logs --tail 50 migrate bot
+```
+
+`up -d` сам применяет миграции и снова запускает `watch`. Если обновление застряло, `watch` стоит и о сбое не напишет: запустите его командой `docker compose up -d watch` или проверьте бота сами.
 
 Статика Mini App и backend обновляются вместе. Подробности и откат — в [RUNBOOK](../../development-plan/RUNBOOK.md).
 

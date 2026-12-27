@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import select
 
 from natrium.admin.common import (
-    DB, CatalogReader, CatalogWriter, PageNotFound, check_csrf, get_clock, page_context, templates,
+    DB, CatalogReader, CatalogWriter, LevelId, PageNotFound, check_csrf, get_clock, page_context, templates,
 )
 from natrium.models import Direction, Level
 from natrium.models.catalog import DIRECTIONS
@@ -248,7 +248,7 @@ async def level_create(request: Request, session: DB, admin: CatalogWriter):
 
 @router.get("/levels/{level_id}", response_class=HTMLResponse)
 async def level_form(
-    request: Request, level_id: int, session: DB, admin: CatalogReader, direction: str = "",
+    request: Request, level_id: LevelId, session: DB, admin: CatalogReader, direction: str = "",
     saved: int | None = None, n: int = 0, same: int = 0, w: int = 0,
 ):
     selected = await _direction(session, direction)
@@ -263,7 +263,7 @@ async def level_form(
 
 
 @router.post("/levels/{level_id}", response_class=HTMLResponse)
-async def level_save(request: Request, level_id: int, session: DB, admin: CatalogWriter):
+async def level_save(request: Request, level_id: LevelId, session: DB, admin: CatalogWriter):
     form = await request.form()
     check_csrf(admin.csrf_token, str(form.get("csrf_token") or ""))
     direction = str(form.get("direction") or "")
@@ -305,7 +305,7 @@ async def level_save(request: Request, level_id: int, session: DB, admin: Catalo
     return _redirect_saved(f"/catalog/levels/{level_id}", result, direction=direction)
 
 
-async def _change_level_activity(request: Request, level_id: int, session: DB, admin: CatalogWriter, *, active: bool):
+async def _change_level_activity(request: Request, level_id: LevelId, session: DB, admin: CatalogWriter, *, active: bool):
     form = await request.form()
     check_csrf(admin.csrf_token, str(form.get("csrf_token") or ""))
     direction = str(form.get("direction") or "")
@@ -345,12 +345,12 @@ async def _change_level_activity(request: Request, level_id: int, session: DB, a
 
 
 @router.post("/levels/{level_id}/delete", response_class=HTMLResponse)
-async def level_delete(request: Request, level_id: int, session: DB, admin: CatalogWriter):
+async def level_delete(request: Request, level_id: LevelId, session: DB, admin: CatalogWriter):
     return await _change_level_activity(request, level_id, session, admin, active=False)
 
 
 @router.post("/levels/{level_id}/restore", response_class=HTMLResponse)
-async def level_restore(request: Request, level_id: int, session: DB, admin: CatalogWriter):
+async def level_restore(request: Request, level_id: LevelId, session: DB, admin: CatalogWriter):
     return await _change_level_activity(request, level_id, session, admin, active=True)
 
 

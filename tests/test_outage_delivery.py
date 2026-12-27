@@ -23,7 +23,7 @@ from tests.factories import create_user, db_all, msk, outbox_of
 from tests.telegram import (
     forbidden, net_error, not_sent_error, retry_after, server_error,
 )
-from tests.test_trainers import admin_id, assign, queue, write
+from tests.test_trainers import admin_id, assign, confirm, queue, write
 
 START = date(2026, 11, 30)
 SLOT = msk(2026, 12, 1, 8, 30)  # утренний чек-лист за 30 ноября, дедлайн 2 декабря 00:00
@@ -447,8 +447,10 @@ async def test_demo_release_keeps_retry_pause(world):
 
 async def test_trainer_not_sent_is_retried_uncertain_is_not(world):
     uid = await create_user(world, access_days=None, levels={}, onboarded=False)
-    await assign(world, uid, "coach_one", await admin_id(world))
+    actor = await admin_id(world)
+    await assign(world, uid, "coach_one", actor)
     await write(world)
+    await confirm(world, uid, actor)
     await queue(world, uid, "t:1", "первое")
     world.rec.fail_next(SendMessage, not_sent_error())
     await world.tick()

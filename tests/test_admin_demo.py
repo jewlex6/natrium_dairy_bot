@@ -112,7 +112,7 @@ def test_demo_available_rule(settings):
 
 
 async def test_demo_flag_toggle_is_saved_idempotent_and_needs_csrf(session_factory, settings, clock, ids):
-    client, csrf = await make_client(session_factory, settings, clock, demo_mode=False)
+    client, csrf = await make_client(session_factory, settings, clock, demo_mode=True)
     uid = ids[0]
     async with client:
         assert (await client.post(f"/users/{uid}/demo-flag", data={"value": "1"})).status_code == 403

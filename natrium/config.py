@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     nutrition_daily_enabled: bool = False
 
     admin_session_ttl_hours: int = Field(default=12, ge=1, le=24 * 30)
-    admin_login_max_failures: int = Field(default=5, ge=1, le=100)
+    admin_login_max_failures: int = Field(default=5, ge=1, le=100)  # с одного адреса
+    admin_login_max_account_failures: int = Field(default=50, ge=1, le=1000)  # по одному логину с любых адресов
     admin_login_window_seconds: int = Field(default=900, ge=1, le=86400)
     admin_cookie_secure: bool = False
     bootstrap_admin_username: str | None = None

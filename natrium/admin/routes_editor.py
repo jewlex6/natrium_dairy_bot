@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from natrium.admin.common import (
-    DB, PREVIEW_PAGE, CatalogWriter, PageNotFound, check_csrf, get_clock, preview_available,
+    DB, PREVIEW_PAGE, CatalogWriter, LevelId, PageNotFound, check_csrf, get_clock, preview_available,
 )
 from natrium.admin.routes_catalog import (
     _direction,
@@ -114,7 +114,7 @@ async def new_level_preview(request: Request, session: DB, admin: CatalogWriter)
 
 
 @router.post("/levels/{level_id}/preview", response_class=JSONResponse)
-async def level_preview(request: Request, level_id: int, session: DB, admin: CatalogWriter):
+async def level_preview(request: Request, level_id: LevelId, session: DB, admin: CatalogWriter):
     form = await request.form()
     check_csrf(admin.csrf_token, str(form.get("csrf_token") or ""))
     level = await _active_level(session, level_id)

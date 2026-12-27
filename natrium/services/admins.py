@@ -7,6 +7,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from ipaddress import IPv6Network, ip_address
 from math import ceil
 
 from anyio import to_thread
@@ -148,14 +149,27 @@ async def prune_login_limits(session: AsyncSession, now: datetime) -> None:
     await session.execute(delete(AdminLoginLimit).where(AdminLoginLimit.key.in_(expired)))
 
 
+def _peer_network(peer: str) -> str:
+    """Кто считается одним посетителем: у IPv6 ему принадлежит вся подсеть /64."""
+    try:
+        address = ip_address(peer)
+    except ValueError:
+        return peer
+    if address.version == 6:
+        if address.ipv4_mapped is None:
+            return str(IPv6Network((int(address), 64), strict=False))
+        address = address.ipv4_mapped
+    return str(address)
+
+
 async def try_login(
     session: AsyncSession, username: str, password: str, *, peer: str, now: datetime,
-    max_failures: int, window: timedelta,
+    max_failures: int, window: timedelta, max_account_failures: int = 50,
 ) -> LoginResult:
-    admin_id = await session.scalar(select(AdminUser.id).where(AdminUser.username == username.strip()))
-    keys = [f"peer:{_token_hash(peer)}"]
-    if admin_id is not None:
-        keys.insert(0, f"admin:{admin_id}")
+    # Счётчик логина заводится и для несуществующего, чтобы по ответу нельзя было узнать, есть ли такой.
+    login_key, peer_key = f"login:{_token_hash(username.strip())}", f"peer:{_token_hash(_peer_network(peer))}"
+    limits = {login_key: max_account_failures, peer_key: max_failures}
+    keys = [login_key, peer_key]
     # Одинаковый порядок захвата для всех процессов. Блокировки держатся до записи результата.
     stmt = insert(AdminLoginLimit).values([
         {"key": key, "failures": 0, "expires_at": now + window} for key in keys
@@ -168,7 +182,7 @@ async def try_login(
         if row.expires_at <= now:
             row.failures = 0
             row.expires_at = now + window
-    deadlines = [row.expires_at for row in rows if row.failures >= max_failures]
+    deadlines = [row.expires_at for row in rows if row.failures >= limits[row.key]]
     if deadlines:
         return LoginResult(retry_after=max(1, ceil((max(deadlines) - now).total_seconds())))
 
@@ -180,7 +194,7 @@ async def try_login(
             row.failures += 1
     else:
         for row in rows:
-            if row.key == f"admin:{admin.id}":
+            if row.key == login_key:
                 row.failures = 0
     return LoginResult(admin=admin)
 

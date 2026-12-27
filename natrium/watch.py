@@ -28,6 +28,8 @@ log = logging.getLogger("natrium.watch")
 CHECK_EVERY = timedelta(minutes=1)
 # Больше порога простоя: долгая рассылка тоже задерживает отметку об исправном проходе.
 ALERT_AFTER = timedelta(minutes=10)
+# Копия делается раз в сутки; два часа сверху — на долгий дамп.
+BACKUP_STALE_AFTER = timedelta(hours=26)
 REQUEST_LIMIT = 10
 REFUSED = (400, 403)  # чата нет или бот заблокирован: повтор не поможет
 
@@ -87,6 +89,7 @@ class Watch:
         self.troubles: dict[str, Trouble] = {}
         self.outbox: list[str] = []  # во время сбоя Telegram сообщения ждут, пока он вернётся
         self.last_ok_at: datetime | None = None
+        self.backup_reported = False
         # Простой, закончившийся прямо перед запуском сторожа (перезагрузка сервера), тоже важен.
         self.reported_until = clock.now() - OUTAGE_AFTER
 
@@ -111,6 +114,7 @@ class Watch:
             self._note(BOT, REASONS["database"], self.last_ok_at)
             return
         now = self.clock.now()
+        self._note_backup(state.last_backup_at if state else None, now)
         self.last_ok_at = state.last_ok_at if state else None
         if self.last_ok_at is None or now - self.last_ok_at >= ALERT_AFTER:
             recent = state is not None and state.failure_at is not None and now - state.failure_at <= OUTAGE_AFTER
@@ -126,6 +130,21 @@ class Watch:
                     self._missed(outage)
             self.reported_until = ended[-1].ended_at
         self._note(BOT, None)
+
+    def _note_backup(self, last: datetime | None, now: datetime) -> None:
+        if last is None:  # копии не настроены
+            return
+        stale = now - last > BACKUP_STALE_AFTER
+        if stale == self.backup_reported:
+            return
+        self.backup_reported = stale
+        if stale:
+            self._add(
+                "❗️ ВАЖНО\nРезервная копия базы давно не делалась.\n"
+                f"Последняя удачная — {self._time(last)}."
+            )
+        else:
+            self._add(f"✅ Резервная копия снова сделана: {self._time(last)}.")
 
     async def _find_chat(self, session: AsyncSession) -> None:
         if self.chat_id is not None:

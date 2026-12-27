@@ -9,8 +9,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from natrium.admin.common import (
-    DB, CatalogReader, CatalogWriter, PageNotFound, check_csrf, get_clock, page_context, preview_available,
-    templates,
+    DB, MAX_ID, CatalogReader, CatalogWriter, PageNotFound, RowId, check_csrf, get_clock, page_context,
+    preview_available, storable, templates,
 )
 from natrium.admin.routes_catalog import SOURCE_TITLE
 from natrium.models import ContentItem
@@ -206,7 +206,7 @@ async def content_new(session: DB, admin: CatalogWriter, level: str = ""):
 
 
 @router.get("/{item_id}")
-async def content_item(item_id: int, session: DB, admin: CatalogReader):
+async def content_item(item_id: RowId, session: DB, admin: CatalogReader):
     item = await session.get(ContentItem, item_id)
     if item is None:
         raise PageNotFound("Материал не найден.")
@@ -271,7 +271,7 @@ async def material_create(request: Request, shelf_id: str, session: DB, admin: C
 
 
 @router.post("/shelf/{shelf_id}/{item_id}", response_class=JSONResponse)
-async def material_update(request: Request, shelf_id: str, item_id: int, session: DB, admin: CatalogWriter):
+async def material_update(request: Request, shelf_id: str, item_id: RowId, session: DB, admin: CatalogWriter):
     async def operation(shelf, form, values, target):
         result = await materials.update_material(
             session, shelf, item_id, values, str(form.get("updated_at") or ""), target)
@@ -281,7 +281,7 @@ async def material_update(request: Request, shelf_id: str, item_id: int, session
 
 
 @router.post("/shelf/{shelf_id}/{item_id}/delete", response_class=JSONResponse)
-async def material_delete(request: Request, shelf_id: str, item_id: int, session: DB, admin: CatalogWriter):
+async def material_delete(request: Request, shelf_id: str, item_id: RowId, session: DB, admin: CatalogWriter):
     async def operation(shelf, form, values, target):
         result = await materials.delete_material(session, shelf, item_id, str(form.get("updated_at") or ""))
         return "delete", result, []
@@ -290,7 +290,7 @@ async def material_delete(request: Request, shelf_id: str, item_id: int, session
 
 
 @router.post("/shelf/{shelf_id}/{item_id}/move", response_class=JSONResponse)
-async def material_move(request: Request, shelf_id: str, item_id: int, session: DB, admin: CatalogWriter):
+async def material_move(request: Request, shelf_id: str, item_id: RowId, session: DB, admin: CatalogWriter):
     async def operation(shelf, form, values, target):
         step = -1 if str(form.get("direction_step") or "") == "up" else 1
         result, touched = await materials.move_material(
@@ -302,14 +302,23 @@ async def material_move(request: Request, shelf_id: str, item_id: int, session: 
 
 # ---------------------------------------------------------------- предпросмотр
 
+def _draft_id(raw: object) -> int:
+    number = int(raw)
+    if not 0 < number <= MAX_ID:
+        raise ValueError
+    return number
+
+
 def _drafts(raw: str) -> list[materials.Draft]:
     try:
         rows = json.loads(raw or "[]")
+        if not storable(rows):
+            raise ValueError
         return [materials.Draft(
-            None if row["id"] == "new" else int(row["id"]), str(row["shelf"]), str(row.get("target") or row["shelf"]),
+            None if row["id"] == "new" else _draft_id(row["id"]), str(row["shelf"]), str(row.get("target") or row["shelf"]),
             {key: str(row[key]) for key in materials.MATERIAL_FIELDS if key in row},
         ) for row in rows]
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         raise CatalogNotFound("Черновик не разобран.") from None
 
 

@@ -16,8 +16,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.admin.common import (
-    PAGE_SIZE, DB, AccessWriter, DemoOperator, PageNotFound, StudentsReader, check_csrf, get_clock, page_context,
-    templates,
+    MAX_ID, PAGE_SIZE, DB, AccessWriter, DemoOperator, PageNotFound, QueryRowId, RowId, StudentsReader, check_csrf,
+    get_clock, page_context, templates,
 )
 from natrium.admin.demo import Dates, demo_available, panel_context
 from natrium.models import Checklist, TelegramUser, Trainer, TrainerNotification
@@ -37,7 +37,9 @@ from natrium.services.rewards_rules import ACHIEVEMENT_BY_KEY
 from natrium.services.schedule import format_time, local_today, parse_time
 from natrium.services.students import change_term, make_student, remove_student
 from natrium.services.texts import load_texts, render
-from natrium.services.trainers import TrainerError, assign_trainer
+from natrium.services.trainers import (
+    TrainerError, assign_trainer, candidates, confirm_trainer, unassign_trainer, waiting_confirmation,
+)
 
 router = APIRouter()
 
@@ -67,7 +69,7 @@ POINT_REASON = {
     "freeze_purchase": "покупка заморозки", "demo_adjust": "изменено в демо-режиме",
 }
 MODE_TITLE = {"morning_yesterday": "утром — за вчера", "evening_today": "вечером — за сегодня"}
-TRAINER_NOTICE = {"set": "Тренер сохранён.", "removed": "Тренер снят."}
+TRAINER_NOTICE = {"set": "Тренер сохранён.", "removed": "Тренер снят.", "confirmed": "Тренер подтверждён."}
 PROFILE_NOTICE = {
     "student": "Доступ открыт, бот пришлёт сообщение.", "already": "Доступ уже был открыт, срок не менялся.",
     "term": "Срок доступа изменён.",
@@ -193,6 +195,7 @@ async def _profile(
     point_days = _point_days(card.points_recent, dates)
     windows = [window for window in card.stats.windows if window.size in PROFILE_WINDOWS]
     has_stats = any(window.valid_days for window in windows)
+    trainer = await session.get(Trainer, user.trainer_id) if user.trainer_id else None
     return {
         "c": card, "u": user, "dates": dates, "section": section, "link": link, "q": q,
         "sections": [(code, title) for code, title in SECTIONS if code != "demo" or show_demo],
@@ -208,12 +211,16 @@ async def _profile(
              "title": labels.get(f"ach.{a.achievement_key}.title") or a.achievement_key}
             for a in card.achievements if a.achievement_key in ACHIEVEMENT_BY_KEY
         ],
-        "trainer": await session.get(Trainer, user.trainer_id) if user.trainer_id else None,
+        "trainer": trainer,
+        "trainer_candidates": await candidates(session, trainer) if trainer else [],
+        "trainer_person": await session.scalar(
+            select(TelegramUser).where(TelegramUser.telegram_id == trainer.telegram_id)
+        ) if trainer and trainer.telegram_id else None,
         "trainer_pending": await session.scalar(
             select(func.count()).select_from(TrainerNotification)
             .where(TrainerNotification.user_id == user_id, TrainerNotification.state == "pending")),
         "known_trainers": list((await session.scalars(select(Trainer.username).order_by(Trainer.username))).all()),
-        "show_demo_panel": show_demo, "demo_actions": demo_ctx.get("demo_actions", []),
+        "demo_mode": settings.demo_mode, "show_demo_panel": show_demo, "demo_actions": demo_ctx.get("demo_actions", []),
         "demo_state": demo_ctx.get("demo_state"), "demo_max_points": demo_ctx.get("demo_max_points"),
         "term_url": _profile_url(user.id, q, form=user.id),
         "access_day": access_last_day(access.ends_at, settings.default_timezone) if access.ends_at else None,
@@ -303,6 +310,7 @@ async def _render(
             term_date=term_date, notice=notice, error=error,
             contact=contact, contact_value=contact_value if contact_value is not None else (f"@{contact}" if contact else ""),
             contact_error=contact_error, sample_before=html.unescape(before), sample_after=html.unescape(after),
+            waiting_trainers=await waiting_confirmation(session),
             sample_has_contact=bool(found_mark), contact_fallback=fallback,
             dialog=await _dialog(request, session, form) if form is not None else None, cancel_url=page_url(found.page),
             today_iso=local_today(now, settings.default_timezone).isoformat(),
@@ -314,7 +322,7 @@ async def _render(
 @router.get("/users", response_class=HTMLResponse)
 async def users_list(
     request: Request, session: DB, admin: StudentsReader, q: str = "", tab: str = "users",
-    page: Annotated[int, Query(ge=1)] = 1, form: int | None = None, done: str | None = None, who: int | None = None,
+    page: Annotated[int, Query(ge=1)] = 1, form: QueryRowId = None, done: str | None = None, who: QueryRowId = None,
     error: str | None = None, demo_done: str | None = None,
 ):
     return await _render(
@@ -390,7 +398,7 @@ async def _access_action(request: Request, session: AsyncSession, admin, user_id
 
 @router.post("/users/{user_id}/student")
 async def set_student(
-    request: Request, user_id: int, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
+    request: Request, user_id: RowId, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
     mode: Annotated[str, Form()] = "forever", until: Annotated[str, Form()] = "", q: Annotated[str, Form()] = "",
     tab: Annotated[str, Form()] = "users", page: Annotated[int, Form()] = 1,
     from_profile: Annotated[bool, Form()] = False,
@@ -410,7 +418,7 @@ async def set_student(
 
 @router.post("/users/{user_id}/term")
 async def set_term(
-    request: Request, user_id: int, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
+    request: Request, user_id: RowId, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
     mode: Annotated[str, Form()] = "forever", until: Annotated[str, Form()] = "", q: Annotated[str, Form()] = "",
     tab: Annotated[str, Form()] = "students", page: Annotated[int, Form()] = 1,
     from_profile: Annotated[bool, Form()] = False,
@@ -430,7 +438,7 @@ async def set_term(
 
 @router.post("/users/{user_id}/remove")
 async def unset_student(
-    request: Request, user_id: int, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
+    request: Request, user_id: RowId, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
     q: Annotated[str, Form()] = "", tab: Annotated[str, Form()] = "students", page: Annotated[int, Form()] = 1,
 ):
     check_csrf(admin.csrf_token, csrf_token)
@@ -452,7 +460,7 @@ async def unset_student(
 
 @router.post("/users/{user_id}/trainer")
 async def set_trainer(
-    request: Request, user_id: int, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
+    request: Request, user_id: RowId, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
     username: Annotated[str, Form()] = "", remove: Annotated[str, Form()] = "",
     q: Annotated[str, Form()] = "",
 ):
@@ -460,10 +468,12 @@ async def set_trainer(
     if await session.get(TelegramUser, user_id) is None:
         raise PageNotFound("Ученик не найден.")
     suffix = f"&{urlencode({'q': q})}" if q else ""
+    change = {"actor_id": admin.admin.id, "now": get_clock(request).now()}
     try:
-        trainer = await assign_trainer(
-            session, user_id, "" if remove else username, actor_id=admin.admin.id, now=get_clock(request).now(),
-        )
+        if remove:
+            trainer = await unassign_trainer(session, user_id, **change)
+        else:
+            trainer = await assign_trainer(session, user_id, username, **change)
     except TrainerError as exc:
         await session.rollback()
         return RedirectResponse(
@@ -475,10 +485,13 @@ async def set_trainer(
 
 @router.post("/users/{user_id}/demo-flag")
 async def demo_flag(
-    user_id: int, session: DB, admin: DemoOperator, csrf_token: Annotated[str, Form()] = "",
+    request: Request, user_id: RowId, session: DB, admin: DemoOperator, csrf_token: Annotated[str, Form()] = "",
     value: Annotated[str, Form()] = "0", q: Annotated[str, Form()] = "",
 ):
     check_csrf(admin.csrf_token, csrf_token)
+    # С пометкой в рабочей базе не запустятся ни бот, ни Mini App, ни админка (runtime_guard).
+    if not request.app.state.settings.demo_mode:
+        raise PageNotFound()
     flag = value == "1"
     try:
         await set_demo_flag(session, user_id, flag)
@@ -490,11 +503,30 @@ async def demo_flag(
     return RedirectResponse(f"/users/{user_id}?demo={int(flag)}{suffix}#section", status_code=303)
 
 
+@router.post("/users/{user_id}/trainer/confirm")
+async def confirm_student_trainer(
+    request: Request, user_id: RowId, session: DB, admin: AccessWriter, csrf_token: Annotated[str, Form()] = "",
+    telegram_id: Annotated[int, Form(ge=0, le=MAX_ID)] = 0, q: Annotated[str, Form()] = "",
+):
+    check_csrf(admin.csrf_token, csrf_token)
+    if await session.get(TelegramUser, user_id) is None:
+        raise PageNotFound("Ученик не найден.")
+    suffix = f"&{urlencode({'q': q})}" if q else ""
+    try:
+        await confirm_trainer(session, user_id, telegram_id, actor_id=admin.admin.id, now=get_clock(request).now())
+    except TrainerError as exc:
+        await session.rollback()
+        return RedirectResponse(
+            f"/users/{user_id}?{urlencode({'error': str(exc), 'section': 'more'})}{suffix}#section", status_code=303)
+    await session.commit()
+    return RedirectResponse(f"/users/{user_id}?trainer=confirmed{suffix}#section", status_code=303)
+
+
 # ---------------------------------------------------------------- экран профиля
 
 @router.get("/users/{user_id}", response_class=HTMLResponse)
 async def person_page(
-    request: Request, user_id: int, session: DB, admin: StudentsReader, q: str = "", section: str | None = None,
+    request: Request, user_id: RowId, session: DB, admin: StudentsReader, q: str = "", section: str | None = None,
     weeks: int = DEFAULT_WEEKS, cl_page: int = 1, form: int | None = None, done: str | None = None,
     error: str | None = None, demo_done: str | None = None, trainer: str | None = None, demo: int | None = None,
 ):
@@ -534,7 +566,7 @@ async def person_page(
 
 @router.get("/users/{user_id}/profile", response_class=HTMLResponse)
 async def profile_section(
-    request: Request, user_id: int, session: DB, admin: StudentsReader, section: str | None = None,
+    request: Request, user_id: RowId, session: DB, admin: StudentsReader, section: str | None = None,
     weeks: int = DEFAULT_WEEKS, cl_page: int = 1, q: str = "",
 ):
     """Один раздел профиля для подмены на месте."""
@@ -546,7 +578,10 @@ async def profile_section(
 
 
 @router.get("/surveys", response_class=HTMLResponse)
-async def surveys_overview(request: Request, session: DB, admin: StudentsReader, stage: int | None = None):
+async def surveys_overview(
+    request: Request, session: DB, admin: StudentsReader,
+    stage: Annotated[int | None, Query(le=32767)] = None,  # surveys.stage — SMALLINT
+):
     rows = await survey_overview(session, stage if stage and stage > 0 else None)
     return templates.TemplateResponse(
         request, "surveys.html",

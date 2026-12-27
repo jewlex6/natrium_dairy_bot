@@ -49,6 +49,16 @@ async def set_role(session_factory, role):
         await session.commit()
 
 
+def visitor(app, address: str) -> httpx.AsyncClient:
+    transport = httpx.ASGITransport(app=app, client=(address, 54321), raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url="https://synthetic.test")
+
+
+async def attempt(app, address: str, username: str = "operator", password: str = "ошибка") -> int:
+    async with visitor(app, address) as client:
+        return (await sign_in(client, username=username, password=password)).status_code
+
+
 async def test_login_limit_by_peer_and_account_and_secure_cookies(stage17, clock):
     app, client, _, _ = stage17
     form = await client.get("/login")
@@ -61,10 +71,9 @@ async def test_login_limit_by_peer_and_account_and_secure_cookies(stage17, clock
     blocked = await sign_in(client)
     assert blocked.status_code == 429 and blocked.headers["Retry-After"] == "60"
     assert (await sign_in(client, username="missing")).status_code == 429
-    transport = httpx.ASGITransport(app=app, client=("192.0.2.44", 54321))
-    async with httpx.AsyncClient(transport=transport, base_url="https://synthetic.test") as other:
-        assert (await sign_in(other)).status_code == 429
-        assert (await sign_in(other, username="missing")).status_code == 401
+    # чужие ошибки не закрывают вход с другого адреса
+    assert await attempt(app, "192.0.2.44", password=PASSWORD) == 303
+    assert await attempt(app, "192.0.2.44", username="missing") == 401
     clock.advance(seconds=60)
     response = await sign_in(client)
     cookie = next(c for c in response.headers.get_list("set-cookie") if c.startswith("natrium_admin="))
@@ -73,6 +82,50 @@ async def test_login_limit_by_peer_and_account_and_secure_cookies(stage17, clock
     clock.advance(hours=12)
     assert (await client.get("/users")).status_code == 303
     assert (await client.post("/logout", data={"csrf_token": "expired"})).status_code == 401
+
+
+async def test_success_does_not_reset_peer_counter(stage17):
+    app, _, _, _ = stage17
+    assert await attempt(app, "192.0.2.1") == 401
+    assert await attempt(app, "192.0.2.1", password=PASSWORD) == 303
+    assert await attempt(app, "192.0.2.1") == 401
+    assert await attempt(app, "192.0.2.1", password=PASSWORD) == 429
+
+
+@pytest.mark.parametrize("username", ["operator", "missing"])
+async def test_fifty_failures_close_login_for_known_and_unknown_alike(stage17, username):
+    app, _, _, _ = stage17
+    app.state.settings.admin_login_max_failures = 5
+    for i in range(10):
+        codes = [await attempt(app, f"198.51.100.{i}", username=username) for _ in range(5)]
+        assert codes == [401] * 5
+    assert await attempt(app, "203.0.113.1", username=username, password=PASSWORD) == 429
+    assert await attempt(app, "203.0.113.1", username="another") == 401
+
+
+async def test_ipv6_is_counted_by_64_and_mapped_ipv4_as_ipv4(stage17):
+    app, _, _, _ = stage17
+    assert await attempt(app, "2001:db8:1:1::1") == 401
+    assert await attempt(app, "2001:db8:1:1:ffff::2") == 401
+    assert await attempt(app, "2001:db8:1:1::3", password=PASSWORD) == 429
+    assert await attempt(app, "2001:db8:1:2::1", password=PASSWORD) == 303
+    assert await attempt(app, "::ffff:192.0.2.9") == 401
+    assert await attempt(app, "192.0.2.9") == 401
+    assert await attempt(app, "::ffff:192.0.2.9", password=PASSWORD) == 429
+    assert await attempt(app, "::ffff:192.0.2.10", password=PASSWORD) == 303
+
+
+@pytest.mark.parametrize("address", ["", "not an address", "fe80::1%eth0", "a\x00b"])
+async def test_odd_peer_address_does_not_crash(stage17, address):
+    app, _, _, _ = stage17
+    assert await attempt(app, address) == 401
+
+
+async def test_parallel_attempts_from_many_addresses_respect_account_limit(stage17):
+    app, _, _, _ = stage17
+    app.state.settings.admin_login_max_account_failures = 3
+    codes = await gather(*(attempt(app, f"198.51.100.{i}") for i in range(6)))
+    assert sorted(codes) == [401, 401, 401, 429, 429, 429]
 
 
 async def test_parallel_failed_logins_share_limit_across_connections(stage17):

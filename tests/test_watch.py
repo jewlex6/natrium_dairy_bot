@@ -8,9 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 from aiohttp import web
 from pydantic import SecretStr
+from sqlalchemy.dialects.postgresql import insert
 
 from natrium import watch as watch_module
-from natrium.models import TelegramUser
+from natrium.models import ServiceState, TelegramUser
 from natrium.runtime_guard import ServiceNotReady
 from natrium.services import service_state
 from natrium.watch import BotApi, Watch, main, make_watch, send_test
@@ -334,3 +335,60 @@ async def test_token_is_not_logged(settings, session_factory, clock, caplog):
 def test_default_address_is_telegram(settings):
     api = BotApi(settings.model_copy(update={"bot_token": SecretStr("1:synthetic")}))
     assert api.url == "https://api.telegram.org/bot1:synthetic"
+
+
+async def backup_done(session_factory, at):
+    async with session_factory.begin() as session:
+        await session.execute(
+            insert(ServiceState).values(id=1, last_backup_at=at)
+            .on_conflict_do_update(index_elements=[ServiceState.id], set_={"last_backup_at": at})
+        )
+
+
+async def test_without_backups_the_watch_is_silent(make, clock, phone, bot_pass):
+    await bot_pass()
+    watch = make()
+    clock.advance(days=3)
+    await bot_pass()
+    await minutes(watch, clock, 3, bot_pass)
+    assert not any("опи" in text for text in phone.texts)
+
+
+async def test_stale_backup_is_reported_once_and_then_the_new_one(make, clock, phone, bot_pass, session_factory):
+    await backup_done(session_factory, clock.now())  # копия раньше первого прохода бота: строки ещё не было
+    await bot_pass()
+    clock.advance(hours=26)
+    await bot_pass()
+    watch = make()
+    await watch.check()
+    assert not any("копия" in text for text in phone.texts)
+    phone.texts.clear()
+    await minutes(watch, clock, 30, bot_pass)
+    assert phone.texts == [
+        "❗️ ВАЖНО\nРезервная копия базы давно не делалась.\nПоследняя удачная — 08.12 12:00 (MSK)."
+    ]
+    await backup_done(session_factory, clock.now())
+    await minutes(watch, clock, 3, bot_pass)
+    assert phone.texts[1:] == ["✅ Резервная копия снова сделана: 09.12 14:30 (MSK)."]
+
+
+async def test_stale_backup_does_not_hide_a_bot_failure(make, clock, phone, bot_pass, session_factory):
+    await bot_pass()
+    await backup_done(session_factory, clock.now() - timedelta(days=2))
+    watch = make()
+    await minutes(watch, clock, 12)
+    assert [text.split("\n")[1].split()[0] for text in phone.texts] == ["Резервная", "Бот"]
+    await bot_pass()
+    await minutes(watch, clock, 2, bot_pass)
+    assert len(phone.texts) == 3 and phone.texts[2].startswith("✅ Бот снова работает.")
+
+
+async def test_bot_passes_keep_the_backup_time(clock, bot_pass, session_factory):
+    at = clock.now()
+    await backup_done(session_factory, at)
+    for failure in (None, "scheduler", None):
+        clock.advance(minutes=1)
+        await bot_pass(failure=failure)
+    async with session_factory() as session:
+        state = await session.get(ServiceState, 1)
+    assert state.last_backup_at == at and state.last_ok_at == clock.now()

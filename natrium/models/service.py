@@ -9,7 +9,7 @@ from natrium.db import Base
 
 
 class ServiceState(Base):
-    """Одна строка (id = 1): последний исправный проход и последний замеченный сбой."""
+    """Одна строка (id = 1): последний исправный проход, замеченный сбой и удачная резервная копия."""
 
     __tablename__ = "service_state"
     __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
@@ -18,6 +18,8 @@ class ServiceState(Base):
     last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_reason: Mapped[str | None] = mapped_column(String(16))
+    # Пишет deploy/backup.sh; NULL — копии не настроены.
+    last_backup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ServiceOutage(Base):

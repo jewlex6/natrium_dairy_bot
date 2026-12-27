@@ -245,7 +245,7 @@
     <div><dt>Настройка</dt><dd>{% if c.profile.onboarding_completed_at %}пройдена {{ dates.day(c.profile.onboarding_completed_at) }}{% else %}не завершена{% endif %}</dd></div>
     {% endif %}
   </dl>
-  {% if "demo.manage" in permissions %}
+  {% if demo_mode and "demo.manage" in permissions %}
   <form method="post" action="/users/{{ u.id }}/demo-flag" id="demo-flag"
         data-confirm="{{ 'Снять пометку «демо» с ученика?' if u.is_demo else 'Пометить ученика как демо?' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -258,8 +258,21 @@
 <section class="le-section" id="trainer">
   <h3>Тренер</h3>
   {% if trainer %}
-  <p><strong>@{{ trainer.username }}</strong> ·
-    {% if trainer.blocked_at %}бот у тренера заблокирован{% elif trainer.telegram_id %}диалог с ботом есть{% else %}сообщений боту ещё не было, уведомления придут после первого{% endif %}</p>
+  <p><strong>@{{ trainer.username }}</strong>{% if trainer_person %} · {{ [trainer_person.first_name, trainer_person.last_name]|select|join(" ") or "без имени" }}{% endif %} ·
+    {% if trainer.blocked_at %}бот у тренера заблокирован{% elif trainer.telegram_id %}диалог с ботом есть{% elif trainer_candidates %}не подтверждён, до подтверждения ничего не получает{% else %}сообщений боту ещё не было, уведомления придут после подтверждения{% endif %}</p>
+  {% for person in trainer_candidates %}
+  <div class="pp-candidate">
+    <p>Ждёт подтверждения: {{ [person.first_name, person.last_name]|select|join(" ") or "без имени" }}, @{{ person.username }}, последний раз в боте {{ person.last_seen_at.astimezone(dates.tz).strftime("%d.%m %H:%M") }}</p>
+    {% if can_write %}
+    <form method="post" action="/users/{{ u.id }}/trainer/confirm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="q" value="{{ q }}">
+      <input type="hidden" name="telegram_id" value="{{ person.telegram_id }}">
+      <button type="submit">Подтвердить</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
   <p class="pp-muted">Ожидающих уведомлений об этом ученике: {{ trainer_pending }}</p>
   {% else %}
   <p class="pp-muted">Тренер не назначен.</p>
@@ -272,10 +285,17 @@
     <div class="pp-inline">
       <input id="trainer-name" name="username" type="text" list="known-trainers" value="{{ '@' ~ trainer.username if trainer else '' }}" autocomplete="off" maxlength="64">
       <button type="submit">Сохранить</button>
-      {% if trainer %}<button type="submit" class="secondary" name="remove" value="1">Снять тренера</button>{% endif %}
+      {% if trainer %}<button type="submit" class="secondary" name="remove" value="1" form="trainer-remove">Снять тренера</button>{% endif %}
     </div>
     <datalist id="known-trainers">{% for name in known_trainers %}<option value="@{{ name }}"></option>{% endfor %}</datalist>
   </form>
+  {% if trainer %}
+  <form method="post" action="/users/{{ u.id }}/trainer" id="trainer-remove"
+        data-confirm="Снять тренера @{{ trainer.username }} с ученика {{ u.display_name }}?{% if trainer_pending %} Неотправленные уведомления тренеру об этом ученике удалятся: {{ trainer_pending }}.{% endif %}" data-confirm-submit="Снять">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="q" value="{{ q }}">
+  </form>
+  {% endif %}
   {% endif %}
 </section>
 <section class="le-section">

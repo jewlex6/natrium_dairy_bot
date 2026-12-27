@@ -12,7 +12,8 @@ from typing import Annotated
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, Request
+from fastapi import Depends, FastAPI, Form, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -24,6 +25,7 @@ from natrium.admin.common import (
     LOGIN_CSRF_COOKIE,
     SESSION_COOKIE,
     Admin,
+    BadInput,
     CsrfFailed,
     NotAuthenticated,
     PageNotFound,
@@ -31,6 +33,7 @@ from natrium.admin.common import (
     check_csrf,
     get_clock,
     page_context,
+    reject_nul,
     safe_next,
     templates,
 )
@@ -72,7 +75,8 @@ def create_app(
         if engine is not None:
             await engine.dispose()
 
-    app = FastAPI(title="Натриум · админка", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Натриум · админка", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(reject_nul)])
     app.state.settings = settings
     app.state.session_factory = session_factory
     # Предпросмотру на ученике-образце нужно своё соединение с откатываемой транзакцией (services/screen_preview).
@@ -127,6 +131,21 @@ def create_app(
         return templates.TemplateResponse(
             request, "error.html", {"title": "Не найдено", "message": exc.message}, status_code=404,
         )
+
+    @app.exception_handler(BadInput)
+    async def on_bad_input(request: Request, _: BadInput | None):
+        return templates.TemplateResponse(
+            request, "error.html",
+            {"title": "Неверный запрос", "message": "Неверный параметр в адресе или форме. Вернись назад и повтори."},
+            status_code=422,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def on_invalid(request: Request, exc: RequestValidationError):
+        # Негодный номер в пути — такого объекта нет; остальное — неверный параметр.
+        if any(error["loc"][0] == "path" for error in exc.errors()):
+            return await on_not_found(request, PageNotFound())
+        return await on_bad_input(request, None)
 
     @app.exception_handler(PermissionDenied)
     async def on_permission_denied(request: Request, _: PermissionDenied):
@@ -191,6 +210,7 @@ def create_app(
         attempt = await admin_svc.try_login(
             session, username, password, peer=request.client.host if request.client else "",
             now=now, max_failures=settings.admin_login_max_failures,
+            max_account_failures=settings.admin_login_max_account_failures,
             window=timedelta(seconds=settings.admin_login_window_seconds),
         )
         admin = attempt.admin

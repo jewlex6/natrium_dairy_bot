@@ -1,4 +1,4 @@
-"""Тренеры: назначение ученику, опознание по диалогу, контакт ученика и постановка уведомлений.
+"""Тренеры: назначение ученику, подтверждение администратором, контакт ученика и постановка уведомлений.
 
 Сервис не вызывает Telegram и не коммитит.
 """
@@ -44,24 +44,95 @@ async def _find_or_create(session: AsyncSession, username: str) -> Trainer:
     return trainer
 
 
-async def _link_known_dialog(session: AsyncSession, trainer: Trainer, now: datetime) -> None:
-    """Username уже принадлежит ровно одному пользователю бота: диалог есть, ждать сообщения не нужно."""
+async def candidates(session: AsyncSession, trainer: Trainer) -> list[TelegramUser]:
+    """Кто писал боту с этим username, пока тренер не подтверждён; последний писавший первым."""
     if trainer.telegram_id is not None:
-        return
-    found = list((await session.scalars(
-        select(TelegramUser.telegram_id).where(func.lower(TelegramUser.username) == trainer.username).limit(2)
-    )).all())
-    if len(found) != 1:
-        return
-    if await session.scalar(select(Trainer.id).where(Trainer.telegram_id == found[0])) is not None:
-        return
-    trainer.telegram_id, trainer.linked_at = found[0], now
+        return []
+    return list(await session.scalars(
+        select(TelegramUser).where(func.lower(TelegramUser.username) == trainer.username)
+        .order_by(TelegramUser.last_seen_at.desc(), TelegramUser.id.desc())
+    ))
+
+
+async def waiting_confirmation(session: AsyncSession) -> list[tuple[TelegramUser, TelegramUser]]:
+    """(кандидат в тренеры, один из учеников этого тренера) по всем неподтверждённым тренерам с учениками."""
+    students = (
+        select(TelegramUser.trainer_id, func.min(TelegramUser.id).label("student_id"))
+        .where(TelegramUser.trainer_id.is_not(None)).group_by(TelegramUser.trainer_id).subquery()
+    )
+    rows = (await session.execute(
+        select(TelegramUser, students.c.student_id)
+        .join(Trainer, func.lower(TelegramUser.username) == Trainer.username)
+        .join(students, students.c.trainer_id == Trainer.id)
+        .where(Trainer.telegram_id.is_(None))
+        .order_by(TelegramUser.last_seen_at.desc(), TelegramUser.id.desc())
+    )).all()
+    return [(person, await session.get(TelegramUser, student_id)) for person, student_id in rows]
+
+
+async def confirm_trainer(
+    session: AsyncSession, user_id: int, telegram_id: int, *, actor_id: int, now: datetime,
+) -> Trainer:
+    """Подтверждает, что тренер ученика — этот человек. Коммит — на вызывающем."""
+    # Сначала человек, потом тренер: тот же порядок, что у апдейта в боте. Имя до коммита не сменится.
+    person = await session.scalar(
+        select(TelegramUser).where(TelegramUser.telegram_id == telegram_id).with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    trainer = await session.scalar(
+        select(Trainer).join(TelegramUser, TelegramUser.trainer_id == Trainer.id).where(TelegramUser.id == user_id)
+        .with_for_update(of=Trainer).execution_options(populate_existing=True)
+    )
+    if trainer is None:
+        raise TrainerError("Тренер у ученика изменился. Обнови страницу.")
+    if trainer.telegram_id == telegram_id:
+        return trainer  # повторное нажатие
+    if trainer.telegram_id is not None:
+        raise TrainerError("Тренер уже подтверждён другим человеком. Обнови страницу.")
+    if person is None or (person.username or "").lower() != trainer.username:
+        raise TrainerError("У этого человека уже другое имя в Telegram. Обнови страницу.")
+    known = await session.scalar(
+        select(Trainer).where(Trainer.telegram_id == telegram_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if known is None:
+        trainer.telegram_id, trainer.linked_at, trainer.blocked_at = telegram_id, now, None
+    else:  # уже тренер под прежним именем: записи сливаются в подтверждённую
+        username = trainer.username
+        await session.execute(
+            update(TelegramUser).where(TelegramUser.trainer_id == trainer.id).values(trainer_id=known.id)
+        )
+        await session.execute(
+            update(TrainerNotification).where(TrainerNotification.trainer_id == trainer.id)
+            .values(trainer_id=known.id)
+        )
+        await session.execute(delete(Trainer).where(Trainer.id == trainer.id))
+        known.username, known.blocked_at = username, None
+        trainer = known
+    record_change(
+        session, actor_id=actor_id, action="trainer.confirm", object_key=trainer.id, now=now, user_id=user_id,
+    )
+    await session.flush()
+    return trainer
 
 
 async def assign_trainer(
     session: AsyncSession, user_id: int, username: str, *, actor_id: int, now: datetime,
+) -> Trainer:
+    """Назначает тренера; снимает только `unassign_trainer`. Коммит — на вызывающем."""
+    if not (username or "").strip():
+        raise TrainerError("Впиши @username тренера. Чтобы убрать тренера, нажми «Снять тренера»")
+    return await _set_trainer(session, user_id, username, actor_id=actor_id, now=now)
+
+
+async def unassign_trainer(session: AsyncSession, user_id: int, *, actor_id: int, now: datetime) -> None:
+    """Снимает тренера вместе с неотправленными уведомлениями. Коммит — на вызывающем."""
+    await _set_trainer(session, user_id, None, actor_id=actor_id, now=now)
+
+
+async def _set_trainer(
+    session: AsyncSession, user_id: int, username: str | None, *, actor_id: int, now: datetime,
 ) -> Trainer | None:
-    """Назначает тренера (пустая строка — снимает). Коммит — на вызывающем."""
     student = await session.scalar(
         select(TelegramUser).where(TelegramUser.id == user_id).with_for_update(key_share=True)
         .execution_options(populate_existing=True)
@@ -70,9 +141,8 @@ async def assign_trainer(
         raise TrainerError("Ученик не найден.")
     previous = student.trainer_id
     trainer = None
-    if (username or "").strip():
+    if username is not None:
         trainer = await _find_or_create(session, normalize_username(username))
-        await _link_known_dialog(session, trainer, now)
     new_id = trainer.id if trainer else None
     if new_id == previous:
         return trainer
@@ -90,45 +160,24 @@ async def assign_trainer(
     return trainer
 
 
-async def _absorb_unlinked(session: AsyncSession, trainer: Trainer, username: str) -> None:
-    """Админ успел вписать новый username тренера раньше, чем тот написал боту: сливаем вторую запись с основной."""
-    twin = await session.scalar(
-        select(Trainer.id).where(Trainer.username == username, Trainer.telegram_id.is_(None), Trainer.id != trainer.id)
-        .with_for_update()
-    )
-    if twin is None:
-        return
-    await session.execute(update(TelegramUser).where(TelegramUser.trainer_id == twin).values(trainer_id=trainer.id))
-    await session.execute(
-        update(TrainerNotification).where(TrainerNotification.trainer_id == twin).values(trainer_id=trainer.id)
-    )
-    await session.execute(delete(Trainer).where(Trainer.id == twin))
-
-
 async def resolve_trainer(
     session: AsyncSession, telegram_id: int, username: str | None, *, now: datetime,
 ) -> Trainer | None:
-    """Является ли отправитель личного апдейта тренером. Любой апдейт тренера снимает blocked_at."""
+    """Является ли отправитель личного апдейта тренером. Любой апдейт тренера снимает blocked_at.
+
+    Тренера определяет только telegram_id, подтверждённый администратором (`confirm_trainer`).
+    """
     name = (username or "").lower()
     trainer = await session.scalar(
         select(Trainer).where(Trainer.telegram_id == telegram_id).execution_options(populate_existing=True)
     )
     if trainer is None:
-        if not name:
-            return None
-        claimed = await session.scalar(
-            update(Trainer).where(Trainer.username == name, Trainer.telegram_id.is_(None))
-            .values(telegram_id=telegram_id, linked_at=now, blocked_at=None).returning(Trainer.id)
-        )
-        if claimed is None:
-            return None
-        return await session.get(Trainer, claimed, populate_existing=True)
+        return None
     if trainer.blocked_at is not None:
         trainer.blocked_at = None
     if name and name != trainer.username and USERNAME_RE.fullmatch(name):
-        await _absorb_unlinked(session, trainer, name)
         try:
-            async with session.begin_nested():  # username занят другим тренером: остаётся прежний
+            async with session.begin_nested():  # username занят другой записью: остаётся прежний
                 await session.execute(update(Trainer).where(Trainer.id == trainer.id).values(username=name))
         except IntegrityError:
             pass
@@ -138,10 +187,10 @@ async def resolve_trainer(
 
 
 async def student_contact(session: AsyncSession, user_id: int, settings: Settings) -> tuple[str, bool]:
-    """(кому писать ученику, это его тренер). Без тренера — контакт администратора."""
+    """(кому писать ученику, это его тренер). Без подтверждённого тренера — контакт администратора."""
     username = await session.scalar(
         select(Trainer.username).join(TelegramUser, TelegramUser.trainer_id == Trainer.id)
-        .where(TelegramUser.id == user_id)
+        .where(TelegramUser.id == user_id, Trainer.telegram_id.is_not(None))
     )
     if username:
         return f"@{username}", True

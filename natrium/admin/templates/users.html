@@ -19,6 +19,13 @@
       {% if notice.href %}<a href="{{ notice.href }}">{{ notice.link }}</a>{% endif %}</p>
     {% endif %}
     {% if error and not dialog %}<p class="alert error pp-notice" role="alert">{{ error }}</p>{% endif %}
+    {% if waiting_trainers %}
+    <div class="alert pp-notice">
+      {% for person, student in waiting_trainers %}
+      <p>Тренер ждёт подтверждения: {{ [person.first_name, person.last_name]|select|join(" ") or "без имени" }}, @{{ person.username }}.<a href="/users/{{ student.id }}?section=more#trainer">Открыть у ученика {{ student.display_name }}</a></p>
+      {% endfor %}
+    </div>
+    {% endif %}
 
     <section class="le-section pp-contact" aria-labelledby="pp-contact-title">
       <div class="pp-contact-edit">

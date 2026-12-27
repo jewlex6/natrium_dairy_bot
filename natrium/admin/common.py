@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Path as PathParam, Query, Request
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,11 @@ SESSION_COOKIE = "natrium_admin"
 LOGIN_CSRF_COOKIE = "natrium_login_csrf"
 PAGE_SIZE = 50
 PREVIEW_PAGE = "preview.html"  # сборка Mini App для телефона в админке
+MAX_ID = 2**63 - 1  # BIGINT: число больше до базы не донести
+# Номера из адреса; levels.id — INTEGER.
+RowId = Annotated[int, PathParam(ge=1, le=MAX_ID)]
+LevelId = Annotated[int, PathParam(ge=1, le=2**31 - 1)]
+QueryRowId = Annotated[int | None, Query(ge=-MAX_ID, le=MAX_ID)]
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -31,6 +36,34 @@ class CsrfFailed(Exception):
 
 class PermissionDenied(Exception):
     pass
+
+
+class BadInput(Exception):
+    pass
+
+
+async def reject_nul(request: Request) -> None:
+    """PostgreSQL не принимает NUL в тексте; зависимость всего приложения, поэтому действует и на новые маршруты."""
+    pairs = [*request.path_params.items(), *request.query_params.multi_items()]
+    if request.method == "POST":
+        pairs += (await request.form()).multi_items()
+    if any(isinstance(part, str) and "\0" in part for pair in pairs for part in pair):
+        raise BadInput()
+
+
+def storable(value: object) -> bool:
+    """Примет ли база строки разобранного JSON: без NUL и одиночных суррогатов."""
+    rest = [value]
+    while rest:
+        item = rest.pop()
+        if isinstance(item, str):
+            if any(char == "\0" or "\ud800" <= char <= "\udfff" for char in item):
+                return False
+        elif isinstance(item, dict):
+            rest += [*item.keys(), *item.values()]
+        elif isinstance(item, list):
+            rest += item
+    return True
 
 
 # ---------------------------------------------------------------- зависимости

@@ -21,7 +21,9 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from natrium.admin.common import DB, DemoOperator, PageNotFound, check_csrf, get_clock, page_context, templates
+from natrium.admin.common import (
+    DB, DemoOperator, PageNotFound, RowId, check_csrf, get_clock, page_context, templates,
+)
 from natrium.config import Settings
 from natrium.models import TelegramUser
 from natrium.services.access import access_last_day
@@ -122,7 +124,7 @@ def demo_available(settings: Settings, user: TelegramUser) -> bool:
     return bool(settings.demo_mode and user.is_demo)
 
 
-async def demo_student(request: Request, user_id: int, session: DB, admin: DemoOperator) -> TelegramUser:
+async def demo_student(request: Request, user_id: RowId, session: DB, admin: DemoOperator) -> TelegramUser:
     """Ученик для демо-маршрутов; 404, если режим выключен, ученика нет или он не помечен «демо»."""
     user = await session.get(TelegramUser, user_id)
     if user is None or not demo_available(request.app.state.settings, user):

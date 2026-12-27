@@ -739,3 +739,17 @@ async def test_0032_moves_challenges_to_levels_and_keeps_marks(database_url, eng
                     assert old == [f"pts:challenge:{uid}:{week}" for week in (1, 2)]
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+async def test_0036_adds_backup_time_and_keeps_service_state(database_url, engine):
+    cfg = alembic_config(database_url)
+    await asyncio.to_thread(command.downgrade, cfg, "0035")
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("INSERT INTO service_state (id, last_ok_at) VALUES (1, now())"))
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+    async with engine.connect() as conn:
+        row = (await conn.execute(text("SELECT last_ok_at, last_backup_at FROM service_state"))).one()
+    assert row.last_ok_at is not None and row.last_backup_at is None
+    assert await _diff(database_url) == []

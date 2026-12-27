@@ -11,7 +11,7 @@ NOTIFICATION_STATES = ("pending", "sending", "sent", "uncertain", "failed")
 
 
 class Trainer(Base):
-    """Тренер. `username` задаёт админ; после первого диалога личность определяет только `telegram_id`."""
+    """Тренер. `username` задаёт админ; личность определяет только `telegram_id`, который он подтвердил."""
 
     __tablename__ = "trainers"
 

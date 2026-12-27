@@ -7,6 +7,8 @@
 .pp-muted { color: var(--mu); font-size: 13px; }
 .pp-empty { margin: 0; padding: 28px 20px; border-radius: 18px; background: var(--p); color: var(--mu); text-align: center; }
 .pp-group { margin: 4px 0 -4px !important; }
+.pp-notice p { margin: 0; }
+.pp-notice p + p { margin-top: 6px; }
 .pp-notice a { margin-left: 6px; color: var(--ri); font-weight: 750; }
 
 /* Ссылка в виде кнопки: работает и без JS. */
@@ -239,6 +241,8 @@ progress.pp-bar::-moz-progress-bar { background: var(--primary); border-radius: 
 .pp .pp-copy { flex: 0 0 auto; display: inline-grid; place-items: center; width: 44px; min-height: 44px; height: 44px; margin: -12px -6px -12px 0; padding: 0; border-radius: 12px; background: transparent; color: var(--ri); }
 .pp .pp-copy[hidden] { display: none; }
 .pp-copy-status { color: var(--ri); font-weight: 750; }
+.pp-candidate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 8px 0; }
+.pp-candidate p { flex: 1 1 260px; margin: 0; }
 .pp-inline { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .pp-inline input { flex: 1 1 200px; width: auto; }
 .pp-history { list-style: none; margin: 0; padding: 0; }

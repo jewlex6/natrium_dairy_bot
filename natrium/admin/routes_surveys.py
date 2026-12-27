@@ -13,7 +13,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func, select
 
 from natrium.admin.common import (
-    DB, Admin, CatalogWriter, PermissionDenied, check_csrf, get_clock, page_context, preview_available, templates,
+    DB, Admin, CatalogWriter, PermissionDenied, check_csrf, get_clock, page_context, preview_available, storable,
+    templates,
 )
 from natrium.models import Survey
 from natrium.services import survey as surveys
@@ -59,6 +60,8 @@ def _parse(raw: str) -> dict[str, Any]:
     # Без списка вопросов validate_form посчитала бы форму пустой, и сохранение убрало бы весь опрос.
     if not isinstance(payload, dict) or not isinstance(payload.get("questions"), list):
         raise ValidationFailed({"questions": "Обнови страницу: форма устарела."})
+    if not storable(payload):
+        raise ValidationFailed({"questions": "В тексте есть недопустимые символы."})
     return payload
 
 
