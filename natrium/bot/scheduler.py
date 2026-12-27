@@ -40,8 +40,9 @@
     с not_before = now + retry_after; recover() переводит `sending` в `uncertain`.
   * trainer_notifications — at-most-once, как bot_outbox. Forbidden и «chat not found» возвращают сообщение
     в `pending` и ставят тренеру blocked_at: уйдёт после того, как тренер напишет боту.
-  * Редактирование сообщения идемпотентно и при ошибке не повторяется: следующая отметка или закрытие
-    перерисуют сообщение заново из БД.
+  * Редактирование сообщения идемпотентно. После TelegramRetryAfter правка чек-листа повторяется в фоне
+    (bot/checklist_message.py). При остальных ошибках повтора нет: следующая отметка или закрытие перерисуют
+    сообщение заново из БД.
   * recover() при старте процесса переводит все `sending` (доставка, напоминание, итог) в `uncertain`:
     процесс упал посреди вызова и неизвестно, дошло ли сообщение. Доставка после recover() повторяется
     сразу (next_attempt_at = now), напоминание и итог — нет.
@@ -56,10 +57,10 @@ from aiogram import Bot
 from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from natrium.bot.checklist_message import build_message, redraw_checklist
+from natrium.bot.checklist_message import build_message, show_checklist
 from natrium.bot.checklist_view import reminder_keyboard
 from natrium.bot.outbox_sender import WEB_ONLY_KINDS, send_outbox_message
-from natrium.bot.telegram_io import Outcome, edit_text, send_text
+from natrium.bot.telegram_io import Outcome, send_text
 from natrium.bot.trainer_sender import flush_notifications
 from natrium.clock import Clock
 from natrium.config import Settings
@@ -156,10 +157,7 @@ class ChecklistScheduler:
                     closed = await close_checklist(s, checklist_id, now=self.clock.now())
                     await s.commit()
                 if closed is not None and closed.message_id is not None:
-                    async with self.session_factory() as s:
-                        built = await build_message(s, checklist_id, now=self.clock.now())
-                    if built is not None:
-                        await edit_text(self.bot, closed.chat_id, closed.message_id, *built)
+                    await self._redraw(checklist_id)
             except Exception:
                 record_tick_error()
                 log.error("Не удалось закрыть чек-лист")
@@ -193,9 +191,8 @@ class ChecklistScheduler:
         await process_demo_step(self.session_factory, self.clock.now())
 
     async def _redraw(self, checklist_id: int) -> None:
-        """Перерисовка сообщения чек-листа после перепривязки строк (best effort, после commit)."""
-        async with self.session_factory() as s:
-            await redraw_checklist(self.bot, s, checklist_id, self.clock.now())
+        """Перерисовка сообщения чек-листа после закрытия или перепривязки строк (best effort, после commit)."""
+        await show_checklist(self.bot, self.session_factory, checklist_id, self.clock)
 
     async def _outbox(self) -> None:
         now = self.clock.now()
@@ -345,11 +342,8 @@ class ChecklistScheduler:
             await s.commit()
         if outcome.ok and closed is not None and outcome.message_id is not None:
             # Закрыли, пока шла отправка: сообщение должно уйти без кнопок.
-            async with self.session_factory() as s:
-                built = await build_message(s, checklist_id, now=self.clock.now())
-                chat_id = await s.scalar(select(Checklist.chat_id).where(Checklist.id == checklist_id))
-            if built is not None and chat_id is not None:
-                await edit_text(self.bot, chat_id, outcome.message_id, *built)
+            await show_checklist(
+                self.bot, self.session_factory, checklist_id, self.clock, message_id=outcome.message_id)
 
     # --- напоминания -------------------------------------------------------------------------------
 

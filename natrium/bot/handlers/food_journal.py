@@ -1,4 +1,7 @@
-"""Дневник питания в чате: приём фото и текста, выбор приёма пищи, экран дня и исправление записей."""
+"""Дневник питания в чате: приём фото и текста, выбор приёма пищи, экран дня и исправление записей.
+
+Перед каждым вызовом Telegram транзакция завершена: соединение с базой не ждёт сети.
+"""
 
 from asyncio import Lock
 from datetime import date
@@ -17,7 +20,9 @@ from natrium.bot import keyboards as kb
 from natrium.bot.handlers.navigation import send_page
 from natrium.bot.middlewares import NAVIGATION_BUTTONS
 from natrium.bot.miniapp import web_app
-from natrium.bot.telegram_io import delete_message, edit_text, send_media_group, send_photo, send_text
+from natrium.bot.telegram_io import (
+    answer_callback, delete_message, edit_text, send_media_group, send_photo, send_text,
+)
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import TelegramUser
@@ -236,6 +241,7 @@ async def on_food(
         return
     body = (command.args or "").strip()
     if not body:
+        await session.commit()
         await send_text(bot, message.chat.id, FOOD_HINT)
         return
     entry, created = await fj.add_entry(
@@ -272,7 +278,9 @@ async def on_photo(
 async def on_image_file(
     message: Message, bot: Bot, session: AsyncSession, db_user: TelegramUser, clock: Clock,
 ) -> None:
-    if (await fj.get_access(session, db_user.id, clock.now())).is_open:
+    access = await fj.get_access(session, db_user.id, clock.now())
+    await session.commit()
+    if access.is_open:
         await send_text(bot, message.chat.id, "Отправь это изображение как фото, а не файлом, и я добавлю его в дневник.",
                         reply_to=message.message_id)
 
@@ -318,7 +326,8 @@ async def on_callback(
         return
     access = await fj.get_access(session, db_user.id, clock.now())
     if not access.is_open:
-        await callback.answer()
+        await session.commit()
+        await answer_callback(callback)
         await refuse(message, bot, session, db_user, clock, settings, access)
         return
     tz = access.timezone
@@ -327,12 +336,13 @@ async def on_callback(
     chat_id, mid = message.chat.id, message.message_id
 
     if action in ("d", "l"):
+        await session.commit()
         try:
             day = date.fromisoformat(args[0])
         except ValueError:
             await callback.answer(GONE)
             return
-        await callback.answer()
+        await answer_callback(callback)
         if action == "d":
             await show_day(bot, chat_id, session, db_user.id, day, today, tz, settings, state)
             return
@@ -353,7 +363,7 @@ async def on_callback(
     if entry is None:
         await callback.answer(GONE)
         return
-    await callback.answer()
+    await answer_callback(callback)
     open_diary = InlineKeyboardMarkup(inline_keyboard=[[
         button("📖 Открыть дневник", f"fj:d:{entry.report_date.isoformat()}"),
     ]])
@@ -403,22 +413,25 @@ async def on_back_to_day(
     message = callback.message
     access = await fj.get_access(session, db_user.id, clock.now())
     if not isinstance(message, Message) or not access.is_open:
+        await session.commit()
         await callback.answer()
         return
     try:
         day = date.fromisoformat((callback.data or "").removeprefix("fj:v:"))
     except ValueError:
+        await session.commit()
         await callback.answer(GONE)
         return
     _, body, markup = await day_view(
         session, db_user.id, day, local_today(clock.now(), access.timezone), access.timezone, settings,
     )
     await session.commit()
-    await callback.answer()
+    await answer_callback(callback)
     await edit_text(bot, message.chat.id, message.message_id, body, markup)
 
 
-async def on_stale(callback: CallbackQuery) -> None:
+async def on_stale(callback: CallbackQuery, session: AsyncSession) -> None:
+    await session.commit()
     await callback.answer("Эта кнопка устарела. Открой дневник: /diary")
 
 

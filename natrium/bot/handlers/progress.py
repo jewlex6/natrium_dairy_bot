@@ -7,7 +7,8 @@ Callback-и (формат — services/progression_messages):
   mc:<week>                открыть мини-челленджи недели новым сообщением
   mc:<week>:<direction>    отметить мини-челлендж
 
-Порядок везде один: сервис → commit → только потом Telegram. Чужие и устаревшие кнопки не дают ошибок.
+Порядок везде один: сервис → commit → только потом Telegram: соединение с базой не ждёт сети. Чужие
+и устаревшие кнопки не дают ошибок.
 """
 
 from aiogram import Bot, F, Router
@@ -17,11 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.bot import keyboards as kb
 from natrium.bot.challenge_view import build_challenges_message
-from natrium.bot.checklist_message import redraw_checklist
+from natrium.bot.checklist_message import show_checklist
 from natrium.bot.handlers.navigation import entry_screen
 from natrium.bot.miniapp import with_task_links
 from natrium.bot.outbox_sender import flush_user_outbox, send_outbox_message
-from natrium.bot.telegram_io import edit_text, send_text
+from natrium.bot.telegram_io import answer_callback, edit_text, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import BotOutbox, Checklist, TelegramUser
@@ -41,7 +42,8 @@ CHALLENGE_MARK_CB = r"^mc:\d+:[a-z]+$"
 
 
 async def on_offer(
-    callback: CallbackQuery, bot: Bot, session: AsyncSession, db_user: TelegramUser, clock: Clock, settings: Settings,
+    callback: CallbackQuery, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
+    db_user: TelegramUser, clock: Clock, settings: Settings,
 ) -> None:
     _, raw_id, option = (callback.data or "").split(":", 2)
     now = clock.now()
@@ -49,6 +51,9 @@ async def on_offer(
     phrase = None
     if result.status == "ok" and option.startswith("f:"):
         phrase = await choose_praise(session, db_user.id, "raise_frequency")  # повышение частоты: toast-похвала
+    notice = None
+    if result.status in ("already", "expired"):
+        notice = await text(session, f"progress.cb_{result.status}")
     await session.commit()  # состояние зафиксировано до любых вызовов Telegram
     message = callback.message
     if result.status == "ok":
@@ -56,15 +61,14 @@ async def on_offer(
             await edit_text(bot, message.chat.id, message.message_id, result.settle_text,
                             with_task_links(result.reply_markup, settings.diary_url))
         for checklist_id in result.redraw_checklist_ids:
-            await redraw_checklist(bot, session, checklist_id, now)
+            await show_checklist(bot, session_factory, checklist_id, clock)
         for followup in result.followups:
             await send_text(bot, message.chat.id if message is not None else db_user.telegram_id,
                             followup.body, with_task_links(followup.reply_markup, settings.diary_url))
         await callback.answer(phrase)
     elif result.status == "already":
-        await callback.answer(await text(session, "progress.cb_already"))
+        await callback.answer(notice)
     elif result.status == "expired":
-        notice = await text(session, "progress.cb_expired")
         if message is not None and getattr(message, "html_text", None):
             await edit_text(bot, message.chat.id, message.message_id, f"{message.html_text}\n\n{notice}")
         await callback.answer(notice)
@@ -78,6 +82,7 @@ async def _send_queued(
 ) -> None:
     """Сообщение очереди, которого пользователь ждёт сразу, уходит тем же механизмом, что у планировщика."""
     outbox_id = await session.scalar(select(BotOutbox.id).where(BotOutbox.ref_key == ref_key))
+    await session.commit()
     if outbox_id is not None:
         await send_outbox_message(bot, session_factory, clock, outbox_id, settings=settings, habits_only=True)
 
@@ -88,13 +93,14 @@ async def on_habit(
 ) -> None:
     _, raw_id, code = (callback.data or "").split(":")
     result = await answer_habit_check(session, db_user.id, int(raw_id), code, clock.now())
+    notice = await text(session, "progress.cb_already") if result.status == "already" else None
     await session.commit()
     message = callback.message
     if result.status != "denied" and message is not None and result.text:
         await edit_text(bot, message.chat.id, message.message_id, result.text, result.reply_markup)
     if result.offer_id is not None:
         await _send_queued(bot, session, session_factory, clock, f"offer:{result.offer_id}", settings)
-    await callback.answer(await text(session, "progress.cb_already") if result.status == "already" else None)
+    await callback.answer(notice)
 
 
 async def cmd_challenges(
@@ -120,7 +126,9 @@ async def _markable(session: AsyncSession, user_id: int, week: int) -> bool:
 async def on_challenges_open(callback: CallbackQuery, bot: Bot, session: AsyncSession, db_user: TelegramUser) -> None:
     week = int((callback.data or "").removeprefix(CB_CHALLENGE))
     if callback.message is None or not await _markable(session, db_user.id, week):
-        await callback.answer(await text(session, "progress.cb_challenge_unavailable"))
+        notice = await text(session, "progress.cb_challenge_unavailable")
+        await session.commit()
+        await callback.answer(notice)
         return
     body, markup = await build_challenges_message(session, db_user.id, week)
     await session.commit()
@@ -134,24 +142,28 @@ async def on_challenge(
 ) -> None:
     raw_week, direction = (callback.data or "").removeprefix(CB_CHALLENGE).split(":")
     week = int(raw_week)
-    now = clock.now()
-    result = await complete_challenge(session, db_user.id, week, direction, now)
+    result = await complete_challenge(session, db_user.id, week, direction, clock.now())
     await session.commit()
     message = callback.message
     # Перерисовываем и после отказа: челлендж могли убрать, пока сообщение висело в чате.
+    view = None
     if message is not None and await _markable(session, db_user.id, week):
-        await edit_text(bot, message.chat.id, message.message_id,
-                        *await build_challenges_message(session, db_user.id, week))
-    if result.status == "ok":
-        for checklist_id in (await session.scalars(select(Checklist.id).where(
-            Checklist.user_id == db_user.id, Checklist.program_week == week, Checklist.closed_at.is_(None),
-            Checklist.message_id.is_not(None),
-        ))).all():
-            await redraw_checklist(bot, session, checklist_id, now)
-        await flush_user_outbox(bot, session_factory, clock, db_user.id, settings=settings, habits_only=True)
+        view = await build_challenges_message(session, db_user.id, week)
+    checklist_ids = (await session.scalars(select(Checklist.id).where(
+        Checklist.user_id == db_user.id, Checklist.program_week == week, Checklist.closed_at.is_(None),
+        Checklist.message_id.is_not(None),
+    ))).all() if result.status == "ok" else ()
     key = {"ok": "progress.cb_challenge_done", "already": "progress.cb_challenge_already"}.get(
         result.status, "progress.cb_challenge_unavailable")
-    await callback.answer(await text(session, key))
+    notice = await text(session, key)
+    await session.commit()
+    await answer_callback(callback, notice)
+    if view is not None:
+        await edit_text(bot, message.chat.id, message.message_id, *view)
+    for checklist_id in checklist_ids:
+        await show_checklist(bot, session_factory, checklist_id, clock)
+    if result.status == "ok":
+        await flush_user_outbox(bot, session_factory, clock, db_user.id, settings=settings, habits_only=True)
 
 
 def make_router() -> Router:

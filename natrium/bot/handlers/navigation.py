@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from natrium.bot import keyboards as kb
 from natrium.bot.miniapp import LABELS, Page, page_keyboard
 from natrium.bot.screens import access_status_text
+from natrium.bot.telegram_io import answer_callback
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import TelegramUser, UserProfile
@@ -67,6 +68,7 @@ async def send_page(
     profile = await get_profile(session, db_user.id)
     status = await get_access_status(session, db_user.id, now=clock.now())
     body, markup = await entry_screen(page, session, db_user.id, profile, status, settings)
+    await session.commit()  # соединение с базой не ждёт ответа Telegram
     await message.answer(body, reply_markup=markup)
 
 
@@ -85,7 +87,8 @@ async def on_menu_button(
 async def on_old_button(
     callback: CallbackQuery, session: AsyncSession, db_user: TelegramUser, clock: Clock, settings: Settings,
 ) -> None:
-    await callback.answer()
+    await session.commit()
+    await answer_callback(callback)
     if not isinstance(callback.message, Message):
         return
     data = callback.data or ""

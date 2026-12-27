@@ -22,7 +22,9 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
     TelegramServerError,
 )
-from aiogram.types import InlineKeyboardMarkup, InputFile, InputMediaPhoto, ReplyKeyboardMarkup, ReplyParameters
+from aiogram.types import (
+    CallbackQuery, InlineKeyboardMarkup, InputFile, InputMediaPhoto, ReplyKeyboardMarkup, ReplyParameters,
+)
 
 from natrium.runtime_health import record_tick_error
 
@@ -55,6 +57,17 @@ def classify(exc: BaseException) -> Outcome:
         return Outcome("failed", error=type(exc).__name__, unreachable=unreachable)
     record_tick_error()
     return Outcome("uncertain", error="unexpected Telegram error")
+
+
+async def answer_callback(callback: CallbackQuery, text: str | None = None) -> Outcome:
+    """Ответ на нажатие (best effort): поздний ответ Telegram не принимает, но остальная работа должна пройти."""
+    try:
+        await callback.answer(text)
+    except Exception as exc:  # noqa: BLE001
+        outcome = classify(exc)
+        log.warning("answer_callback_query: %s (%s)", outcome.kind, outcome.error)
+        return outcome
+    return Outcome("ok")
 
 
 async def send_text(

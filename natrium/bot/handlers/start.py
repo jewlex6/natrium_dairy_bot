@@ -20,12 +20,14 @@ async def cmd_start(
     profile = await get_profile(session, db_user.id)
     status = await get_access_status(session, db_user.id, now=clock.now())
     if status.is_active and profile is not None and profile.onboarding_completed_at is not None:
+        await session.commit()  # соединение с базой не ждёт ответа Telegram
         await message.answer(
             "Открой «Натриум» кнопкой ниже. Чек-лист можно открыть командой /checklist.",
             reply_markup=kb.habit_menu(),
         )
         return
     body, markup = await entry_screen("home", session, db_user.id, profile, status, settings)
+    await session.commit()
     await message.answer(body, reply_markup=markup)
 
 

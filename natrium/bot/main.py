@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from natrium.bot.app import build_dispatcher
 from natrium.bot.background import BackgroundJobs
+from natrium.bot.checklist_message import stop_redraws
 from natrium.bot.client import make_bot
 from natrium.bot.scheduler import ChecklistScheduler
 from natrium.clock import SystemClock
@@ -22,13 +23,18 @@ from natrium.runtime_logging import protect_runtime_logs
 
 log = logging.getLogger("natrium.bot")
 
+UPDATE_LIMIT = 20  # столько апдейтов обрабатывается сразу, остальные ждут очереди
+# По два соединения на апдейт (сессия хендлера и отправка очереди), остальное — блокировке poller,
+# планировщику и отложенным правкам. С пулами Mini App и админки (по 15) укладывается в 100 у PostgreSQL.
+POOL_SIZE = UPDATE_LIMIT * 2 + 5
+
 
 async def main() -> None:
     settings = get_settings()
     if settings.bot_token is None or not settings.bot_token.get_secret_value():
         raise ServiceNotReady("BOT_TOKEN не задан")
 
-    engine = make_engine(settings.database_url, hide_parameters=True)
+    engine = make_engine(settings.database_url, hide_parameters=True, pool_size=POOL_SIZE, max_overflow=0)
     try:
         async with hold_poller_lock(engine) as connection:
             await run_with_lock(engine, connection, settings)
@@ -93,9 +99,11 @@ async def run_service(engine: AsyncEngine, settings: Settings, dp: Dispatcher, j
         log.info("Запущен poller")
         await dp.start_polling(
             bot, allowed_updates=dp.resolve_used_update_types(), close_bot_session=False, tasks_shutdown_timeout=0,
+            tasks_concurrency_limit=UPDATE_LIMIT,
         )
     finally:
         await jobs.stop()
+        await stop_redraws()
         await bot.session.close()
 
 

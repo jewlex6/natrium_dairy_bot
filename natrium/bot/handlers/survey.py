@@ -22,10 +22,11 @@ async def on_survey(
 ) -> None:
     _, raw_id, question, option = (callback.data or "").split(":")
     result = await answer_survey(session, db_user.id, int(raw_id), question, option, clock.now(), settings)
+    notice = await text(session, "survey.cb_already") if result.status == "already" else None
     await session.commit()
     if callback.message is not None and result.text:
         await edit_text(bot, callback.message.chat.id, callback.message.message_id, result.text, result.reply_markup)
-    await callback.answer(await text(session, "survey.cb_already") if result.status == "already" else None)
+    await callback.answer(notice)
 
 
 def make_router() -> Router:

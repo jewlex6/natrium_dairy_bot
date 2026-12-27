@@ -1,4 +1,7 @@
-"""Отметки в чек-листе, повторное открытие (/checklist, «📋 Чек-лист», «Открыть чек-лист» из напоминания)."""
+"""Отметки в чек-листе, повторное открытие (/checklist, «📋 Чек-лист», «Открыть чек-лист» из напоминания).
+
+Перед каждым вызовом Telegram транзакция завершена: соединение с базой не ждёт сети.
+"""
 
 import logging
 from asyncio import Lock
@@ -14,7 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.bot import keyboards as kb
-from natrium.bot.checklist_message import build_message, redraw_checklist
+from natrium.bot.checklist_message import build_message, show_checklist
 from natrium.bot.checklist_view import CB_OPEN, workout_keyboard
 from natrium.bot.handlers.navigation import check_access_keyboard, entry_screen, send_page
 from natrium.bot.menu_screens import is_tasks_message
@@ -23,7 +26,7 @@ from natrium.bot.outbox_sender import flush_user_outbox
 from natrium.bot.screens import (
     NO_SLOT_BEFORE_END, access_status_text, describe_slot, slot_within_access, stage_timing_text,
 )
-from natrium.bot.telegram_io import edit_text, send_text
+from natrium.bot.telegram_io import answer_callback, edit_text, send_text
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import Assignment, Checklist, ChecklistLine, Direction, TelegramUser
@@ -59,6 +62,7 @@ async def _send_summary(bot: Bot, session: AsyncSession, checklist_id: int, now)
     """Итог дня (at-most-once): состояние `sending` уже закоммичено при захвате."""
     body = await build_day_summary(session, checklist_id, now=now)
     cl = await session.get(Checklist, checklist_id, populate_existing=True)
+    await session.commit()
     if body is None or cl is None:
         return
     outcome = await send_text(bot, cl.chat_id, body)
@@ -83,6 +87,7 @@ async def on_mark(
         # Типизированный ответ всё равно проходит через выбор и подтверждение.
         snap, line = await _workout_line(session, db_user.id, int(raw_line), now)
         if snap is not None and line is not None:
+            await session.commit()
             await _begin_workout(callback, bot, state, snap, line)
             return
     result = await mark_line(session, user_id=db_user.id, line_id=int(raw_line), action=action, now=now)
@@ -93,26 +98,25 @@ async def _finish_mark(
     callback: CallbackQuery, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
     db_user: TelegramUser, clock: Clock, settings: Settings, result: MarkResult, now,
 ) -> None:
-    phrase = None
+    notice = None
     if result.status == "ok" and result.reaction:
-        phrase = await choose_praise(session, db_user.id, result.reaction)  # last_praise пишется до commit
+        notice = await choose_praise(session, db_user.id, result.reaction)  # last_praise пишется до commit
+    elif notice_key := {"expired": "checklist.cb_expired", "already": "checklist.cb_already"}.get(result.status):
+        notice = await text(session, notice_key)
     await session.commit()  # состояние зафиксировано до любых вызовов Telegram
+    # Кнопка перестаёт крутиться сразу, не дожидаясь перерисовки, итога дня и очереди сообщений.
+    await answer_callback(callback, notice)
     if result.status == "denied" or result.checklist_id is None:
-        await callback.answer()
         return
 
     if callback.message is not None:
-        built = await build_message(session, result.checklist_id, now=now)
-        if built is not None:
-            await edit_text(bot, callback.message.chat.id, callback.message.message_id, *built)
+        await show_checklist(
+            bot, session_factory, result.checklist_id, clock, message_id=callback.message.message_id)
     for other in result.redraw_checklist_ids:
-        await redraw_checklist(bot, session, other, now)
+        await show_checklist(bot, session_factory, other, clock)
     if result.summary_claimed:
         await _send_summary(bot, session, result.checklist_id, now)
     await flush_user_outbox(bot, session_factory, clock, db_user.id, settings=settings, habits_only=True)
-
-    notice_key = {"expired": "checklist.cb_expired", "already": "checklist.cb_already"}.get(result.status)
-    await callback.answer(await text(session, notice_key) if notice_key else phrase)
 
 
 async def _workout_line(
@@ -148,7 +152,8 @@ async def _redirect_old_tasks(
 ) -> bool:
     if not isinstance(callback.message, Message) or not is_tasks_message(callback.message):
         return False
-    await callback.answer()
+    await session.commit()
+    await answer_callback(callback)
     await send_page(callback.message, "tasks", session, user, clock, settings)
     return True
 
@@ -186,6 +191,7 @@ async def on_workout(
     now = clock.now()
     if step == ["w"]:
         snap, line = await _workout_line(session, db_user.id, line_id, now)
+        await session.commit()
         if snap is None or line is None:
             await callback.answer("Эта отметка уже недоступна")
             return
@@ -202,27 +208,30 @@ async def on_workout(
             not draft or draft["line"] != line_id or draft["token"] != token
             or draft["message"] != message.message_id
         ):
+            await session.commit()
             await callback.answer("Этот выбор уже закрыт")
             return
         snap, line = await _workout_line(session, db_user.id, line_id, now)
         if snap is None or line is None:
+            await session.commit()
             await state.update_data({_WORKOUT_DRAFT: None})
             await callback.answer("Эта отметка уже недоступна")
             return
         if action == "x" or snap.closed or line.answer is not None or line.assignment_id != draft["assignment"]:
+            await session.commit()
             await state.update_data({_WORKOUT_DRAFT: None})
-            built = await build_message(session, snap.checklist_id, now=now)
-            if built is not None:
-                await edit_text(bot, message.chat.id, message.message_id, *built)
+            await show_checklist(bot, session_factory, snap.checklist_id, clock, message_id=message.message_id)
             await callback.answer()
             return
         workout_type = {"s": "strength", "o": "other"}.get(action)
         if workout_type is not None and draft["type"] in (None, workout_type):
+            await session.commit()
             await state.update_data({_WORKOUT_DRAFT: {**draft, "type": workout_type}})
             await _show_workout_choice(bot, message, snap, line, token, workout_type)
             await callback.answer()
             return
         if action != "y" or draft["type"] is None:
+            await session.commit()
             await callback.answer()
             return
         result = await mark_line(
@@ -237,6 +246,7 @@ async def on_workout(
 
 async def _resend(bot: Bot, session: AsyncSession, cl: Checklist, now, *, notice: str = "") -> bool:
     built = await build_message(session, cl.id, now=now)
+    await session.commit()
     if built is None:
         return False
     body, markup = built
@@ -259,6 +269,7 @@ async def show_open_checklists(
     profile = await get_profile(session, user.id)
     if profile is None or profile.onboarding_completed_at is None:
         body, markup = await entry_screen("onboarding", session, user.id, profile, status, settings)
+        await session.commit()
         await send_text(bot, chat_id, body, markup)
         return
     access = await access_status_text(session, status, settings)
@@ -282,6 +293,7 @@ async def show_open_checklists(
                 body = f"Открытых чек-листов сейчас нет. {NO_SLOT_BEFORE_END}"
             notice = f"{body}\n\n{notice}"
         markup = None if status.is_active else check_access_keyboard(settings, profile)
+        await session.commit()
         await send_text(bot, chat_id, notice, markup)
     if not status.is_active:
         return
@@ -291,6 +303,7 @@ async def show_open_checklists(
         assert direction is not None
         body = await text(session, "progress.pending_setup", emoji=direction.emoji, title=a.level_snapshot["title"])
         markup = page_keyboard(settings.diary_url, "tasks", label=await text(session, "progress.btn.setup"))
+        await session.commit()
         await send_text(bot, chat_id, body, markup)
 
 
@@ -305,15 +318,19 @@ async def on_open(callback: CallbackQuery, bot: Bot, session: AsyncSession, db_u
     checklist_id = int((callback.data or "").removeprefix(CB_OPEN))
     cl = await session.get(Checklist, checklist_id, populate_existing=True)
     if cl is None or cl.user_id != db_user.id:
+        await session.commit()
         await callback.answer()
         return
     if cl.closed_at is not None or now >= cl.deadline_at:
-        await callback.answer(await text(session, "checklist.cb_expired"))
+        notice = await text(session, "checklist.cb_expired")
+        await session.commit()
+        await callback.answer(notice)
         return
     for eligible in await open_checklists(session, db_user.id, now=now):
         if eligible.id == checklist_id:
             await _resend(bot, session, eligible, now)
             break
+    await session.commit()
     await callback.answer()
 
 
