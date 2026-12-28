@@ -150,6 +150,8 @@ SECTIONS: tuple[Section, ...] = (
             ), strict=True))),
 
     Section("access", "chat", "Доступ", "Ответы и сообщения бота о том, открыт ли доступ.", _keys("access.")),
+    Section("fallback", "chat", "Непонятное сообщение", "Ответ на текст, стикер или голосовое вне команд.",
+            _keys("bot.")),
     Section("checklist", "chat", "Чек-лист", "Ежедневный чек-лист и напоминание о нём.", _keys("checklist.")),
     Section("rewards", "chat", "Награды и статусы", "Очки, серия и достижения в сообщениях бота.",
             _keys("rewards.")),

@@ -26,6 +26,8 @@ export default defineConfig({
   plugins: [devFixtures()],
   build: {
     modulePreload: false,
+    // Старые WebView Telegram: iOS 15.0 и Chrome 87. CSS понижается под те же версии.
+    target: ['chrome87', 'edge88', 'firefox78', 'safari15', 'ios15'],
     // preview.html — экран для редактора уровня в админке; Mini App открывает только index.html.
     rolldownOptions: {
       input: [resolve(import.meta.dirname, 'index.html'), resolve(import.meta.dirname, 'preview.html')],

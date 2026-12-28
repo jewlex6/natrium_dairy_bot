@@ -82,7 +82,7 @@ def format_time(at: time) -> str:
     return f"{at.hour}:{at.minute:02d}"
 
 
-_TIME_RE = re.compile(r"^\s*(\d{1,2})(?:\s*[:.\s]\s*(\d{1,2}))?\s*$")
+_TIME_RE = re.compile(r"^\s*([0-9]{1,2})(?:\s*[:.\s]\s*([0-9]{1,2}))?\s*$")
 
 
 def parse_time(raw: str) -> time | None:

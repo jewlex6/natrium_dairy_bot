@@ -20,7 +20,7 @@ from natrium.services.path import level_infos, snapshot_difficulty
 from natrium.services.progression_outbox import enqueue_message
 from natrium.services.rewards import get_rewards
 from natrium.services.rewards_rules import POINTS
-from natrium.services.timezone_detect import iana_zones
+from natrium.services.timezone_detect import OLD_ZONES, canonical_zone, iana_zones
 from natrium.services.timezones import TIMEZONES, tz_label
 
 PROFILE_STEPS = ("timezone", "mode", "time", "goal_long", "goal_short")
@@ -59,7 +59,7 @@ async def onboarding_back(ctx: HabitContext, previous: str, _value: str | None) 
 
 
 async def save_timezone(ctx: HabitContext, value: str | None) -> None:
-    zone = value.strip() if value is not None else ctx.profile.timezone
+    zone = canonical_zone(value.strip() if value is not None else ctx.profile.timezone)
     if len(zone) > 64 or zone not in iana_zones():
         raise HabitError(ctx.t("app.error.choose_zone"))
     ctx.profile.timezone = zone
@@ -124,7 +124,8 @@ def local_clock(ctx: HabitContext, zone: str) -> str:
 
 
 def timezone_card(ctx: HabitContext, *, first_step: bool = False) -> Card:
-    current_zone = ctx.profile.timezone if ctx.profile.timezone in iana_zones() else None
+    saved_zone = canonical_zone(ctx.profile.timezone)
+    current_zone = saved_zone if saved_zone in iana_zones() else None
     field = ctx.input(
         ctx.t("app.settings.zone_title"), "timezone", "timezone", partial(save_timezone, ctx),
         value=None if first_step else current_zone,
@@ -138,7 +139,7 @@ def timezone_card(ctx: HabitContext, *, first_step: bool = False) -> Card:
         title=ctx.t("app.settings.zone_title"), field=field, actions=keep,
         view=TimezoneView(
             value=current_zone, label=tz_label(current_zone, ctx.now) if current_zone else None,
-            now=local_clock(ctx, current_zone) if current_zone else None, field=field,
+            now=local_clock(ctx, current_zone) if current_zone else None, field=field, aliases=OLD_ZONES,
             detect=ctx.button(ctx.t("app.settings.detect_zone"), "detect-zone", reject_detect),
         ),
     )
@@ -426,7 +427,7 @@ async def setup_cards(ctx: HabitContext, a: Assignment, direction: Direction) ->
         heading_text = "Завершить настройку"
         controls = {"actions": [button(ctx.t("app.setup.finish"), "finish", primary=True)]}
     else:
-        raise HabitError(ctx.t("app.error.card_unavailable"), 409)
+        raise HabitError(ctx.t("app.error.card_unavailable"), 409, explain=True)
     note = controls.pop("note", None)
     return [Card(
         title=details_title, text="\n\n".join(filter(None, (details_text, heading_text, note))), metrics=[goal],
@@ -550,7 +551,7 @@ async def onboarding_screen(ctx: HabitContext) -> Screen:
             name = "prep" if prep_step else "tasks"
             hero = (ctx.t(f"app.onboarding.{name}_head"), ctx.t(f"app.onboarding.{name}_text"))
     else:
-        raise HabitError(ctx.t("app.error.step_unavailable"), 409)
+        raise HabitError(ctx.t("app.error.step_unavailable"), 409, explain=True)
     title, hero_text = hero
     back = None
     if step in PROFILE_STEPS[1:]:

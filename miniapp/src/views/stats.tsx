@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import type { View } from '../api'
 import { viewOf } from '../contract'
 import { plural, t } from '../texts'
+import { closeDialog, openDialog } from '../dialog'
 import { useEnv } from './context'
 import { ActionButton, WeekBell } from './parts'
 
@@ -79,10 +80,10 @@ function FreezeConfirm({ view, onClose }: { view: Of<'freeze_purchase'>; onClose
 /** Окно покупки. */
 function FreezeDialog({ view, onClose }: { view: Of<'freeze_purchase'>; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const close = () => dialog.current?.close()
+  const close = () => dialog.current && closeDialog(dialog.current)
   useEffect(() => {
     const node = dialog.current
-    if (node && !node.open) node.showModal()
+    if (node) openDialog(node)
   }, [])
   return (
     <dialog ref={dialog} className="freeze-dialog" aria-labelledby="freeze-dialog-title" onClose={onClose}

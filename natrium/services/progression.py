@@ -51,7 +51,14 @@ from natrium.services.challenges import (
     complete_challenge as complete_challenge,
     current_challenges as current_challenges,
 )
-from natrium.services.checklists import compose_line, postponed_assignment_ids, week_done_counts
+from natrium.services.checklists import (
+    complete_checklist,
+    compose_line,
+    drop_empty_pending,
+    postponed_assignment_ids,
+    renumber_lines,
+    week_done_counts,
+)
 from natrium.services.events import record_event
 from natrium.services.level_sync import allowed_frequencies, refresh_terms
 from natrium.services.progression_messages import (
@@ -201,26 +208,16 @@ async def _upsert_direction_week(session: AsyncSession, a: Assignment, week: int
 
 # --- строки чек-листа при применении решения внутри начатой недели -----------------------------------------
 
-async def _renumber(session: AsyncSession, checklist_id: int) -> None:
-    rows = (await session.execute(
-        select(ChecklistLine, Direction.position)
-        .join(Direction, Direction.code == ChecklistLine.direction_code)
-        .where(ChecklistLine.checklist_id == checklist_id).order_by(Direction.position)
-    )).all()
-    for n, (line, _) in enumerate(rows, 1):
-        if line.position != n:
-            line.position = n
-
-
 async def sync_direction_lines(
-    session: AsyncSession, user_id: int, week: int, direction: str, now: datetime
+    session: AsyncSession, user_id: int, week: int, direction: str, now: datetime, *, immediate: bool = True,
 ) -> list[int]:
     """Перепривязка строк направления в выданных чек-листах недели к действующему назначению (rebind).
 
     Отвеченные строки сохраняют ответ и текст, но засчитываются новому назначению; неотвеченные пересобираются
     по правилам состава строк (вид, обязательность, текст Плана Б), недельные могут исчезнуть. Недостающая строка
     добавляется в чек-лист, где уже есть другие строки. Возвращает id чек-листов с доставленным сообщением
-    для перерисовки.
+    для перерисовки. Чек-лист, где не осталось неотвеченных обязательных строк, завершается; вызывающий держит
+    `user_rewards` (immediate — действие ученика, итог дня не ждёт утра).
     """
     a = await session.scalar(
         select(Assignment).where(Assignment.user_id == user_id, Assignment.direction_code == direction,
@@ -273,14 +270,10 @@ async def sync_direction_lines(
             line.assignment_id = a.id
         if changed:
             await session.flush()
-            await _renumber(session, cl.id)
-            unanswered_required = await session.scalar(
-                select(func.count()).select_from(ChecklistLine).where(
-                    ChecklistLine.checklist_id == cl.id, ChecklistLine.required.is_(True),
-                    ChecklistLine.answer.is_(None))
-            )
-            if unanswered_required == 0 and cl.completed_at is None and cl.delivery_state != "pending":
-                cl.completed_at = now
+            await renumber_lines(session, cl.id)
+            await drop_empty_pending(session, cl)
+            if cl.delivery_state != "pending":
+                await complete_checklist(session, cl, now=now, immediate=immediate)
             if cl.message_id is not None:
                 redraw.append(cl.id)
     await session.flush()
@@ -311,9 +304,12 @@ async def _supersede_habits(session: AsyncSession, new: Assignment) -> None:
 
 async def _transition(
     session: AsyncSession, user_id: int, week: int, now: datetime, *, live: bool,
-    extra_directions: Iterable[str] = (),
+    extra_directions: Iterable[str] = (), immediate: bool = True,
 ) -> list[int]:
-    """Применяет к неделе всё, что назначено на неё и раньше (§6). live — неделя уже начата: строки перепривязываются."""
+    """Применяет к неделе всё, что назначено на неё и раньше (§6). live — неделя уже начата: строки перепривязываются.
+
+    При live чек-лист может завершиться: вызывающий берёт `user_rewards` сразу после профиля, до назначений.
+    """
     assignments = list((await session.scalars(
         select(Assignment)
         .where(Assignment.user_id == user_id, Assignment.status.in_(LIVE_STATUSES))
@@ -382,7 +378,7 @@ async def _transition(
     redraw: list[int] = []
     if live:
         for code in sorted(touched):
-            redraw.extend(await sync_direction_lines(session, user_id, week, code, now))
+            redraw.extend(await sync_direction_lines(session, user_id, week, code, now, immediate=immediate))
     return list(dict.fromkeys(redraw))
 
 
@@ -395,6 +391,8 @@ async def apply_now(
     session: AsyncSession, user_id: int, now: datetime, *, directions: Iterable[str] = ()
 ) -> list[int]:
     """Применить ожидающее в уже начатой неделе (E == M). Возвращает id чек-листов для перерисовки."""
+    if await lock_profile(session, user_id) is not None:
+        await get_rewards(session, user_id)  # порядок блокировок: профиль → награды → назначения
     eff = await effective_week(session, user_id, now)
     if not eff.started:
         return []
@@ -411,6 +409,7 @@ class ScheduleResult:
 async def schedule_assignment(session: AsyncSession, a: Assignment, *, now: datetime) -> ScheduleResult:
     """Завершённая карточка нового уровня: setup → scheduled с недели E; в начатой неделе — сразу применяется."""
     await lock_profile(session, a.user_id)
+    await get_rewards(session, a.user_id)  # порядок блокировок: профиль → награды → назначения
     eff = await effective_week(session, a.user_id, now)
     a.status, a.starts_program_week = "scheduled", eff.week
     await session.flush()
@@ -568,7 +567,7 @@ async def _close_week(session: AsyncSession, profile: UserProfile, week: int, no
         eff = await effective_week(session, user_id, now)
         if eff.started:
             redraw = await _transition(session, user_id, eff.week, now, live=True,
-                                       extra_directions=ctx.live_directions)
+                                       extra_directions=ctx.live_directions, immediate=False)
 
     await _habit_checks(session, ctx, assignments)
     await _finish_week(session, ctx, rows, days, completed, excused)
@@ -843,18 +842,11 @@ async def _enqueue_stage_outcome(session: AsyncSession, ctx: _Ctx, stage_data: d
 # --- ответы пользователя ----------------------------------------------------------------------------------------------
 
 @dataclass
-class Followup:
-    body: str
-    reply_markup: InlineKeyboardMarkup | None = None
-
-
-@dataclass
 class OfferResult:
     status: str  # ok | expired | denied | already
     settle_text: str | None = None  # во что превратить сообщение с предложением
     reply_markup: InlineKeyboardMarkup | None = None  # оставшиеся кнопки (например, после «Советы»)
     redraw_checklist_ids: list[int] = field(default_factory=list)
-    followups: list[Followup] = field(default_factory=list)
 
 
 async def answer_offer(session: AsyncSession, user_id: int, offer_id: int, option: str, now: datetime) -> OfferResult:

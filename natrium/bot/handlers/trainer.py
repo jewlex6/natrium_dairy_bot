@@ -2,11 +2,14 @@
 
 from aiogram import Bot, Router
 from aiogram.dispatcher.event.bases import SkipHandler
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from natrium.bot.handlers.navigation import repeated_album_item
 from natrium.bot.handlers.start import cmd_start
+from natrium.bot.text_limits import utf16_len
 from natrium.bot.trainer_sender import flush_notifications
 from natrium.clock import Clock
 from natrium.config import Settings
@@ -17,7 +20,7 @@ from natrium.services.stats import display_week
 from natrium.services.texts import load_texts, render
 
 MAX_LINES = 30
-MAX_LENGTH = 4096
+MAX_LENGTH = 4096  # единиц UTF-16
 RESERVE = 200  # место под «ещё N»
 
 
@@ -28,7 +31,7 @@ async def trainer_screen(session: AsyncSession, trainer_id: int) -> str:
     students = (await session.scalars(
         select(TelegramUser).where(own).order_by(TelegramUser.first_name, TelegramUser.id).limit(MAX_LINES)
     )).all()
-    room = MAX_LENGTH - RESERVE - len(render(texts["trainer.screen"], count=count, students=""))
+    room = MAX_LENGTH - RESERVE - utf16_len(render(texts["trainer.screen"], count=count, students=""))
     lines: list[str] = []
     for student in students:
         week = await display_week(session, student.id)
@@ -38,9 +41,9 @@ async def trainer_screen(session: AsyncSession, trainer_id: int) -> str:
             username=f" (@{student.username})" if student.username and student.first_name else "",
             stage=stage, stage_name=stage_title(stage), week=week,
         )
-        if len(line) + 1 > room:
+        if utf16_len(line) + 1 > room:
             break
-        room -= len(line) + 1
+        room -= utf16_len(line) + 1
         lines.append(line)
     if count > len(lines):
         lines.append(render(texts["trainer.more"], count=count - len(lines)))
@@ -53,13 +56,13 @@ async def is_trainer(message: Message, trainer: Trainer | None = None) -> bool:
 
 async def on_trainer_message(
     message: Message, bot: Bot, session: AsyncSession, session_factory: async_sessionmaker[AsyncSession],
-    db_user: TelegramUser, trainer: Trainer, clock: Clock, settings: Settings,
+    db_user: TelegramUser, trainer: Trainer, clock: Clock, settings: Settings, state: FSMContext,
 ) -> None:
     words = (message.text or "").split(maxsplit=1)
     start = bool(words) and words[0].partition("@")[0] == "/start"
     active = (await get_access_status(session, db_user.id, now=clock.now())).is_active
     trainer_id = trainer.id
-    if start or not active:
+    if start or (not active and not await repeated_album_item(message, state)):
         body = await trainer_screen(session, trainer_id)
         await session.commit()  # изменения тренера зафиксированы до вызова Telegram
         await message.answer(body)

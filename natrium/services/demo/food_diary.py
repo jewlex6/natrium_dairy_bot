@@ -12,6 +12,7 @@ from natrium.services import food_journal, progression
 from natrium.services.access import get_access_status
 from natrium.services.demo.guard import DemoError, ensure_demo
 from natrium.services.level_variants import MAIN_VARIANT
+from natrium.services.rewards import get_rewards
 from natrium.services.users import lock_telegram_user
 
 
@@ -24,6 +25,7 @@ async def open_food_diary(session: AsyncSession, user: TelegramUser, now: dateti
         raise DemoError("Настройка программы не завершена: пройдите онбординг в приложении или подготовьте сценарий.")
     if not (await get_access_status(session, user.id, now=now)).is_active:
         raise DemoError("Нет активного доступа: выдайте его в карточке ученика и повторите.")
+    await get_rewards(session, user.id)  # порядок блокировок: профиль → награды → назначения
     if (await food_journal.get_access(session, user.id, now)).is_open:
         await food_journal.announce_open(session, user.id, now, immediate=True, repeat=True)
         return "Дневник уже открыт: данные не менялись, объявление отправлено ещё раз."

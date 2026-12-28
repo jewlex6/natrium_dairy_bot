@@ -62,9 +62,6 @@ async def on_offer(
                             with_task_links(result.reply_markup, settings.diary_url))
         for checklist_id in result.redraw_checklist_ids:
             await show_checklist(bot, session_factory, checklist_id, clock)
-        for followup in result.followups:
-            await send_text(bot, message.chat.id if message is not None else db_user.telegram_id,
-                            followup.body, with_task_links(followup.reply_markup, settings.diary_url))
         await callback.answer(phrase)
     elif result.status == "already":
         await callback.answer(notice)

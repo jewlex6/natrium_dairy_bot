@@ -17,12 +17,13 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from natrium.bot import keyboards as kb
-from natrium.bot.handlers.navigation import send_page
+from natrium.bot.handlers.navigation import repeated_album_item, send_page
 from natrium.bot.middlewares import NAVIGATION_BUTTONS
 from natrium.bot.miniapp import web_app
 from natrium.bot.telegram_io import (
     answer_callback, delete_message, edit_text, send_media_group, send_photo, send_text,
 )
+from natrium.bot.text_limits import clip, utf16_len
 from natrium.clock import Clock
 from natrium.config import Settings
 from natrium.models import TelegramUser
@@ -40,20 +41,6 @@ SCREEN_KEY = "fj_screen"  # id сообщений текущего экрана 
 LOCKED_ALBUM_KEY = "fj_locked_album"
 PROMPT_KEY = "fj_prompt"  # последнее сообщение с вопросом или карточкой и его запись
 _screen_locks: WeakValueDictionary[StorageKey, Lock] = WeakValueDictionary()
-
-
-def utf16_len(value: str) -> int:
-    return len(value.encode("utf-16-le")) // 2
-
-
-def clip(value: str, limit: int) -> str:
-    """Обрезка по лимиту Telegram (он считается в UTF-16)."""
-    if utf16_len(value) <= limit:
-        return value
-    value = value[:max(limit - 1, 0)]
-    while value and utf16_len(value) > limit - 1:
-        value = value[:-1]
-    return value.rstrip() + "…"
 
 
 def button(text: str, data: str) -> InlineKeyboardButton:
@@ -276,11 +263,14 @@ async def on_photo(
 
 
 async def on_image_file(
-    message: Message, bot: Bot, session: AsyncSession, db_user: TelegramUser, clock: Clock,
+    message: Message, bot: Bot, session: AsyncSession, db_user: TelegramUser, clock: Clock, state: FSMContext,
 ) -> None:
     access = await fj.get_access(session, db_user.id, clock.now())
+    if not access.is_open:
+        raise SkipHandler  # дневник закрыт: ответит общая подсказка
+    repeated = await repeated_album_item(message, state)
     await session.commit()
-    if access.is_open:
+    if not repeated:
         await send_text(bot, message.chat.id, "Отправь это изображение как фото, а не файлом, и я добавлю его в дневник.",
                         reply_to=message.message_id)
 

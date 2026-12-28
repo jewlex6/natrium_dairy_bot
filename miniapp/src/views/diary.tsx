@@ -3,6 +3,7 @@ import type { Action, View } from '../api'
 import { Icon } from '../icons'
 import { actionBlocked, useActivate, useEnv } from './context'
 import { t } from '../texts'
+import { closeDialog, openDialog } from '../dialog'
 import { ActionButton, Arrow, Ring } from './parts'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
@@ -76,18 +77,19 @@ function PhotoViewer({ photos, start, name, onClose }: { photos: string[]; start
   const shown = Math.min(index, photos.length - 1)
   const { url, failed, retry } = usePhoto(photos[shown])
   const many = photos.length > 1
+  const close = () => dialog.current && closeDialog(dialog.current)
   const step = (delta: number) => setIndex((shown + delta + photos.length) % photos.length)
 
   useEffect(() => {
     const node = dialog.current
-    if (node && !node.open) node.showModal()
+    if (node) openDialog(node)
   }, [])
 
   return (
     <dialog ref={dialog} className="viewer" aria-label={name} onClose={onClose}
       onClick={(event: MouseEvent<HTMLDialogElement>) => {
         // Тап по фону вокруг фото закрывает просмотр.
-        if (!(event.target as Element).closest('img, button')) dialog.current?.close()
+        if (!(event.target as Element).closest('img, button')) close()
       }}
       onKeyDown={(event: KeyboardEvent) => {
         if (many && event.key === 'ArrowLeft') step(-1)
@@ -101,7 +103,7 @@ function PhotoViewer({ photos, start, name, onClose }: { photos: string[]; start
       }}>
       <div className="viewer-top">
         <span role="status">{many ? `${shown + 1} / ${photos.length}` : ''}</span>
-        <button type="button" aria-label="Закрыть" onClick={() => dialog.current?.close()}>✕</button>
+        <button type="button" aria-label="Закрыть" onClick={close}>✕</button>
       </div>
       <div className="viewer-stage">
         {url ? <img src={url} alt={`Фото ${shown + 1} из ${photos.length}`} />

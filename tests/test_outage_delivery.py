@@ -177,7 +177,7 @@ async def test_manual_reopen_cancels_retry(world):
     assert len(_bodies(world)) == before
 
 
-async def test_reminder_and_summary_are_not_repeated_after_not_sent(world):
+async def test_reminder_is_not_repeated_and_summary_is_queued_after_not_sent(world):
     uid = await _user(world)
     await world.tick(SLOT)
     world.rec.fail_next(SendMessage, not_sent_error())
@@ -187,7 +187,9 @@ async def test_reminder_and_summary_are_not_repeated_after_not_sent(world):
     (line,) = await world.lines(cl.id)
     world.rec.fail_next(SendMessage, not_sent_error())
     await world.press(f"cl:{line.id}:d", message_id=cl.message_id)
-    assert (await _only(world, uid)).summary_state == "uncertain"
+    assert (await _only(world, uid)).summary_state is None  # точно не ушло: то же тело ждёт в очереди
+    (row,) = await db_all(world, BotOutbox, BotOutbox.kind == "day_summary")
+    assert row.state == "pending" and row.ref_key == f"day_summary:{cl.id}" and "Итог дня" in row.body
 
 
 async def test_closed_during_outage_is_redrawn_after_recovery(world):

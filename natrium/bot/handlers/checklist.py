@@ -5,6 +5,7 @@
 
 import logging
 from asyncio import Lock
+from datetime import timedelta
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -22,14 +23,15 @@ from natrium.bot.checklist_view import CB_OPEN, workout_keyboard
 from natrium.bot.handlers.navigation import check_access_keyboard, entry_screen, send_page
 from natrium.bot.menu_screens import is_tasks_message
 from natrium.bot.miniapp import page_keyboard
-from natrium.bot.outbox_sender import flush_user_outbox
+from natrium.bot.outbox_sender import NIGHT, NOT_SENT_PAUSE, flush_user_outbox
 from natrium.bot.screens import (
     NO_SLOT_BEFORE_END, access_status_text, describe_slot, slot_within_access, stage_timing_text,
 )
-from natrium.bot.telegram_io import answer_callback, edit_text, send_text
+from natrium.bot.telegram_io import Outcome, answer_callback, edit_text, send_text
+from natrium.bot.text_limits import utf16_len
 from natrium.clock import Clock
 from natrium.config import Settings
-from natrium.models import Assignment, Checklist, ChecklistLine, Direction, TelegramUser
+from natrium.models import Assignment, BotOutbox, Checklist, ChecklistLine, Direction, TelegramUser
 from natrium.services.access import get_access_status
 from natrium.services.checklists import (
     ChecklistSnapshot,
@@ -43,6 +45,7 @@ from natrium.services.checklists import (
 )
 from natrium.services.day_summary import build_day_summary
 from natrium.services.progression import pending_setup_assignments
+from natrium.services.progression_outbox import enqueue_message, morning_not_before
 from natrium.services.rewards import choose_praise
 from natrium.services.texts import format_moment, format_report_date, text
 from natrium.services.users import get_profile
@@ -66,12 +69,32 @@ async def _send_summary(bot: Bot, session: AsyncSession, checklist_id: int, now)
     if body is None or cl is None:
         return
     outcome = await send_text(bot, cl.chat_id, body)
-    # Итог дня не повторяется: not_sent для него то же, что неизвестный результат.
-    state = {"ok": "sent", "uncertain": "uncertain", "not_sent": "uncertain"}.get(outcome.kind, "failed")
+    if outcome.kind in ("retry_after", "not_sent"):
+        await _queue_summary(session, cl, body, outcome, now)
+        return
+    # Неизвестный результат не повторяется: итог мог дойти.
+    state = {"ok": "sent", "uncertain": "uncertain"}.get(outcome.kind, "failed")
     values: dict = {"summary_state": state}
     if outcome.ok:
         values["summary_sent_at"] = now
     await session.execute(update(Checklist).where(Checklist.id == checklist_id).values(**values))
+    await session.commit()
+
+
+async def _queue_summary(session: AsyncSession, cl: Checklist, body: str, outcome: Outcome, now) -> None:
+    """Итог точно не ушёл (лимит частоты или нет связи): то же тело уходит через очередь."""
+    pause = timedelta(seconds=outcome.retry_after) if outcome.kind == "retry_after" else NOT_SENT_PAUSE
+    profile = await get_profile(session, cl.user_id)
+    # Как в очереди: пометка last_error держит порядок сообщений, «night:» не даёт отложить ночной ответ до утра.
+    night = profile is not None and morning_not_before(now, profile.timezone) > now
+    error = f"{NIGHT}{outcome.error}" if night else outcome.error
+    outbox_id = await enqueue_message(
+        session, user_id=cl.user_id, kind="day_summary", ref_key=f"day_summary:{cl.id}", body=body,
+        not_before=now + pause,
+    )
+    if outbox_id is not None:
+        await session.execute(update(BotOutbox).where(BotOutbox.id == outbox_id).values(last_error=error))
+    await session.execute(update(Checklist).where(Checklist.id == cl.id).values(summary_state=None))
     await session.commit()
 
 
@@ -102,7 +125,8 @@ async def _finish_mark(
     notice = None
     if result.status == "ok" and result.reaction:
         notice = await choose_praise(session, db_user.id, result.reaction)  # last_praise пишется до commit
-    elif notice_key := {"expired": "checklist.cb_expired", "already": "checklist.cb_already"}.get(result.status):
+    elif notice_key := {"expired": "checklist.cb_expired", "already": "checklist.cb_already",
+                        "goal_met": "checklist.cb_goal_met"}.get(result.status):
         notice = await text(session, notice_key)
     await session.commit()  # состояние зафиксировано до любых вызовов Telegram
     # Кнопка перестаёт крутиться сразу, не дожидаясь перерисовки, итога дня и очереди сообщений.
@@ -251,7 +275,7 @@ async def _resend(bot: Bot, session: AsyncSession, cl: Checklist, now, *, notice
     if built is None:
         return False
     body, markup = built
-    if notice and len(body) + len(notice) + 2 > 4096:
+    if notice and utf16_len(body) + utf16_len(notice) + 2 > 4096:
         await send_text(bot, cl.chat_id, notice)
         notice = ""
     outcome = await send_text(bot, cl.chat_id, f"{body}\n\n{notice}" if notice else body, markup)

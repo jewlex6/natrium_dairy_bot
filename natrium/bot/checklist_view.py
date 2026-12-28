@@ -10,7 +10,8 @@ from natrium.services.texts import format_report_date, render
 from natrium.services.workouts import WORKOUT_LABELS
 
 VIEW_TEXT_KEYS = [
-    "checklist.title.morning", "checklist.title.evening", "checklist.closed", "checklist.excused", "challenges.count", "challenges.btn.open",
+    "checklist.title.morning", "checklist.title.evening", "checklist.closed", "checklist.excused",
+    "checklist.nothing_left", "challenges.count", "challenges.btn.open",
 ]
 CB_LINE = "cl:"  # cl:<line_id>:<d|n|p|f|e|w>
 CB_OPEN = "cl:open:"  # cl:open:<checklist_id>
@@ -60,6 +61,9 @@ def checklist_title(snap: ChecklistSnapshot, texts: dict[str, str]) -> str:
 
 def render_checklist_text(snap: ChecklistSnapshot, texts: dict[str, str]) -> str:
     parts = [checklist_title(snap, texts), "\n".join(render_line(line) for line in snap.lines)]
+    # Строки убраны после выдачи (цель недели выполнена). Первый день недели с челленджами выдаётся и без строк.
+    if not snap.lines and not (snap.week_day == 1 and snap.challenges):
+        parts.append(texts["checklist.nothing_left"])
     if snap.challenges:
         done = sum(c.completed for c in snap.challenges)
         parts.append(render(texts["challenges.count"], done=done, total=len(snap.challenges)))

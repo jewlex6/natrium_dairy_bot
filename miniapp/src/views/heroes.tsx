@@ -50,7 +50,7 @@ function Progress({ label, value, total }: { label: string; value: number; total
     <>
       <div className="stp"><span>{label}</span><b>{value} / {total}</b></div>
       <div className="bar" role="progressbar" aria-label={t('app.path.progress')} aria-valuemin={0} aria-valuemax={total} aria-valuenow={safe}>
-        <i style={{ width: `${(safe / total) * 100}%` }} />
+        <i style={{ width: `${total > 0 ? (safe / total) * 100 : 0}%` }} />
       </div>
     </>
   )

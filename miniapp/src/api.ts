@@ -138,7 +138,8 @@ export type View =
     hint_morning: string; hint_evening: string
   }
   | { type: 'time'; value: string; from: string; to: string; field: InputField }
-  | { type: 'timezone'; value?: string; label?: string; now?: string; field: InputField; detect?: Action }
+  /** `aliases` — старые имена поясов → действующие; нет в ответе прежнего сервера. */
+  | { type: 'timezone'; value?: string; label?: string; now?: string; field: InputField; detect?: Action; aliases?: Record<string, string> }
   | { type: 'reminders'; enabled: boolean; text: string; toggle: Action }
   | { type: 'goal'; style: 'bib' | 'note'; label: string; value?: string; field: InputField; skip?: Action }
   | {
@@ -206,10 +207,15 @@ export function httpsLink(value: string): string | undefined {
 
 export class HabitsError extends Error {
   readonly status: number
+  /** 409 с собственным текстом сервера: его показывают вместо общего «действие не выполнено». */
+  readonly explain: boolean
+  /** Действие точно отклонено, а не прошло только повторное чтение: проверять результат не нужно. */
+  rejected?: boolean
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, explain = false) {
     super(message)
     this.status = status
+    this.explain = explain
   }
 }
 
@@ -251,7 +257,8 @@ export function createHabitsApi(initData: string, send: typeof fetch = fetch) {
         const fallback = response.status === 401 ? t('app.state.fallback_session')
           : response.status === 403 ? t('app.state.fallback_access')
           : t('app.state.fallback_request')
-        throw new HabitsError(response.status, typeof data?.detail === 'string' && data.detail.trim() ? data.detail : fallback)
+        const detail = typeof data?.detail === 'string' && data.detail.trim() ? data.detail : fallback
+        throw new HabitsError(response.status, detail, data?.explain === true)
       }
       if (typeof data?.page !== 'string' || typeof data.title !== 'string' || !Array.isArray(data.cards)) {
         throw new HabitsError(0, t('app.state.bad_answer'))

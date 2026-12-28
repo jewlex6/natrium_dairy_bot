@@ -5,7 +5,9 @@ from aiogram.enums import ChatType
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from natrium.bot.errors import on_error
-from natrium.bot.handlers import checklist, delete_data, food_journal, navigation, progress, start, survey, trainer
+from natrium.bot.handlers import (
+    checklist, delete_data, fallback, food_journal, navigation, progress, start, survey, trainer,
+)
 from natrium.bot.middlewares import DbSessionMiddleware
 from natrium.clock import Clock
 from natrium.config import Settings
@@ -30,4 +32,5 @@ def build_dispatcher(
     dp.include_router(survey.make_router())
     dp.include_router(food_journal.make_router())
     dp.include_router(navigation.make_router())
+    dp.include_router(fallback.make_router())  # последним: всё, что никто не разобрал
     return dp

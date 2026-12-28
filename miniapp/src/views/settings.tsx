@@ -5,6 +5,7 @@ import { Icon } from '../icons'
 import { ActionButton, Check, ClockFace, DifficultyTag, LevelTag } from './parts'
 import { useActivate, useEnv, actionBlocked } from './context'
 import { t } from '../texts'
+import { serverZone } from '../zones'
 
 type Of<T extends View['type']> = Extract<View, { type: T }>
 
@@ -302,14 +303,6 @@ function detectZone() {
   }
 }
 
-function allZones(): string[] {
-  try {
-    return (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ?? []
-  } catch {
-    return []
-  }
-}
-
 function minutesIn(zone: string) {
   const time = zoneTime(zone)
   return time ? parseTime(time) : undefined
@@ -318,12 +311,16 @@ function minutesIn(zone: string) {
 export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card }) {
   const env = useEnv()
   const detected = useMemo(detectZone, [])
-  const zones = useMemo(allZones, [])
+  // Подсказки и проверка — по списку сервера: браузер знает имена, которых сервер не принимает.
+  const zones = view.field.options ?? []
+  const phone = detected === undefined ? undefined : serverZone(detected, view.field.options, view.aliases)
+  /** Пояс телефона определился, но сервер его не знает: выбирают вручную, без ✓ на чужом значении. */
+  const unknown = detected !== undefined && phone === undefined
   // В онбординге пояс на сервере — только значение по умолчанию: пользователь его ещё не подтвердил.
   const onboarding = env.page === 'onboarding'
   const saved = onboarding ? undefined : view.value || undefined
   // В онбординге сначала выбран пояс телефона (его показывает верхняя карточка), иначе — пояс с сервера.
-  const [selected, setSelected] = useState((onboarding ? detected ?? view.value : view.value) ?? '')
+  const [selected, setSelected] = useState((onboarding ? (unknown ? '' : phone ?? view.value) : view.value) ?? '')
   const [manual, setManual] = useState(!saved)
   const [query, setQuery] = useState('')
   const list = presetZones
@@ -335,11 +332,12 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
   }
   function search(value: string) {
     setQuery(value)
-    if (zones.includes(value.trim())) setSelected(value.trim())
+    const zone = serverZone(value.trim(), zones, view.aliases)
+    if (zone) setSelected(zone)
   }
 
   // Верхняя карточка показывает выбранный пояс; на следующий шаг ведёт только подтверждение (✓ или «Сохранить»).
-  const source = t(selected === detected ? 'app.settings.zone_detected'
+  const source = t(selected === phone ? 'app.settings.zone_detected'
     : selected === view.value ? 'app.settings.zone_default' : 'app.settings.zone_chosen')
   const detectedCard = !saved && (
     <section className="auto" aria-live="polite">
@@ -350,7 +348,7 @@ export function TimezoneView({ view, card }: { view: Of<'timezone'>; card: Card 
       {selected
         ? <button type="button" className="ck" aria-label={`Подтвердить часовой пояс ${zoneLabel(selected)}`} disabled={env.disabled}
           onClick={() => submit()}><Check /></button>
-        : view.detect && <ActionButton action={view.detect} className="chg" />}
+        : !unknown && view.detect && <ActionButton action={view.detect} className="chg" />}
     </section>
   )
 

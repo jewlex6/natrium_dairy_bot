@@ -1,7 +1,8 @@
 """Чек-листы: следующая отчётная дата, выдача со строками, отметки, перенос, закрытие по дедлайну.
 
 Сервис не вызывает Telegram и не коммитит (коммит — на вызывающем: хендлер или планировщик).
-Блокировки: профиль FOR UPDATE при выдаче; при отметке и закрытии порядок строго «чек-лист → строка».
+Блокировки: профиль FOR UPDATE при выдаче; при отметке и закрытии порядок строго «награды → чек-лист → строка».
+Завершение чек-листа (очки, серия, итог дня) — только `complete_checklist`.
 """
 
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from natrium.models import (
 )
 from natrium.services.assignments import render_line_text, week_target, weekdays_phrase
 from natrium.services.events import record_event
+from natrium.services.progression_outbox import enqueue_message, morning_not_before
 from natrium.services.challenges import ChallengeInfo, challenges_for_week
 from natrium.services.rewards import award, get_rewards, notify_excused, perfect_day_reached, settle_streak
 from natrium.services.rewards_rules import POINTS
@@ -72,6 +74,7 @@ class ChecklistSnapshot:
     lines: list[LineSnapshot] = field(default_factory=list)
     challenges: list[ChallengeInfo] = field(default_factory=list)  # только направления, где челлендж есть
     excused: bool = False  # день не учитывается из-за сбоя
+    week_day: int = 0  # день личной недели (1–7)
 
 
 async def week_done_counts(session: AsyncSession, user_id: int, program_week: int) -> dict[int, int]:
@@ -136,6 +139,7 @@ async def load_snapshot(session: AsyncSession, checklist_id: int, *, now: dateti
     return ChecklistSnapshot(
         checklist_id=cl.id, report_date=cl.report_date, mode=cl.mode, program_week=cl.program_week,
         closed=cl.closed_at is not None or now >= cl.deadline_at, lines=lines, excused=cl.excused_reason is not None,
+        week_day=cl.week_day,
         challenges=[c for c in await challenges_for_week(session, cl.user_id, cl.program_week) if c.text],
     )
 
@@ -335,11 +339,152 @@ async def issue_checklist(
     return await session.get(Checklist, checklist_id, populate_existing=True)
 
 
+# --- завершение и лишние строки ----------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Completion:
+    points: int  # начислено за заполнение и идеальный день
+    perfect: bool
+
+
+async def queue_day_summary(session: AsyncSession, cl: Checklist, *, now: datetime, not_before: datetime) -> None:
+    """Итог дня через очередь. Тело строится сейчас: вызывать после начислений и учёта серии."""
+    from natrium.services import rewards_messages  # noqa: F401  регистрирует секции наград в итоге дня
+    from natrium.services.day_summary import build_day_summary  # поздний импорт: day_summary использует этот модуль
+
+    body = await build_day_summary(session, cl.id, now=now)
+    assert body is not None
+    await enqueue_message(session, user_id=cl.user_id, kind="day_summary", ref_key=f"day_summary:{cl.id}",
+                          body=body, not_before=not_before)
+
+
+async def complete_checklist(
+    session: AsyncSession, cl: Checklist, *, now: datetime, immediate: bool = True, in_chat: bool = False,
+) -> Completion | None:
+    """Все обязательные строки отвечены: событие, очки, идеальный день, серия и итог дня. Только один раз.
+
+    Вызывающий держит `user_rewards` и строку чек-листа. immediate — действие ученика: сообщения не ждут утра.
+    in_chat — отметка в чате: итог дня захватывается (summary_state='sending') и отправляется после commit,
+    иначе уходит через очередь. None — завершать нечего; чек-лист без обязательных строк получает только
+    completed_at (так же считает `rebuild_rewards`).
+    """
+    if cl.completed_at is not None:
+        return None
+    await session.flush()
+    required, open_required, done, answered = (await session.execute(
+        select(
+            func.count().filter(ChecklistLine.required.is_(True)),
+            func.count().filter(ChecklistLine.required.is_(True), ChecklistLine.answer.is_(None)),
+            func.count().filter(ChecklistLine.answer == "done"),
+            func.count().filter(ChecklistLine.answer.is_not(None)),
+        ).where(ChecklistLine.checklist_id == cl.id)
+    )).one()
+    if open_required:
+        return None
+    cl.completed_at = now
+    if not required:
+        await session.flush()
+        return None
+    if in_chat:
+        cl.summary_state = "sending"
+    await record_event(
+        session, user_id=cl.user_id, kind="checklist_completed", event_key=f"checklist_completed:{cl.id}",
+        occurred_at=now, report_date=cl.report_date, checklist_id=cl.id,
+        payload={"done": done, "required": required, "answered": answered},
+    )
+    points = 0
+    if await award(session, cl.user_id, reason="checklist_filled", key=f"pts:filled:{cl.id}", now=now,
+                   immediate=immediate, report_date=cl.report_date, program_week=cl.program_week,
+                   checklist_id=cl.id):
+        points += POINTS["checklist_filled"]
+    perfect = await _award_perfect_day(session, cl, now, immediate=immediate)
+    if perfect:
+        points += POINTS["perfect_day"]
+    await settle_streak(session, cl.user_id, now, summary_checklist_id=cl.id, immediate=immediate)
+    if not in_chat:
+        tz = await session.scalar(select(UserProfile.timezone).where(UserProfile.user_id == cl.user_id))
+        await queue_day_summary(session, cl, now=now,
+                                not_before=now if immediate else morning_not_before(now, tz))
+    await session.flush()
+    return Completion(points, perfect)
+
+
+async def _award_perfect_day(session: AsyncSession, cl: Checklist, now: datetime, *, immediate: bool) -> bool:
+    if not await perfect_day_reached(session, cl.id):
+        return False
+    return await award(session, cl.user_id, reason="perfect_day", key=f"pts:perfect_day:{cl.id}", now=now,
+                       immediate=immediate, report_date=cl.report_date, program_week=cl.program_week,
+                       checklist_id=cl.id)
+
+
+async def renumber_lines(session: AsyncSession, checklist_id: int) -> None:
+    rows = (await session.execute(
+        select(ChecklistLine, Direction.position)
+        .join(Direction, Direction.code == ChecklistLine.direction_code)
+        .where(ChecklistLine.checklist_id == checklist_id).order_by(Direction.position)
+    )).all()
+    for n, (line, _) in enumerate(rows, 1):
+        if line.position != n:
+            line.position = n
+
+
+async def drop_empty_pending(session: AsyncSession, cl: Checklist) -> None:
+    """Неотправленный чек-лист, оставшийся без строк, шлём только ради челленджей в первый день недели (как выдача)."""
+    if cl.delivery_state not in ("pending", "uncertain"):
+        return
+    if await session.scalar(select(exists().where(ChecklistLine.checklist_id == cl.id))):
+        return
+    if cl.week_day == 1 and any(
+            c.text and not c.completed for c in await challenges_for_week(session, cl.user_id, cl.program_week)):
+        return
+    cl.delivery_state, cl.next_attempt_at = "sent", None
+
+
+async def week_goal_met(session: AsyncSession, user_id: int, program_week: int, assignment_id: int) -> bool:
+    """Зачтённое уже равно цели недели (та же цель, что и у зачёта)."""
+    a = await session.get(Assignment, assignment_id, populate_existing=True)
+    assert a is not None
+    target, _ = workout_terms(a, (await direction_weeks(session, user_id, program_week)).get(assignment_id))
+    return (await week_done_counts(session, user_id, program_week)).get(assignment_id, 0) >= target
+
+
+async def _drop_goal_lines(
+    session: AsyncSession, user_id: int, program_week: int, assignment_id: int, now: datetime,
+) -> list[Checklist]:
+    """Цель недели выполнена: неотвеченные недельные строки убираются из открытых чек-листов этой недели.
+
+    Возвращает изменённые чек-листы (по возрастанию даты); завершить их должен вызывающий.
+    """
+    checklists = (await session.scalars(
+        select(Checklist)
+        .where(Checklist.user_id == user_id, Checklist.program_week == program_week,
+               Checklist.closed_at.is_(None), Checklist.deadline_at > now)
+        .order_by(Checklist.report_date).with_for_update().execution_options(populate_existing=True)
+    )).all()
+    changed = []
+    for cl in checklists:
+        lines = (await session.scalars(
+            select(ChecklistLine)
+            .where(ChecklistLine.checklist_id == cl.id, ChecklistLine.assignment_id == assignment_id,
+                   ChecklistLine.kind != "daily", ChecklistLine.answer.is_(None))
+            .with_for_update().execution_options(populate_existing=True)
+        )).all()
+        if not lines:
+            continue
+        for line in lines:
+            await session.delete(line)
+        await session.flush()
+        await renumber_lines(session, cl.id)
+        await drop_empty_pending(session, cl)
+        changed.append(cl)
+    return changed
+
+
 # --- отметка -----------------------------------------------------------------------------------
 
 @dataclass
 class MarkResult:
-    status: Literal["ok", "already", "expired", "denied"]
+    status: Literal["ok", "already", "expired", "denied", "goal_met"]
     checklist_id: int | None = None
     summary_claimed: bool = False  # итог дня захвачен (summary_state='sending'): отправить после commit
     redraw_checklist_ids: list[int] = field(default_factory=list)
@@ -351,15 +496,20 @@ async def mark_line(
     session: AsyncSession, *, user_id: int, line_id: int, action: str, now: datetime,
     workout_type: str | None = None, expected_assignment_id: int | None = None,
 ) -> MarkResult:
-    """Ответ по строке (раздел 5). Ответ ставится один раз; повтор и поздний callback ничего не меняют."""
+    """Ответ по строке (раздел 5). Ответ ставится один раз; повтор и поздний callback ничего не меняют.
+
+    Недельная строка при уже выполненной цели не отвечается: она удаляется, статус `goal_met`.
+    """
     if action not in ACTIONS or (workout_type is not None and workout_type not in WORKOUT_LABELS):
         return MarkResult("denied")
-    checklist_id = await session.scalar(
-        select(Checklist.id).join(ChecklistLine, ChecklistLine.checklist_id == Checklist.id)
+    found = (await session.execute(
+        select(Checklist.id, Checklist.program_week, ChecklistLine.assignment_id, ChecklistLine.kind)
+        .join(ChecklistLine, ChecklistLine.checklist_id == Checklist.id)
         .where(ChecklistLine.id == line_id, Checklist.user_id == user_id)
-    )
-    if checklist_id is None:
+    )).first()
+    if found is None:
         return MarkResult("denied")
+    checklist_id = found.id
     await get_rewards(session, user_id)  # порядок блокировок: награды → чек-лист → строка
     cl = await session.scalar(
         select(Checklist).where(Checklist.id == checklist_id).with_for_update()
@@ -371,6 +521,9 @@ async def mark_line(
         select(ChecklistLine).where(ChecklistLine.id == line_id).with_for_update()
         .execution_options(populate_existing=True)
     )
+    if line is None and found.kind != "daily" and await week_goal_met(
+            session, user_id, found.program_week, found.assignment_id):
+        return MarkResult("goal_met", cl.id)  # строку убрала параллельная отметка, пока мы ждали блокировку
     if line is None or (expected_assignment_id is not None and expected_assignment_id != line.assignment_id):
         return MarkResult("denied", cl.id)
     if cl.closed_at is not None or now >= cl.deadline_at:
@@ -383,6 +536,13 @@ async def mark_line(
         action = "d" if line.kind == "weekly_planned" else "e"
     if action not in ALLOWED_ACTIONS[line.kind]:
         return MarkResult("denied", cl.id)
+    if line.kind != "daily" and await week_goal_met(session, user_id, cl.program_week, line.assignment_id):
+        trimmed = await _drop_goal_lines(session, user_id, cl.program_week, line.assignment_id, now)
+        for other in trimmed:
+            await complete_checklist(session, other, now=now)
+        await session.flush()
+        return MarkResult("goal_met", cl.id, redraw_checklist_ids=[
+            c.id for c in trimmed if c.id != cl.id and c.message_id is not None])
     answer = ACTIONS[action]
     typed = False
     previous_done = None
@@ -426,40 +586,25 @@ async def mark_line(
                        line_id=line.id, assignment_id=line.assignment_id):
             result.points += POINTS[reason]
 
-    open_required = await session.scalar(
-        select(func.count()).select_from(ChecklistLine)
-        .where(ChecklistLine.checklist_id == cl.id, ChecklistLine.required.is_(True), ChecklistLine.answer.is_(None))
-    )
-    if open_required == 0 and cl.completed_at is None:
-        cl.completed_at = now
-        cl.summary_state = "sending"
-        result.summary_claimed = True
-        counts = (
-            await session.execute(
-                select(
-                    func.count().filter(ChecklistLine.answer == "done"),
-                    func.count().filter(ChecklistLine.required.is_(True)),
-                    func.count().filter(ChecklistLine.answer.is_not(None)),
-                ).where(ChecklistLine.checklist_id == cl.id)
-            )
-        ).one()
-        await record_event(
-            session, user_id=user_id, kind="checklist_completed", event_key=f"checklist_completed:{cl.id}",
-            occurred_at=now, report_date=cl.report_date, checklist_id=cl.id,
-            payload={"done": counts[0], "required": counts[1], "answered": counts[2]},
-        )
-        if await award(session, user_id, reason="checklist_filled", key=f"pts:filled:{cl.id}", now=now,
-                       immediate=True, report_date=cl.report_date, program_week=cl.program_week,
-                       checklist_id=cl.id):
-            result.points += POINTS["checklist_filled"]
-    perfect = False
-    if await perfect_day_reached(session, cl.id):
-        perfect = await award(session, user_id, reason="perfect_day", key=f"pts:perfect_day:{cl.id}", now=now,
-                              immediate=True, report_date=cl.report_date, program_week=cl.program_week,
-                              checklist_id=cl.id)
+    trimmed: list[Checklist] = []
+    if answer == "done" and line.kind != "daily" and await week_goal_met(
+            session, user_id, cl.program_week, line.assignment_id):
+        trimmed = await _drop_goal_lines(session, user_id, cl.program_week, line.assignment_id, now)
+        result.redraw_checklist_ids.extend(c.id for c in trimmed if c.message_id is not None)
+    completion = None
+    # По порядку дат: каждый день учитывается в серии со своим итогом.
+    for item in sorted({c.id: c for c in (cl, *trimmed)}.values(), key=lambda c: c.report_date):
+        if item.id == cl.id:
+            completion = await complete_checklist(session, cl, now=now, in_chat=True)
+        else:
+            await complete_checklist(session, item, now=now)
+    if completion is None:  # отметка по необязательной строке уже заполненного чек-листа
+        perfect = await _award_perfect_day(session, cl, now, immediate=True)
         result.points += POINTS["perfect_day"] if perfect else 0
-    if result.summary_claimed:
-        await settle_streak(session, user_id, now, summary_checklist_id=cl.id, immediate=True)
+    else:
+        result.summary_claimed, perfect = True, completion.perfect
+        result.points += completion.points
+    result.redraw_checklist_ids = list(dict.fromkeys(result.redraw_checklist_ids))
     result.reaction = await _reaction(session, cl, line, answer, perfect, previous_done)
     await session.flush()
     return result

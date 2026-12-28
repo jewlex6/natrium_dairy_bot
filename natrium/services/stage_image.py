@@ -89,6 +89,22 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, wid
     return text.rstrip() + "…"
 
 
+def _title_lines(
+    draw: ImageDraw.ImageDraw, title: str, width: int,
+) -> tuple[list[str], ImageFont.FreeTypeFont]:
+    """Заголовок не выше одной крупной строки: мельче, затем две мелкие строки, затем многоточие."""
+    title = " ".join(title.split())
+    for size in (64, 52, 42):
+        font = _font(True, size)
+        if draw.textlength(title, font=font) <= width:
+            return [title], font
+    font = _font(True, 30)
+    lines = _wrap(draw, title, font, width)
+    if len(lines) > 2:
+        lines = [lines[0], " ".join(lines[1:])]
+    return [_fit(draw, line, font, width) for line in lines], font
+
+
 def _plate(img: Image.Image, box: tuple[int, int, int, int], radius: int, fill: tuple[int, ...]) -> None:
     """Полупрозрачная скруглённая плашка (композитом: текст рисуется поверх уже после неё)."""
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
@@ -117,11 +133,12 @@ def render_stage_image(payload: dict[str, Any]) -> bytes:
     inner = SIZE - 2 * pad
 
     # заголовок
-    title_font, sub_font = _font(True, 64), _font(False, 32)
+    sub_font = _font(False, 32)
     y = 56
-    for line in _wrap(draw, payload["title"], title_font, inner)[:2]:
-        draw.text((pad, y), line, font=title_font, fill=WHITE)
-        y += 74
+    lines, title_font = _title_lines(draw, payload["title"], inner)
+    for i, line in enumerate(lines):
+        draw.text((pad, y + i * 36), line, font=title_font, fill=WHITE)
+    y += 74
     draw.text((pad, y), payload["subtitle"], font=sub_font, fill=SOFT)
     y += 62
 

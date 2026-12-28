@@ -78,6 +78,12 @@ async def _enqueue_paused(session: AsyncSession, user_id: int, *, not_before: da
     await _enqueue(session, user_id, body, not_before=not_before)
 
 
+async def _morning(session: AsyncSession, user_id: int, now: datetime, settings: Settings) -> datetime:
+    """Сейчас, а ночью по поясу ученика — ближайшие 08:00."""
+    profile = await session.get(UserProfile, user_id)
+    return morning_not_before(now, profile.timezone if profile else settings.default_timezone)
+
+
 def _check_term(ends_at: datetime | None, now: datetime) -> datetime | None:
     if ends_at is None:
         return None
@@ -141,7 +147,8 @@ async def remove_student(
     record_change(session, actor_id=admin_id, action="access.remove", object_key=period.id, now=now, user_id=user_id)
     await session.flush()
     await _drop_pending(session, user_id)
-    await _enqueue_paused(session, user_id, not_before=now, settings=settings)
+    await _enqueue_paused(session, user_id, not_before=await _morning(session, user_id, now, settings),
+                          settings=settings)
     return True
 
 
@@ -171,10 +178,9 @@ async def notify_expired(
                 )
                 if claimed is None or (await get_access_status(session, user_id, now=now)).is_active:
                     continue
-                profile = await session.get(UserProfile, user_id)
-                tz = profile.timezone if profile else settings.default_timezone
                 await _drop_pending(session, user_id)
-                await _enqueue_paused(session, user_id, not_before=morning_not_before(now, tz), settings=settings)
+                await _enqueue_paused(session, user_id, not_before=await _morning(session, user_id, now, settings),
+                                      settings=settings)
         except Exception as error:
             record_tick_error()
             log.error("Не подготовлено сообщение об окончании доступа: %s", describe_error(error))

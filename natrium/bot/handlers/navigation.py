@@ -1,7 +1,9 @@
 """Открытие Mini App и перенаправление со старых экранов Telegram."""
 
 from aiogram import F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command, CommandObject
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +43,20 @@ LEGACY_CALLBACKS: dict[str, Page] = {
     "pc": "tasks",
     "as": "tasks",
 }
+
+
+ALBUM_KEY = "replied_album"
+
+
+async def repeated_album_item(message: Message, state: FSMContext) -> bool:
+    """На альбом бот отвечает один раз. Звать до commit: апдейты ученика сериализует блокировка его строки."""
+    group = message.media_group_id
+    if group is None:
+        return False
+    if (await state.get_data()).get(ALBUM_KEY) == group:
+        return True
+    await state.update_data({ALBUM_KEY: group})
+    return False
 
 
 def check_access_keyboard(settings: Settings, profile: UserProfile | None) -> InlineKeyboardMarkup:
@@ -101,7 +117,7 @@ async def on_old_input(
 ) -> None:
     profile = await get_profile(session, db_user.id)
     if profile is None or not (awaiting := profile.awaiting_input):
-        return
+        raise SkipHandler  # ввода не ждём: ответит общая подсказка
     if profile.onboarding_completed_at is None:
         page = "onboarding"
     elif awaiting.startswith("settings:"):
@@ -109,7 +125,7 @@ async def on_old_input(
     elif awaiting.startswith("param:"):
         page = "tasks"
     else:
-        return
+        raise SkipHandler
     await send_page(message, page, session, db_user, clock, settings)
 
 

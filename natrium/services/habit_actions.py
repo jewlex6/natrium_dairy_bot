@@ -22,9 +22,11 @@ STALE = "Экран изменился. Откройте его заново"
 
 
 class HabitError(ValueError):
-    def __init__(self, detail: str, status: int = 422):
+    def __init__(self, detail: str, status: int = 422, *, explain: bool = False):
         super().__init__(detail)
         self.status = status
+        # 409 с собственным текстом: клиент показывает его вместо общего «действие не выполнено».
+        self.explain = explain
 
 
 class HabitAction(BaseModel):
@@ -456,6 +458,7 @@ class TimezoneView(Strict):
     now: str | None = None
     field: InputField
     detect: Action | None = None
+    aliases: dict[str, str] | None = None  # старое имя пояса → действующее: им клиент приводит пояс телефона
 
 
 class RemindersView(Strict):

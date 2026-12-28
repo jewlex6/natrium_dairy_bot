@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createHabitsApi, HabitsError, httpsLink, readRoute } from '../src/api.ts'
 import { initialFieldValue } from '../src/fields.ts'
 import { createPhotoStore } from '../src/photos.ts'
+import { createBackgroundPosts } from '../src/background.ts'
 import { mainLinks, moreLinks, routeUrl, sameRoute, screenRoute } from '../src/navigation.ts'
 import { bindBackButton } from '../src/telegram.ts'
 
@@ -115,9 +116,9 @@ test('binds the Telegram back handler and cleans it up when the route changes', 
 })
 
 function backgroundHarness({ posts, gets = [] }) {
-  const state = { screen: posts.start, route: 'library', applied: [], sent: [], fetched: 0 }
+  const state = { screen: posts.start, route: { page: 'library' }, applied: [], sent: [], read: [], lost: [], failed: [], stale: 0, blocked: false, busy: undefined }
   const queue = [...posts.responses]
-  const refetch = [...gets]
+  const reads = [...gets]
   return {
     state,
     deps: {
@@ -127,10 +128,19 @@ function backgroundHarness({ posts, gets = [] }) {
         if (next instanceof Error) throw next
         return next
       },
-      refetch: async () => { state.fetched++; return refetch.shift() },
-      screen: () => state.screen,
-      route: () => state.route,
+      read: async route => {
+        state.read.push(route.page)
+        const next = reads.shift()
+        if (next instanceof Error) throw next
+        return next
+      },
+      shown: () => ({ route: state.route, screen: state.screen }),
+      request: () => state.busy,
       apply: screen => { state.applied.push(screen); state.screen = screen },
+      stale: () => { state.stale++ },
+      blocked: () => state.blocked,
+      failed: error => state.failed.push(error),
+      lost: token => state.lost.push(token),
     },
   }
 }
@@ -138,54 +148,90 @@ function backgroundHarness({ posts, gets = [] }) {
 const material = token => ({ page: 'library', title: 'x', cards: [{ view: { type: 'material', study: { label: 'Изучить', action: token } } }] })
 
 test('background study applies the POST response without another read', async () => {
-  const { createBackgroundPosts } = await import('../src/background.ts')
   const next = material('t2')
   const { state, deps } = backgroundHarness({ posts: { start: material('t1'), responses: [next] } })
   const background = createBackgroundPosts(deps)
   await background.enqueue('t1')
   assert.deepEqual(state.sent, ['t1'])
   assert.deepEqual(state.applied, [next])
-  assert.equal(state.fetched, 0)
+  assert.deepEqual(state.read, [])
+  assert.deepEqual(state.lost, [])
   assert.equal(background.busy, false)
 })
 
 test('queued background study takes its token from the screen returned by the previous POST', async () => {
-  const { createBackgroundPosts } = await import('../src/background.ts')
-  const first = { page: 'library', title: 'x', cards: [material('a2').cards[0], material('b2').cards[0]] }
-  const second = { page: 'library', title: 'x', cards: [material('a3').cards[0], material('b3').cards[0]] }
-  const start = { page: 'library', title: 'x', cards: [material('a1').cards[0], material('b1').cards[0]] }
-  const { state, deps } = backgroundHarness({ posts: { start, responses: [first, second] } })
+  const pair = n => ({ page: 'library', title: 'x', cards: [material(`a${n}`).cards[0], material(`b${n}`).cards[0]] })
+  const { state, deps } = backgroundHarness({ posts: { start: pair(1), responses: [pair(2), pair(3)] } })
   const background = createBackgroundPosts(deps)
   const one = background.enqueue('a1')
   const two = background.enqueue('b1')
   assert.equal(background.busy, true)
   await Promise.all([one, two])
   assert.deepEqual(state.sent, ['a1', 'b2'])
-  assert.equal(state.screen, second)
 })
 
-test('background study rereads the screen when the POST gets no answer', async () => {
-  const { createBackgroundPosts } = await import('../src/background.ts')
-  const fresh = material('t9')
+test('background study waits for the running request and uses the token of the new screen', async () => {
+  const { state, deps } = backgroundHarness({ posts: { start: material('t1'), responses: [material('t3')] } })
+  let finish
+  state.busy = new Promise(resolve => { finish = resolve })
+  const sent = createBackgroundPosts(deps).enqueue('t1')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(state.sent, [])
+  state.screen = material('t2')
+  state.busy = undefined
+  finish()
+  await sent
+  assert.deepEqual(state.sent, ['t2'])
+})
+
+test('after the user left, the original screen is reread and the shown one is not replaced by the answer', async () => {
+  const tasks = { page: 'tasks', title: 'y', cards: [] }
+  const fresh = { page: 'tasks', title: 'свежий', cards: [] }
   const { state, deps } = backgroundHarness({
-    posts: { start: material('t1'), responses: [new Error('offline')] }, gets: [fresh],
+    posts: { start: material('t1'), responses: [material('t3')] }, gets: [material('t2'), fresh],
   })
+  const sent = createBackgroundPosts(deps).enqueue('t1')
+  state.route = { page: 'tasks' }
+  state.screen = tasks
+  await sent
+  assert.deepEqual(state.sent, ['t2'])
+  assert.deepEqual(state.read, ['library', 'tasks'])
+  assert.deepEqual(state.applied, [fresh])
+  assert.deepEqual(state.lost, [])
+})
+
+test('409 rereads the original screen once; a second failure removes the mark', async () => {
+  const conflict = new HabitsError(409, 'x')
+  const ok = backgroundHarness({ posts: { start: material('t1'), responses: [conflict, material('t3')] }, gets: [material('t2')] })
+  await createBackgroundPosts(ok.deps).enqueue('t1')
+  assert.deepEqual(ok.state.sent, ['t1', 't2'])
+  assert.deepEqual(ok.state.lost, [])
+  const twice = backgroundHarness({ posts: { start: material('t1'), responses: [conflict, conflict] }, gets: [material('t2'), material('t9')] })
+  await createBackgroundPosts(twice.deps).enqueue('t1')
+  assert.deepEqual(twice.state.sent, ['t1', 't2'])
+  assert.deepEqual(twice.state.lost, ['t1'])
+  assert.equal(twice.state.screen.cards[0].view.study.action, 't9')
+})
+
+test('background study that gets no answer loses the mark and rereads the screen', async () => {
+  const fresh = material('t9')
+  const { state, deps } = backgroundHarness({ posts: { start: material('t1'), responses: [new HabitsError(0, 'offline')] }, gets: [fresh] })
   await createBackgroundPosts(deps).enqueue('t1')
-  assert.equal(state.fetched, 1)
+  assert.deepEqual(state.lost, ['t1'])
   assert.deepEqual(state.applied, [fresh])
 })
 
-test('background study does not paint its answer over another route', async () => {
-  const { createBackgroundPosts } = await import('../src/background.ts')
-  const stale = material('t2')
-  const fresh = { page: 'tasks', title: 'y', cards: [] }
-  const { state, deps } = backgroundHarness({ posts: { start: material('t1'), responses: [stale] }, gets: [fresh] })
-  const background = createBackgroundPosts({
-    ...deps,
-    post: async token => { state.route = 'tasks'; return deps.post(token) },
-  })
+test('background study reports an expired session and sends nothing while blocked', async () => {
+  const expired = new HabitsError(401, 'x')
+  const first = backgroundHarness({ posts: { start: material('t1'), responses: [expired] } })
+  first.deps.failed = error => { first.state.failed.push(error); first.state.blocked = true }
+  const background = createBackgroundPosts(first.deps)
   await background.enqueue('t1')
-  assert.deepEqual(state.applied, [fresh])
+  await background.enqueue('t1')
+  assert.deepEqual(first.state.failed, [expired])
+  assert.deepEqual(first.state.sent, ['t1'])
+  assert.deepEqual(first.state.read, [])
+  assert.deepEqual(first.state.lost, ['t1', 't1'])
 })
 
 test('routes to the diary and keeps the day in target', () => {

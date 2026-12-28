@@ -1,4 +1,6 @@
 import type { Ref } from 'react'
+import defaults from '../texts.json'
+import { ErrorBoundary } from '../boundary'
 import { t, type TextKey } from '../texts'
 import { StaticHero } from './heroes'
 import { LoadingBarbell } from './parts'
@@ -96,5 +98,29 @@ export function StateScreen({ kind, detail, headingRef, onRetry, onClose }: {
         </div>
       )}
     </section>
+  )
+}
+
+type Crash = { headingRef?: Ref<HTMLHeadingElement>; onRetry?: () => void; onClose?: () => void }
+
+/** Запасной вид на случай, когда не рисуется и сам `StateScreen`: заводские подписи без `t()`. */
+function BareCrash({ onRetry, onClose }: Crash) {
+  return (
+    <section className="state state--screen">
+      <h1>{defaults['app.state.screen_title']}</h1>
+      <div className="state-acts">
+        {onRetry && <button type="button" className="big" onClick={onRetry}>{defaults['app.common.refresh']}</button>}
+        {onClose && <button type="button" className="b" onClick={onClose}>{defaults['app.common.close']}</button>}
+      </div>
+    </section>
+  )
+}
+
+/** Что показать вместо экрана, упавшего при отрисовке. */
+export function CrashScreen({ headingRef, onRetry, onClose }: Crash) {
+  return (
+    <ErrorBoundary fallback={<BareCrash onRetry={onRetry} onClose={onClose} />}>
+      <StateScreen kind="screen" headingRef={headingRef ?? null} onRetry={onRetry} onClose={onClose} />
+    </ErrorBoundary>
   )
 }

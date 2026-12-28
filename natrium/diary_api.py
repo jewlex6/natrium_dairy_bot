@@ -261,8 +261,11 @@ async def current_labels(request: Request) -> Labels:
         return Labels()
 
 
-async def error_response(request: Request, detail: str, status: int) -> JSONResponse:
-    return JSONResponse({"detail": (await current_labels(request)).translate(detail)}, status_code=status)
+async def error_response(request: Request, detail: str, status: int, *, explain: bool = False) -> JSONResponse:
+    body: dict[str, object] = {"detail": (await current_labels(request)).translate(detail)}
+    if explain:
+        body["explain"] = True
+    return JSONResponse(body, status_code=status)
 
 
 def create_app(dist: Path = DIST) -> FastAPI:
@@ -282,7 +285,7 @@ def create_app(dist: Path = DIST) -> FastAPI:
 
     @app.exception_handler(HabitError)
     async def habit_error(request: Request, error: HabitError):
-        return await error_response(request, str(error), error.status)
+        return await error_response(request, str(error), error.status, explain=error.explain)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException):

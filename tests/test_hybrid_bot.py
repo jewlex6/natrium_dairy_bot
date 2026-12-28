@@ -172,7 +172,8 @@ async def test_old_settings_reply_preserves_profile_and_food_input_is_ignored(wo
 
     world.rec.calls.clear()
     await world.dp.feed_update(world.bot, text_update("Бутерброд", tg_user()))
-    assert not world.rec.calls
+    (hint,) = world.sends()  # старый черновик не продолжается: только общая подсказка
+    assert hint.text.startswith("Тут я понимаю") and app_pages(hint.reply_markup) == {"home"}
     async with world.session_factory() as session:
         assert (await session.get(DiaryDraft, uid)).data == old_draft
 

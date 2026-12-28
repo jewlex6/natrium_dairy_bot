@@ -19,7 +19,8 @@ async def test_legacy_diary_ui_opens_habits_and_food_input_has_no_effect(world, 
     button = legacy.reply_markup.inline_keyboard[0][0]
     assert parse_qs(urlsplit(button.web_app.url).query)["page"] == ["home"]
     await world.dp.feed_update(world.bot, text_update("Овсянка 120 г", tg_user()))
-    assert len(world.sends()) == 2
+    [_, _, hint] = world.sends()  # текст не попадает в дневник: общая подсказка
+    assert "понимаю кнопки" in hint.text
     provider.assert_not_awaited()
     assert not await db_all(world, DiaryDraft)
     assert not await db_all(world, DiaryAnalysisUsage)

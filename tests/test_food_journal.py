@@ -250,7 +250,9 @@ async def test_followup_text_becomes_caption_only_in_window(world):
     world.clock.set(world.clock.now() + timedelta(minutes=31))
     await say(world, "поздно")
     assert [e.body for e in await entries(world)] == ["Плов", None]
-    assert len(world.sends()) == before + 1
+    # вопрос к фото «old» и по общей подсказке на оба текста
+    assert len(world.sends()) == before + 3
+    assert [m.text.startswith("Тут я понимаю") for m in world.sends()[before:]] == [True, False, True]
     async with world.session_factory.begin() as session:
         (await session.get(UserProfile, uid)).awaiting_input = "settings:timezone"
     await feed(world, photo_update(world, "third"))

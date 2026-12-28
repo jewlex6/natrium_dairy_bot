@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from natrium import diary_api
 from natrium.diary_api import create_app
 from natrium.models import Assignment, Level, UserEvent, UserProfile
-from natrium.services import assignments, schedule
+from natrium.services import assignments, progression, schedule
 from tests.factories import create_user
 
 PATH = "/api/habits"
@@ -398,3 +398,48 @@ async def test_all_days_hidden_for_weekly_exact_count(habit_client, world, clock
     )
     assert not any(action["label"] == "Все дни" for action in actions(screen))
     assert action_named(screen, "Пн")["selected"] is False
+
+
+async def test_409_with_its_own_text_is_marked_explain(habit_client, world, clock, session_factory):
+    uid = await create_user(world, onboarded=False, levels={})
+    async with session_factory.begin() as session:
+        (await session.get(UserProfile, uid)).onboarding_step = "bogus"
+    response = await habit_client.get(PATH, headers=authorization(777, clock.now()))
+    assert response.status_code == 409
+    assert response.json()["explain"] is True
+
+
+async def test_prep_step_and_week_close_in_parallel_do_not_deadlock(
+    habit_client, world, clock, session_factory, monkeypatch,
+):
+    """Запрос приложения берёт профиль первым, поэтому шаг подготовки не встречается с закрытием недели."""
+    uid = await create_user(world)
+    async with session_factory.begin() as session:
+        level = await session.scalar(select(Level).where(Level.key == "nutrition.meal_prep"))
+        a = await assignments.create_next_assignment(session, uid, level)
+        await assignments.choose_frequency(session, a, 1)
+        await assignments.toggle_day(session, a, 0)
+        await assignments.confirm_days(session, a)
+        target = f"setup:{a.id}"
+    headers = authorization(777, clock.now())
+    screen = await screen_get(habit_client, headers, page="tasks", target=target)
+    started, original = asyncio.Event(), assignments.answer_prep_step
+
+    async def slow_answer(*args, **kwargs):
+        started.set()
+        await asyncio.sleep(0.3)  # за это время закрытие недели успевает встать в очередь за блокировкой
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(assignments, "answer_prep_step", slow_answer)
+
+    async def close_weeks():
+        await started.wait()
+        async with session_factory.begin() as session:
+            await progression.close_due_weeks_detailed(session, uid, clock.now())
+
+    async with asyncio.timeout(20):
+        await asyncio.gather(screen_post(habit_client, headers, action_named(screen, "Сделано")), close_weeks())
+    async with session_factory() as session:
+        assert (await session.get(Assignment, a.id)).status == "scheduled"
+        assert await session.scalar(select(func.count()).select_from(UserEvent).where(
+            UserEvent.user_id == uid, UserEvent.kind == "prep_step_done")) == 1

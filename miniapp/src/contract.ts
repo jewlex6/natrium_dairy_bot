@@ -92,7 +92,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isKnownViewType(type: unknown): type is View['type'] {
-  return typeof type === 'string' && Object.hasOwn(requiredArrays, type)
+  return typeof type === 'string' && Object.prototype.hasOwnProperty.call(requiredArrays, type)
 }
 
 /** Типизированное представление карточки либо undefined: тогда рисуется прежняя универсальная карточка. */

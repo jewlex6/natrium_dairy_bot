@@ -12,7 +12,7 @@
 |---|---|
 | `BOT_TOKEN`, `DIARY_URL` | Токен выделенного бота и собственный HTTPS URL Mini App. Один токен обслуживает один активный poller. |
 | `POSTGRES_PASSWORD` | Пароль базы этой установки. Compose сам задаёт приложению `DATABASE_URL`. |
-| `DEMO_MODE`, `NUTRITION_DAILY_ENABLED` | Оставьте `false` в пилоте. Для 0025 ключ AI не нужен. |
+| `DEMO_MODE`, `NUTRITION_DAILY_ENABLED` | Оставьте `false` в пилоте. Ключ AI не нужен. |
 | `ADMIN_COOKIE_SECURE` | `true` для закрытого HTTPS-доступа к админке. |
 | `SUPPORT_CONTACT`, `DEFAULT_TIMEZONE` | Контакт для запроса доступа, пока @username администратора не задан на странице «Пользователи»; часовой пояс по умолчанию и пояс дат доступа. |
 
@@ -44,6 +44,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5175/api/habits
 | Экраны и действия 0025, миграция, сложность и изучение | `tests/test_miniapp_redesign.py`, `tests/test_migrations.py`, `tests/test_habit_api.py`, `tests/test_freeze_purchase.py` |
 | Каталог 9/8/9, недельные челленджи, этапы и дневник | `tests/test_dec_catalog.py`, `tests/test_challenges.py`, `tests/test_stage_five_journal.py`, `tests/test_food_journal.py`, `tests/test_december_journey.py`, `tests/test_cli_check.py` |
 | Telegram, совместимость старых кнопок, фоновый цикл | `tests/test_hybrid_bot.py`, `tests/test_hybrid_bot_runtime.py`, `tests/test_checklist.py`, `tests/test_scheduler.py` |
+| Цель недели, завершение чек-листа, ответ бота на лишний текст, перевод часов | `tests/test_stage215_rules.py`, `tests/test_bot_fallback.py`, `tests/test_dst.py` |
+| Сбои бота и Telegram, сторож | `tests/test_outage_delivery.py`, `tests/test_outage_scoring.py`, `tests/test_watch.py` |
 | Права, периоды, сброс, восстановление | `tests/test_admin*.py`, `tests/test_period_cycle_access.py`, `tests/test_delete_data.py`, `tests/test_recovery.py` |
 | Интерфейс | [npm test, сборка и фикстуры](../miniapp/README.md) |
 | Android и iOS | [Протокол приёмки](../docs/pilot/acceptance.md) |
